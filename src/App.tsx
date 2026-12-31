@@ -1,0 +1,44 @@
+import React from "react";
+import { AxiomProvider, useAxiom } from "@/context/AxiomContext";
+import { Titlebar } from "@/components/Titlebar";
+import { Sidebar } from "@/components/Sidebar";
+import { CommandPalette } from "@/components/CommandPalette";
+import { SubjectManagerModal } from "@/components/SubjectManagerModal";
+import { DashboardView } from "@/views/DashboardView";
+import { PlannerView } from "@/views/PlannerView";
+import { AnalyticsView } from "@/views/AnalyticsView";
+import { StandardsView } from "@/views/StandardsView";
+import { SettingsView } from "@/views/SettingsView";
+
+const WorkspaceShell: React.FC = () => {
+  const { activeTab } = useAxiom();
+
+  return (
+    <div
+      className="w-full h-full flex flex-col overflow-hidden"
+      style={{ background: "var(--bg-canvas)", color: "var(--text-primary)" }}
+    >
+      <Titlebar />
+      <div className="flex-1 min-h-0 flex overflow-hidden">
+        <Sidebar />
+        <main className="flex-1 min-w-0 h-full overflow-hidden">
+          {activeTab === "dashboard" && <DashboardView />}
+          {activeTab === "planner" && <PlannerView />}
+          {activeTab === "analytics" && <AnalyticsView />}
+          {activeTab === "standards" && <StandardsView />}
+          {activeTab === "settings" && <SettingsView />}
+        </main>
+      </div>
+      <CommandPalette />
+      <SubjectManagerModal />
+    </div>
+  );
+};
+
+export const App: React.FC = () => (
+  <AxiomProvider>
+    <WorkspaceShell />
+  </AxiomProvider>
+);
+
+export default App;

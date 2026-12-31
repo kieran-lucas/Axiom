@@ -1,0 +1,262 @@
+@import "tailwindcss";
+
+:root,
+[data-theme="dark"] {
+  color-scheme: dark;
+  --bg-canvas: #0c0d0f;
+  --bg-sidebar: #101114;
+  --bg-surface: #14161b;
+  --bg-elevated: #1a1d24;
+  --bg-input: #111318;
+  --bg-hover: rgba(255, 255, 255, 0.045);
+  --bg-active: rgba(255, 255, 255, 0.08);
+  --border-hairline: rgba(255, 255, 255, 0.068);
+  --border-subtle: rgba(255, 255, 255, 0.115);
+  --border-strong: rgba(255, 255, 255, 0.19);
+  --text-primary: #f2f3f5;
+  --text-secondary: #989ca8;
+  --text-tertiary: #636775;
+  --accent: #e5a94c;
+  --accent-strong: #f0bc68;
+  --accent-ink: #120e07;
+  --accent-soft: rgba(229, 169, 76, 0.12);
+  --accent-border: rgba(229, 169, 76, 0.28);
+  --accent-glow: rgba(229, 169, 76, 0.075);
+  --danger: #e0635a;
+  --danger-soft: rgba(224, 99, 90, 0.12);
+  --success: #5b9e87;
+  --success-soft: rgba(91, 158, 135, 0.14);
+  --shadow-elevated: 0 18px 48px rgba(0, 0, 0, 0.52), 0 0 0 1px rgba(255, 255, 255, 0.08);
+  --shadow-popover: 0 10px 28px rgba(0, 0, 0, 0.44), 0 0 0 1px rgba(255, 255, 255, 0.085);
+  --heatmap-0: rgba(255, 255, 255, 0.04);
+  --heatmap-1: rgba(229, 169, 76, 0.22);
+  --heatmap-2: rgba(229, 169, 76, 0.44);
+  --heatmap-3: rgba(229, 169, 76, 0.7);
+  --heatmap-4: #e5a94c;
+}
+
+[data-theme="light"] {
+  color-scheme: light;
+  --bg-canvas: #f7f5f0;
+  --bg-sidebar: #efece5;
+  --bg-surface: #ffffff;
+  --bg-elevated: #ffffff;
+  --bg-input: #f2efe8;
+  --bg-hover: rgba(20, 22, 27, 0.045);
+  --bg-active: rgba(20, 22, 27, 0.08);
+  --border-hairline: rgba(20, 22, 27, 0.085);
+  --border-subtle: rgba(20, 22, 27, 0.14);
+  --border-strong: rgba(20, 22, 27, 0.22);
+  --text-primary: #14161b;
+  --text-secondary: #585d6b;
+  --text-tertiary: #8c919e;
+  --accent: #b87314;
+  --accent-strong: #995c09;
+  --accent-ink: #ffffff;
+  --accent-soft: rgba(184, 115, 20, 0.1);
+  --accent-border: rgba(184, 115, 20, 0.28);
+  --accent-glow: rgba(184, 115, 20, 0.06);
+  --danger: #c6453c;
+  --danger-soft: rgba(198, 69, 60, 0.1);
+  --success: #2e7d63;
+  --success-soft: rgba(46, 125, 99, 0.11);
+  --shadow-elevated: 0 20px 50px rgba(20, 22, 27, 0.14), 0 0 0 1px rgba(20, 22, 27, 0.08);
+  --shadow-popover: 0 10px 28px rgba(20, 22, 27, 0.1), 0 0 0 1px rgba(20, 22, 27, 0.08);
+  --heatmap-0: rgba(20, 22, 27, 0.055);
+  --heatmap-1: rgba(184, 115, 20, 0.22);
+  --heatmap-2: rgba(184, 115, 20, 0.45);
+  --heatmap-3: rgba(184, 115, 20, 0.72);
+  --heatmap-4: #b87314;
+}
+
+* {
+  box-sizing: border-box;
+  border-color: var(--border-hairline);
+}
+
+html,
+body,
+#root {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  font-family: "Be Vietnam Pro", "Inter Variable", "Segoe UI", system-ui, -apple-system, sans-serif;
+  background-color: var(--bg-canvas);
+  color: var(--text-primary);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+  font-size: 13.5px;
+  line-height: 1.5;
+  user-select: none;
+}
+
+html.mini-window,
+body.mini-body,
+html.mini-window #root {
+  background: transparent !important;
+  overflow: hidden;
+}
+
+input,
+textarea,
+select,
+[contenteditable="true"] {
+  user-select: text;
+  font-family: inherit;
+}
+
+/* Precision Architectural Typography Helpers */
+.font-clock {
+  font-family: "Inter Variable", "Be Vietnam Pro", system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1, "cv05" 1, "cv08" 1;
+}
+
+.font-mono-num {
+  font-family: "JetBrains Mono Variable", Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1, "zero" 1;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Subtle custom scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: transparent;
+  border-radius: 999px;
+}
+
+*:hover::-webkit-scrollbar-thumb {
+  background: var(--border-subtle);
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--border-strong);
+}
+
+/* Keyboard focus ring */
+button:focus-visible,
+input:focus-visible,
+textarea:focus-visible,
+select:focus-visible,
+[tabindex]:focus-visible {
+  outline: 1.5px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* Organic active study breathing pulse */
+@keyframes axiom-breathe {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.45;
+    transform: scale(0.84);
+  }
+}
+
+.animate-axiom-breathe {
+  animation: axiom-breathe 2.4s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+@keyframes axiom-fade-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-axiom-in {
+  animation: axiom-fade-in 160ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Clean interactive primitives */
+.ax-btn-primary {
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-weight: 500;
+  transition: background-color 140ms ease, transform 100ms ease, box-shadow 140ms ease;
+}
+
+.ax-btn-primary:hover {
+  background: var(--accent-strong);
+}
+
+.ax-btn-primary:active {
+  transform: scale(0.985);
+}
+
+.ax-btn-ghost {
+  background: transparent;
+  color: var(--text-secondary);
+  transition: background-color 130ms ease, color 130ms ease;
+}
+
+.ax-btn-ghost:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.ax-btn-subtle {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+  border: 1px solid var(--border-hairline);
+  transition: background-color 130ms ease, border-color 130ms ease, transform 100ms ease;
+}
+
+.ax-btn-subtle:hover {
+  background: var(--bg-active);
+  border-color: var(--border-subtle);
+}
+
+.ax-btn-subtle:active {
+  transform: scale(0.985);
+}
+
+.ax-input {
+  background: var(--bg-input);
+  color: var(--text-primary);
+  border: 1px solid var(--border-hairline);
+  border-radius: 7px;
+  transition: border-color 130ms ease, background-color 130ms ease;
+}
+
+.ax-input:focus {
+  border-color: var(--accent-border);
+  outline: none;
+}
+
+.ax-input::placeholder {
+  color: var(--text-tertiary);
+}
+
+.ax-kbd {
+  font-family: "JetBrains Mono Variable", monospace;
+  font-size: 10.5px;
+  line-height: 1;
+  padding: 3px 5px;
+  border-radius: 4px;
+  background: var(--bg-hover);
+  border: 1px solid var(--border-hairline);
+  color: var(--text-tertiary);
+}
