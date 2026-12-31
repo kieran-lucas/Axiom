@@ -481,10 +481,10 @@ export const DashboardView: React.FC = () => {
             <button
               type="button"
               onClick={() => !isIdle && toggleHeroClockMode()}
-              className="font-clock select-none leading-none tracking-[-0.04em] cursor-pointer bg-transparent border-0 p-0"
+              className="font-clock select-none leading-none tracking-[-0.035em] cursor-pointer bg-transparent border-0 p-0"
               style={{
                 fontSize: "clamp(64px, 8.5vw, 96px)",
-                fontWeight: 300,
+                fontWeight: 500,
                 color: "var(--text-primary)",
               }}
               title={!isIdle ? "Nhấp để hoán đổi Tổng hôm nay / Phiên hiện tại" : undefined}
@@ -492,18 +492,18 @@ export const DashboardView: React.FC = () => {
               <span>{heroClock.h}</span>
               <span
                 className="mx-[0.04em] transition-opacity duration-300"
-                style={{ color: isRunning ? "var(--accent)" : "var(--text-tertiary)" }}
+                style={{ color: isRunning ? "var(--accent)" : "var(--text-secondary)" }}
               >
                 :
               </span>
               <span>{heroClock.m}</span>
               <span
                 className="mx-[0.04em]"
-                style={{ color: "var(--text-tertiary)", opacity: 0.65 }}
+                style={{ color: "var(--text-tertiary)" }}
               >
                 :
               </span>
-              <span style={{ color: "var(--text-secondary)", fontWeight: 200 }}>
+              <span style={{ color: "var(--text-secondary)", fontWeight: 400 }}>
                 {heroClock.s}
               </span>
             </button>

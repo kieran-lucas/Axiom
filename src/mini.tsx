@@ -76,7 +76,7 @@ const MiniHudApp: React.FC = () => {
         className="relative w-full h-full rounded-xl overflow-hidden flex items-center justify-between px-3 gap-2 select-none"
         style={{
           background:
-            theme === "dark" ? "rgba(18, 20, 25, 0.94)" : "rgba(255, 254, 250, 0.96)",
+            theme === "dark" ? "rgba(30, 34, 43, 0.96)" : "rgba(255, 254, 250, 0.97)",
           border: `1px solid ${isRunning ? "var(--accent-border)" : "var(--border-subtle)"}`,
           boxShadow: "0 8px 24px rgba(0, 0, 0, 0.35)",
         }}

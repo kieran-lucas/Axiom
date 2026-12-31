@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { Minus, Square, Copy, X, Search, PictureInPicture2 } from "lucide-react";
+import { Minus, Square, Copy, X, Search, PictureInPicture2, Sun, Moon } from "lucide-react";
 import { api } from "@/lib/api";
 import { useAxiom } from "@/context/AxiomContext";
 
@@ -28,7 +28,7 @@ export const AxiomMark: React.FC<{ size?: number }> = ({ size = 18 }) => (
 );
 
 export const Titlebar: React.FC = () => {
-  const { dashboard, setCommandOpen } = useAxiom();
+  const { dashboard, setCommandOpen, settings, resolvedTheme, updateSettings } = useAxiom();
   const [maximized, setMaximized] = useState(false);
 
   useEffect(() => {
@@ -104,8 +104,23 @@ export const Titlebar: React.FC = () => {
         <span className="ax-kbd ml-2">Ctrl K</span>
       </button>
 
-      {/* Right: Mini HUD + Window Controls */}
+      {/* Right: Theme + Mini HUD + Window Controls */}
       <div className="flex items-center gap-0.5">
+        <button
+          type="button"
+          onClick={() =>
+            updateSettings({
+              ...settings,
+              theme: resolvedTheme === "dark" ? "light" : "dark",
+            })
+          }
+          className="h-[26px] px-2 rounded-md ax-btn-ghost flex items-center gap-1.5 text-[11.5px] cursor-pointer"
+          title={resolvedTheme === "dark" ? "Chuyển sang giao diện Sáng" : "Chuyển sang giao diện Tối"}
+        >
+          {resolvedTheme === "dark" ? <Sun size={13.5} /> : <Moon size={13.5} />}
+          <span className="hidden lg:inline">{resolvedTheme === "dark" ? "Sáng" : "Tối"}</span>
+        </button>
+
         <button
           type="button"
           onClick={() => api.toggleMiniWindow().catch(() => {})}
