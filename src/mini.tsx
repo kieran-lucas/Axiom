@@ -20,7 +20,7 @@ const MiniHudApp: React.FC = () => {
   const [timer, setTimer] = useState<TimerSnapshot | null>(null);
   const [subjects, setSubjects] = useState<Subject[]>([]);
   const [theme, setTheme] = useState<"dark" | "light">("dark");
-  const live = useLiveClock(timer);
+  const live = useLiveClock(timer, false);
 
   const load = useCallback(async () => {
     try {
@@ -73,12 +73,16 @@ const MiniHudApp: React.FC = () => {
   return (
     <div className="w-full h-full p-1.5 flex items-center justify-center">
       <div
-        className="relative w-full h-full rounded-xl overflow-hidden flex items-center justify-between px-3 gap-2 select-none"
+        className="relative w-full h-full rounded-2xl overflow-hidden flex items-center justify-between px-3.5 gap-2 select-none transition-all duration-200"
         style={{
           background:
-            theme === "dark" ? "rgba(30, 34, 43, 0.96)" : "rgba(255, 254, 250, 0.97)",
+            theme === "dark"
+              ? "linear-gradient(180deg, rgba(36, 41, 52, 0.96) 0%, rgba(23, 26, 33, 0.97) 100%)"
+              : "linear-gradient(180deg, rgba(255, 255, 255, 0.97) 0%, rgba(244, 242, 236, 0.98) 100%)",
           border: `1px solid ${isRunning ? "var(--accent-border)" : "var(--border-subtle)"}`,
-          boxShadow: "0 8px 24px rgba(0, 0, 0, 0.35)",
+          boxShadow: isRunning
+            ? "inset 0 1px 0 rgba(255,255,255,0.14), 0 10px 28px rgba(0, 0, 0, 0.44), 0 0 16px var(--accent-glow)"
+            : "inset 0 1px 0 rgba(255,255,255,0.1), 0 8px 24px rgba(0, 0, 0, 0.36)",
         }}
       >
         {/* Drag handle region */}
@@ -100,7 +104,7 @@ const MiniHudApp: React.FC = () => {
           <div data-tauri-drag-region className="min-w-0">
             <div
               data-tauri-drag-region
-              className="font-clock text-[19px] font-medium leading-none tracking-[-0.02em]"
+              className="font-clock text-[19.5px] font-semibold leading-none tracking-[-0.02em]"
               style={{ color: "var(--text-primary)" }}
             >
               {clock.full}
@@ -108,7 +112,7 @@ const MiniHudApp: React.FC = () => {
             <div
               data-tauri-drag-region
               className="text-[10.5px] truncate mt-1 flex items-center gap-1"
-              style={{ color: "var(--text-tertiary)" }}
+              style={{ color: "var(--text-secondary)" }}
             >
               {subject && (
                 <span
@@ -135,20 +139,24 @@ const MiniHudApp: React.FC = () => {
           <button
             type="button"
             onClick={() => api.timerToggle().catch(() => {})}
-            className="w-7 h-7 rounded-lg ax-btn-primary flex items-center justify-center cursor-pointer"
+            className="w-7.5 h-7.5 rounded-full ax-btn-primary flex items-center justify-center cursor-pointer"
             title={isRunning ? "Tạm dừng" : "Bắt đầu / Tiếp tục"}
           >
-            {isRunning ? <Pause size={12.5} fill="currentColor" /> : <Play size={12.5} fill="currentColor" />}
+            {isRunning ? (
+              <Pause size={12.5} fill="currentColor" />
+            ) : (
+              <Play size={12.5} fill="currentColor" />
+            )}
           </button>
 
           {!isIdle && (
             <button
               type="button"
               onClick={() => api.timerStop().catch(() => {})}
-              className="w-7 h-7 rounded-lg ax-btn-subtle flex items-center justify-center cursor-pointer"
+              className="w-7.5 h-7.5 rounded-full ax-btn-subtle flex items-center justify-center cursor-pointer"
               title="Kết thúc & lưu phiên"
             >
-              <Square size={11} fill="currentColor" />
+              <Square size={10.5} fill="currentColor" />
             </button>
           )}
 
@@ -170,14 +178,18 @@ const MiniHudApp: React.FC = () => {
           </button>
         </div>
 
-        {/* Subtle 2px bottom daily tier progress filament */}
+        {/* 2.5px glowing bottom daily tier progress filament */}
         <div
-          className="absolute bottom-0 left-0 right-0 h-[2px]"
+          className="absolute bottom-0 left-0 right-0 h-[2.5px]"
           style={{ background: "var(--border-hairline)" }}
         >
           <div
             className="h-full transition-[width] duration-300"
-            style={{ width: `${progressPct}%`, background: tierColor }}
+            style={{
+              width: `${progressPct}%`,
+              background: tierColor,
+              boxShadow: progressPct > 0 ? `0 0 8px ${tierColor}` : "none",
+            }}
           />
         </div>
       </div>

@@ -155,7 +155,10 @@ export const SettingsView: React.FC = () => {
   const activeSubjects = subjects.filter((s) => !s.archived);
 
   return (
-    <div className="h-full overflow-y-auto">
+    <div
+      className="h-full overflow-y-auto ax-view-enter"
+      style={{ backgroundImage: "var(--bg-canvas-glow)" }}
+    >
       <div className="max-w-[820px] mx-auto px-8 py-6 flex flex-col gap-8 pb-12">
         <div className="pb-5 border-b" style={{ borderColor: "var(--border-hairline)" }}>
           <h1 className="text-[20px] font-semibold tracking-[-0.02em]">Cài đặt hệ thống</h1>
@@ -402,10 +405,7 @@ export const SettingsView: React.FC = () => {
           </h2>
 
           {storage && (
-            <div
-              className="p-3.5 rounded-lg text-[12px] flex flex-col gap-1.5"
-              style={{ background: "var(--bg-surface)", border: "1px solid var(--border-hairline)" }}
-            >
+            <div className="p-4 rounded-xl text-[12.5px] flex flex-col gap-1.5 ax-surface">
               <div className="flex justify-between gap-4">
                 <span style={{ color: "var(--text-tertiary)" }}>Cơ sở dữ liệu SQLite (WAL)</span>
                 <span className="font-mono-num truncate max-w-[440px]" title={storage.dbPath}>
@@ -469,13 +469,7 @@ export const SettingsView: React.FC = () => {
               Chưa có sự kiện hệ thống nào được ghi nhận.
             </div>
           ) : (
-            <div
-              className="rounded-lg divide-y max-h-[240px] overflow-y-auto"
-              style={{
-                background: "var(--bg-surface)",
-                border: "1px solid var(--border-hairline)",
-              }}
-            >
+            <div className="rounded-xl divide-y max-h-[240px] overflow-y-auto ax-surface">
               {logs.map((entry) => {
                 const d = new Date(entry.tsMs);
                 const dateStr = `${String(d.getDate()).padStart(2, "0")}/${String(d.getMonth() + 1).padStart(2, "0")} ${formatTimeHM(entry.tsMs)}`;
@@ -524,15 +518,18 @@ const ToggleRow: React.FC<ToggleRowProps> = ({ title, subtitle, checked, onChang
       role="switch"
       aria-checked={checked}
       onClick={() => onChange(!checked)}
-      className="relative w-9 h-5 rounded-full transition-colors shrink-0 mt-0.5 cursor-pointer"
+      className="relative w-10 h-5.5 rounded-full transition-colors shrink-0 mt-0.5 cursor-pointer"
       style={{
-        background: checked ? "var(--accent)" : "var(--border-strong)",
+        background: checked ? "var(--accent)" : "var(--bg-active)",
+        boxShadow: "inset 0 1px 3px rgba(0, 0, 0, 0.35)",
+        border: `1px solid ${checked ? "var(--accent-border)" : "var(--border-subtle)"}`,
       }}
     >
       <span
-        className="block w-3.5 h-3.5 rounded-full bg-white transition-transform"
+        className="block w-4 h-4 rounded-full bg-white transition-transform duration-150"
         style={{
-          transform: checked ? "translateX(19px)" : "translateX(3px)",
+          transform: checked ? "translateX(20px)" : "translateX(2px)",
+          boxShadow: "0 1px 3px rgba(0, 0, 0, 0.35)",
         }}
       />
     </button>

@@ -39,6 +39,7 @@ export const AnalyticsView: React.FC = () => {
   const [sessionSearch, setSessionSearch] = useState("");
   const [hoveredBarIdx, setHoveredBarIdx] = useState<number | null>(null);
   const [hoveredHeat, setHoveredHeat] = useState<HeatmapDay | null>(null);
+  const [hoveredSubjectIdx, setHoveredSubjectIdx] = useState<number | null>(null);
   const [editingSession, setEditingSession] = useState<StudySession | null>(null);
   const [sessionModalOpen, setSessionModalOpen] = useState(false);
 
@@ -192,14 +193,31 @@ export const AnalyticsView: React.FC = () => {
   const yMaxHours = Math.max(1, Math.ceil(maxValMs / 3_600_000));
   const yMaxMs = yMaxHours * 3_600_000;
 
-  const avgPolyline = chartSeries
-    .map((pt, idx) => {
-      const step = innerW / Math.max(1, chartSeries.length);
-      const x = padL + idx * step + step / 2;
-      const y = padT + innerH - (pt.avgMs / yMaxMs) * innerH;
-      return `${x.toFixed(1)},${y.toFixed(1)}`;
-    })
-    .join(" ");
+  // Smooth Catmull-Rom -> Cubic Bezier trend curve
+  const avgPoints = chartSeries.map((pt, idx) => {
+    const step = innerW / Math.max(1, chartSeries.length);
+    return {
+      x: padL + idx * step + step / 2,
+      y: padT + innerH - (pt.avgMs / yMaxMs) * innerH,
+    };
+  });
+
+  const avgSmoothPath = useMemo(() => {
+    if (avgPoints.length < 2) return "";
+    let d = `M ${avgPoints[0].x.toFixed(1)} ${avgPoints[0].y.toFixed(1)}`;
+    for (let i = 0; i < avgPoints.length - 1; i++) {
+      const p0 = avgPoints[Math.max(0, i - 1)];
+      const p1 = avgPoints[i];
+      const p2 = avgPoints[i + 1];
+      const p3 = avgPoints[Math.min(avgPoints.length - 1, i + 2)];
+      const cp1x = p1.x + (p2.x - p0.x) / 6;
+      const cp1y = Math.min(padT + innerH, Math.max(padT, p1.y + (p2.y - p0.y) / 6));
+      const cp2x = p2.x - (p3.x - p1.x) / 6;
+      const cp2y = Math.min(padT + innerH, Math.max(padT, p2.y - (p3.y - p1.y) / 6));
+      d += ` C ${cp1x.toFixed(1)} ${cp1y.toFixed(1)}, ${cp2x.toFixed(1)} ${cp2y.toFixed(1)}, ${p2.x.toFixed(1)} ${p2.y.toFixed(1)}`;
+    }
+    return d;
+  }, [avgPoints, innerH]);
 
   const heatColor = (lvl: number) => {
     if (lvl <= 0) return "var(--heatmap-0)";
@@ -210,7 +228,10 @@ export const AnalyticsView: React.FC = () => {
   };
 
   return (
-    <div className="h-full overflow-y-auto">
+    <div
+      className="h-full overflow-y-auto ax-view-enter"
+      style={{ backgroundImage: "var(--bg-canvas-glow)" }}
+    >
       <div className="max-w-[1080px] mx-auto px-8 py-6 flex flex-col gap-7 pb-10">
         {/* Header + Controls */}
         <div
@@ -377,11 +398,15 @@ export const AnalyticsView: React.FC = () => {
             )}
           </div>
 
-          <div
-            className="w-full rounded-xl p-4"
-            style={{ background: "var(--bg-surface)", border: "1px solid var(--border-hairline)" }}
-          >
+          <div className="w-full rounded-2xl p-5 ax-surface">
             <svg viewBox={`0 0 ${chartW} ${chartH}`} className="w-full h-auto overflow-visible">
+              <defs>
+                <linearGradient id="axBarGloss" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stopColor="#ffffff" stopOpacity="0.22" />
+                  <stop offset="45%" stopColor="#ffffff" stopOpacity="0.03" />
+                  <stop offset="100%" stopColor="#000000" stopOpacity="0.14" />
+                </linearGradient>
+              </defs>
               {/* Horizontal gridlines */}
               {[0, 0.25, 0.5, 0.75, 1].map((t) => {
                 const y = padT + innerH * (1 - t);
@@ -413,9 +438,9 @@ export const AnalyticsView: React.FC = () => {
               {/* Bars */}
               {chartSeries.map((pt, idx) => {
                 const step = innerW / Math.max(1, chartSeries.length);
-                const barW = Math.max(4, Math.min(26, step * 0.58));
+                const barW = Math.max(5, Math.min(28, step * 0.58));
                 const x = padL + idx * step + (step - barW) / 2;
-                const h = Math.max(pt.studyMs > 0 ? 3 : 0, (pt.studyMs / yMaxMs) * innerH);
+                const h = Math.max(pt.studyMs > 0 ? 4 : 0, (pt.studyMs / yMaxMs) * innerH);
                 const y = padT + innerH - h;
                 const plannedY = padT + innerH - (pt.plannedMs / yMaxMs) * innerH;
                 const hovered = hoveredBarIdx === idx;
@@ -432,25 +457,46 @@ export const AnalyticsView: React.FC = () => {
                     onMouseLeave={() => setHoveredBarIdx(null)}
                     className="cursor-pointer"
                   >
-                    {/* Hover hit area */}
                     <rect
                       x={padL + idx * step}
                       y={padT}
                       width={step}
                       height={innerH}
                       fill={hovered ? "var(--bg-hover)" : "transparent"}
+                      rx={4}
                     />
-                    {/* Actual study bar */}
+                    {hovered && (
+                      <line
+                        x1={padL + idx * step + step / 2}
+                        x2={padL + idx * step + step / 2}
+                        y1={padT}
+                        y2={padT + innerH}
+                        stroke="var(--border-subtle)"
+                        strokeDasharray="2 3"
+                        pointerEvents="none"
+                      />
+                    )}
                     <rect
                       x={x}
                       y={y}
                       width={barW}
                       height={h}
-                      rx={2}
+                      rx={3}
                       fill={pt.studyMs > 0 ? pt.tierColor : "var(--border-subtle)"}
-                      opacity={hoveredBarIdx === null || hovered ? 0.92 : 0.38}
+                      opacity={hoveredBarIdx === null || hovered ? 0.94 : 0.34}
                     />
-                    {/* Planned time hairline notch */}
+                    {pt.studyMs > 0 && (
+                      <rect
+                        x={x}
+                        y={y}
+                        width={barW}
+                        height={h}
+                        rx={3}
+                        fill="url(#axBarGloss)"
+                        pointerEvents="none"
+                        opacity={hoveredBarIdx === null || hovered ? 1 : 0.3}
+                      />
+                    )}
                     {pt.plannedMs > 0 && (
                       <line
                         x1={x - 2}
@@ -458,8 +504,9 @@ export const AnalyticsView: React.FC = () => {
                         y1={plannedY}
                         y2={plannedY}
                         stroke="var(--text-primary)"
-                        strokeWidth="1.5"
-                        opacity="0.7"
+                        strokeWidth="1.6"
+                        strokeLinecap="round"
+                        opacity="0.78"
                       />
                     )}
                     {showTick && (
@@ -467,7 +514,7 @@ export const AnalyticsView: React.FC = () => {
                         x={padL + idx * step + step / 2}
                         y={chartH - 7}
                         textAnchor="middle"
-                        fill="var(--text-tertiary)"
+                        fill={hovered ? "var(--text-primary)" : "var(--text-tertiary)"}
                         fontSize="10"
                         className="font-mono-num"
                       >
@@ -478,14 +525,26 @@ export const AnalyticsView: React.FC = () => {
                 );
               })}
 
-              {/* Moving average curve */}
-              {chartSeries.length > 1 && (
-                <polyline
-                  points={avgPolyline}
+              {/* Smooth Cubic Bezier moving average curve */}
+              {avgSmoothPath && (
+                <path
+                  d={avgSmoothPath}
                   fill="none"
                   stroke="var(--text-primary)"
-                  strokeWidth="1.4"
-                  strokeOpacity="0.55"
+                  strokeWidth="1.75"
+                  strokeLinecap="round"
+                  strokeOpacity="0.68"
+                  pointerEvents="none"
+                />
+              )}
+              {hoveredBarIdx !== null && avgPoints[hoveredBarIdx] && (
+                <circle
+                  cx={avgPoints[hoveredBarIdx].x}
+                  cy={avgPoints[hoveredBarIdx].y}
+                  r={3.5}
+                  fill="var(--accent)"
+                  stroke="var(--bg-surface)"
+                  strokeWidth="1.8"
                   pointerEvents="none"
                 />
               )}
@@ -504,24 +563,72 @@ export const AnalyticsView: React.FC = () => {
                   Chưa có dữ liệu học trong khoảng thời gian này.
                 </div>
               ) : (
-                <div className="flex flex-col gap-3">
-                  {/* Stacked proportional bar */}
-                  <div className="h-2.5 w-full rounded-full overflow-hidden flex gap-[2px]">
-                    {report.subjectBreakdown.map((item) => (
-                      <div
-                        key={item.subjectId ?? "none"}
-                        style={{
-                          width: `${Math.max(2, item.shareRatio * 100)}%`,
-                          background: item.color,
-                        }}
-                        title={`${item.subjectName}: ${formatDurationCompact(item.studyMs)}`}
+                <div className="flex flex-col sm:flex-row items-center sm:items-start gap-5">
+                  {/* Bespoke Precision SVG Donut Ring */}
+                  <div className="relative w-[132px] h-[132px] shrink-0">
+                    <svg viewBox="0 0 120 120" className="w-full h-full -rotate-90">
+                      <circle
+                        cx="60"
+                        cy="60"
+                        r="46"
+                        fill="none"
+                        stroke="var(--bg-hover)"
+                        strokeWidth="11"
                       />
-                    ))}
+                      {(() => {
+                        const circ = 2 * Math.PI * 46;
+                        let offset = 0;
+                        return report.subjectBreakdown.map((item, idx) => {
+                          const segLen = Math.max(0, item.shareRatio * circ - 2);
+                          const dashOffset = -offset;
+                          offset += item.shareRatio * circ;
+                          const isHov = hoveredSubjectIdx === idx;
+                          return (
+                            <circle
+                              key={item.subjectId ?? "none"}
+                              cx="60"
+                              cy="60"
+                              r="46"
+                              fill="none"
+                              stroke={item.color}
+                              strokeWidth={isHov ? "13.5" : "11"}
+                              strokeDasharray={`${segLen} ${circ}`}
+                              strokeDashoffset={dashOffset}
+                              strokeLinecap="butt"
+                              opacity={hoveredSubjectIdx === null || isHov ? 1 : 0.35}
+                              className="transition-all duration-150 cursor-pointer"
+                              onMouseEnter={() => setHoveredSubjectIdx(idx)}
+                              onMouseLeave={() => setHoveredSubjectIdx(null)}
+                            />
+                          );
+                        });
+                      })()}
+                    </svg>
+                    <div className="absolute inset-0 flex flex-col items-center justify-center text-center pointer-events-none">
+                      <span className="font-mono-num text-[14.5px] font-semibold">
+                        {hoveredSubjectIdx !== null && report.subjectBreakdown[hoveredSubjectIdx]
+                          ? `${Math.round(report.subjectBreakdown[hoveredSubjectIdx].shareRatio * 100)}%`
+                          : formatHoursDecimal(report.totalStudyMs)}
+                      </span>
+                      <span
+                        className="text-[10px] truncate max-w-[76px]"
+                        style={{ color: "var(--text-tertiary)" }}
+                      >
+                        {hoveredSubjectIdx !== null && report.subjectBreakdown[hoveredSubjectIdx]
+                          ? report.subjectBreakdown[hoveredSubjectIdx].subjectName
+                          : "Tổng kỳ"}
+                      </span>
+                    </div>
                   </div>
 
-                  <div className="divide-y" style={{ borderColor: "var(--border-hairline)" }}>
-                    {report.subjectBreakdown.map((item) => (
-                      <div key={item.subjectId ?? "none"} className="py-2.5 flex items-center justify-between gap-3">
+                  <div className="flex-1 w-full divide-y" style={{ borderColor: "var(--border-hairline)" }}>
+                    {report.subjectBreakdown.map((item, idx) => (
+                      <div
+                        key={item.subjectId ?? "none"}
+                        onMouseEnter={() => setHoveredSubjectIdx(idx)}
+                        onMouseLeave={() => setHoveredSubjectIdx(null)}
+                        className="py-2 px-1.5 -mx-1.5 rounded-md flex items-center justify-between gap-3 transition-colors hover:bg-[var(--bg-hover)]"
+                      >
                         <div className="flex items-center gap-2.5 min-w-0">
                           <span
                             className="w-2.5 h-2.5 rounded-full shrink-0"
@@ -673,10 +780,7 @@ export const AnalyticsView: React.FC = () => {
             </div>
           </div>
 
-          <div
-            className="rounded-xl p-4 overflow-x-auto"
-            style={{ background: "var(--bg-surface)", border: "1px solid var(--border-hairline)" }}
-          >
+          <div className="rounded-2xl p-5 overflow-x-auto ax-surface">
             <svg
               viewBox={`0 0 ${28 + heatmapGrid.weeks.length * 14.5} 122`}
               className="w-full min-w-[680px] h-auto"

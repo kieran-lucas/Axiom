@@ -6,7 +6,6 @@ import {
   Plus,
   Check,
   ChevronDown,
-  Clock,
   ArrowUpRight,
   Pencil,
   AlertCircle,
@@ -14,6 +13,8 @@ import {
   Sparkles,
   CalendarClock,
   X,
+  Maximize2,
+  Minimize2,
 } from "lucide-react";
 import { api } from "@/lib/api";
 import { useAxiom } from "@/context/AxiomContext";
@@ -29,15 +30,19 @@ import {
   priorityMeta,
   todayISO,
 } from "@/lib/format";
+import { ChronoDigits } from "@/components/ChronoDigits";
 import { SessionEditModal } from "@/components/SessionEditModal";
 import type { StudySession } from "@/types/axiom";
 
 export const DashboardView: React.FC = () => {
   const {
     dashboard,
+    setDashboard,
     timer,
     subjects,
     settings,
+    focusMode,
+    setFocusMode,
     updateSettings,
     refreshAll,
     notify,
@@ -45,7 +50,7 @@ export const DashboardView: React.FC = () => {
     quickAddFocusTrigger,
   } = useAxiom();
 
-  const live = useLiveClock(timer);
+  const live = useLiveClock(timer, true);
   const [selectedSubjectId, setSelectedSubjectId] = useState<string | null>(null);
   const [subjectPickerOpen, setSubjectPickerOpen] = useState(false);
   const [quickTaskTitle, setQuickTaskTitle] = useState("");
@@ -54,10 +59,10 @@ export const DashboardView: React.FC = () => {
   const [editingSession, setEditingSession] = useState<StudySession | null>(null);
   const [sessionModalOpen, setSessionModalOpen] = useState(false);
   const [hoveredSparkIdx, setHoveredSparkIdx] = useState<number | null>(null);
+  const [justCheckedId, setJustCheckedId] = useState<string | null>(null);
   const quickTaskInputRef = useRef<HTMLInputElement | null>(null);
   const subjectDropdownRef = useRef<HTMLDivElement | null>(null);
 
-  // Sync subject picker with active timer or default setting
   useEffect(() => {
     if (timer?.status !== "idle" && timer?.subjectId !== undefined) {
       setSelectedSubjectId(timer.subjectId);
@@ -66,14 +71,12 @@ export const DashboardView: React.FC = () => {
     }
   }, [timer?.status, timer?.subjectId, settings.defaultSubjectId]);
 
-  // Focus quick-add input when user presses 'N'
   useEffect(() => {
     if (quickAddFocusTrigger > 0) {
       quickTaskInputRef.current?.focus();
     }
   }, [quickAddFocusTrigger]);
 
-  // Close subject dropdown on outside click
   useEffect(() => {
     if (!subjectPickerOpen) return;
     const onDocClick = (e: MouseEvent) => {
@@ -88,7 +91,6 @@ export const DashboardView: React.FC = () => {
   const activeSubjects = useMemo(() => subjects.filter((s) => !s.archived), [subjects]);
   const subjectMap = useMemo(() => new Map(subjects.map((s) => [s.id, s])), [subjects]);
 
-  // Compute live evaluation dynamically from live.todayStudyMs so tier badge & remaining distance tick live!
   const liveEval = useMemo(() => {
     const base = dashboard?.todayEval;
     if (!base) return null;
@@ -129,7 +131,7 @@ export const DashboardView: React.FC = () => {
   if (!dashboard || !timer || !liveEval) {
     return (
       <div className="h-full flex items-center justify-center text-[13px]" style={{ color: "var(--text-tertiary)" }}>
-        Đang tải dữ liệu học tập…
+        Đang khởi tạo không gian tập trung…
       </div>
     );
   }
@@ -139,7 +141,6 @@ export const DashboardView: React.FC = () => {
   const isIdle = timer.status === "idle";
   const clockMode = settings.heroClockMode;
   const heroMs = clockMode === "session" && !isIdle ? live.sessionStudyMs : live.todayStudyMs;
-  const heroClock = formatClockHMS(heroMs);
   const currentSubj = selectedSubjectId ? subjectMap.get(selectedSubjectId) ?? null : null;
   const activeTask = timer.taskId
     ? dashboard.todayTasks.find((t) => t.id === timer.taskId) ?? null
@@ -192,16 +193,27 @@ export const DashboardView: React.FC = () => {
     }
   };
 
+  // Instant 0ms optimistic focus quality rating
   const handleRateQuality = async (q: number) => {
     const clearing = dashboard.dailyRecord.qualityRating === q;
+    const nextRating = clearing ? null : q;
+    setDashboard((prev) =>
+      prev
+        ? {
+            ...prev,
+            dailyRecord: { ...prev.dailyRecord, qualityRating: nextRating },
+            todayEval: { ...prev.todayEval, qualityRating: nextRating },
+          }
+        : prev
+    );
     try {
       await api.saveDailyRecord({
         date: timer.todayDate,
-        qualityRating: clearing ? null : q,
+        qualityRating: nextRating,
         clearQualityRating: clearing,
       });
-      await refreshAll();
     } catch (err) {
+      await refreshAll();
       notify(String(err), "error");
     }
   };
@@ -213,7 +225,7 @@ export const DashboardView: React.FC = () => {
         restMinutesManual: (dashboard.dailyRecord.restMinutesManual ?? 0) + deltaMin,
       });
       await refreshAll();
-      notify(`Đã ghi +${deltaMin}p nghỉ ngơi`);
+      notify(`+${deltaMin}p nghỉ ngơi`);
     } catch (err) {
       notify(String(err), "error");
     }
@@ -233,6 +245,28 @@ export const DashboardView: React.FC = () => {
       setQuickTaskPriority(2);
       await refreshAll();
     } catch (err) {
+      notify(String(err), "error");
+    }
+  };
+
+  // Instant optimistic task check with tactile pop
+  const handleToggleTask = async (taskId: string) => {
+    setJustCheckedId(taskId);
+    setDashboard((prev) =>
+      prev
+        ? {
+            ...prev,
+            todayTasks: prev.todayTasks.map((t) =>
+              t.id === taskId ? { ...t, status: t.status === "done" ? "todo" : "done" } : t
+            ),
+          }
+        : prev
+    );
+    window.setTimeout(() => setJustCheckedId((id) => (id === taskId ? null : id)), 300);
+    try {
+      await api.toggleTaskComplete(taskId);
+    } catch (err) {
+      await refreshAll();
       notify(String(err), "error");
     }
   };
@@ -257,10 +291,14 @@ export const DashboardView: React.FC = () => {
     });
   };
 
-  // Sparkline 7-day data (inject live today into last bar)
   const spark7 = dashboard.recent7Days.map((pt, idx) =>
     idx === dashboard.recent7Days.length - 1
-      ? { ...pt, studyMs: live.todayStudyMs, tierColor: liveEval.currentTierColor, tierName: liveEval.currentTierName }
+      ? {
+          ...pt,
+          studyMs: live.todayStudyMs,
+          tierColor: liveEval.currentTierColor,
+          tierName: liveEval.currentTierName,
+        }
       : pt
   );
   const sparkMaxMs = Math.max(
@@ -269,16 +307,31 @@ export const DashboardView: React.FC = () => {
     3_600_000
   );
 
+  // Subtle architectural vernier graduations (every hour up to maxMin)
+  const vernierTicks = useMemo(() => {
+    const maxHrs = Math.min(24, Math.max(4, Math.round(liveEval.maxMin / 60)));
+    const count = maxHrs <= 12 ? maxHrs * 2 : maxHrs;
+    return Array.from({ length: count + 1 }, (_, i) => (i / count) * 100);
+  }, [liveEval.maxMin]);
+
   return (
-    <div className="h-full overflow-y-auto">
-      <div className="max-w-[1080px] mx-auto px-8 py-6 flex flex-col gap-6">
-        {/* Quiet Recovery Banner (only after sleep auto-save or crash recovery) */}
+    <div
+      className="h-full overflow-y-auto ax-view-enter"
+      style={{ backgroundImage: "var(--bg-canvas-glow)" }}
+    >
+      <div
+        className={`max-w-[1080px] mx-auto px-8 transition-all duration-300 flex flex-col ${
+          focusMode ? "min-h-full justify-center py-10" : "py-6 gap-6"
+        }`}
+      >
+        {/* Quiet Recovery Banner */}
         {timer.lastRecovery && (
           <div
-            className="animate-axiom-in px-4 py-2.5 rounded-lg flex items-center justify-between gap-4 text-[12.5px]"
+            className="animate-axiom-in px-4 py-2.5 rounded-xl flex items-center justify-between gap-4 text-[12.5px]"
             style={{
               background: "var(--accent-soft)",
               border: "1px solid var(--accent-border)",
+              boxShadow: "var(--bevel-top)",
             }}
           >
             <div className="flex items-center gap-2.5 min-w-0">
@@ -288,7 +341,7 @@ export const DashboardView: React.FC = () => {
             <button
               type="button"
               onClick={() => api.timerDismissRecovery().catch(() => {})}
-              className="ax-btn-ghost px-2 py-1 rounded text-[12px] shrink-0 cursor-pointer flex items-center gap-1"
+              className="ax-btn-ghost px-2 py-1 rounded-md text-[12px] shrink-0 cursor-pointer flex items-center gap-1"
             >
               <X size={13} /> Đóng
             </button>
@@ -297,13 +350,7 @@ export const DashboardView: React.FC = () => {
 
         {/* Quiet Non-Destructive Idle Window Prompt */}
         {timer.pendingIdle && (
-          <div
-            className="animate-axiom-in px-4 py-3 rounded-lg flex flex-wrap items-center justify-between gap-3 text-[12.5px]"
-            style={{
-              background: "var(--bg-surface)",
-              border: "1px solid var(--border-subtle)",
-            }}
-          >
+          <div className="animate-axiom-in ax-surface px-4 py-3 rounded-xl flex flex-wrap items-center justify-between gap-3 text-[12.5px]">
             <div className="flex items-center gap-2.5">
               <Coffee size={15} style={{ color: "var(--accent)" }} className="shrink-0" />
               <span>
@@ -342,101 +389,118 @@ export const DashboardView: React.FC = () => {
         )}
 
         {/* ================================================================
-            HERO STAGE — PRECISION CHRONOGRAPH & TIER RULER
+            HERO CHRONOGRAPH STAGE
             ================================================================ */}
         <section
-          className="relative pt-3 pb-7 border-b"
+          className={`relative ${focusMode ? "py-4" : "pt-2 pb-7 border-b"}`}
           style={{ borderColor: "var(--border-hairline)" }}
         >
-          {/* Restrained warm ambient glow ONLY while actively studying */}
+          {/* Warm directional desk-lamp ambient wash ONLY while studying */}
           <div
-            className="pointer-events-none absolute -top-8 left-1/2 -translate-x-1/2 w-[560px] h-[250px] rounded-full blur-3xl transition-opacity duration-700"
+            className="pointer-events-none absolute -top-12 left-1/2 -translate-x-1/2 w-[640px] h-[300px] rounded-full blur-3xl transition-opacity duration-700"
             style={{
-              background: "radial-gradient(circle, var(--accent-glow) 0%, transparent 72%)",
+              background:
+                "radial-gradient(ellipse at 50% 45%, var(--accent-glow) 0%, transparent 72%)",
               opacity: isRunning ? 1 : 0,
             }}
           />
 
-          {/* Top context strip */}
+          {/* Minimal Top Context Bar */}
           <div className="relative flex items-center justify-between gap-4 mb-6">
-            <div className="flex items-center gap-3 text-[12.5px]" style={{ color: "var(--text-secondary)" }}>
-              <span>{formatDateVietnamese(timer.todayDate, "full")}</span>
+            <div className="flex items-center gap-2.5 text-[12.5px]" style={{ color: "var(--text-secondary)" }}>
+              <span className="font-medium" style={{ color: "var(--text-primary)" }}>
+                {formatDateVietnamese(timer.todayDate, "full")}
+              </span>
               <span style={{ color: "var(--text-tertiary)" }}>·</span>
               <button
                 type="button"
                 onClick={() => setActiveTab("standards")}
-                className="inline-flex items-center gap-1.5 hover:text-[var(--text-primary)] transition-colors cursor-pointer"
-                title="Xem hoặc chuyển bộ tiêu chuẩn đánh giá"
+                className="inline-flex items-center gap-1 hover:text-[var(--text-primary)] transition-colors cursor-pointer"
+                title="Đổi bộ tiêu chuẩn giai đoạn"
               >
                 <span>{liveEval.standardName}</span>
                 <ArrowUpRight size={12.5} style={{ color: "var(--text-tertiary)" }} />
               </button>
             </div>
 
-            {/* Subject inline picker */}
-            <div className="relative" ref={subjectDropdownRef}>
-              <button
-                type="button"
-                onClick={() => setSubjectPickerOpen((o) => !o)}
-                className="h-8 px-3 rounded-full ax-btn-subtle flex items-center gap-2 text-[12.5px] cursor-pointer"
-              >
-                <span
-                  className="w-2 h-2 rounded-full shrink-0"
-                  style={{ background: currentSubj?.color ?? "var(--text-tertiary)" }}
-                />
-                <span className="max-w-[190px] truncate">
-                  {currentSubj ? currentSubj.name : "Chọn môn học"}
-                </span>
-                <ChevronDown size={13} style={{ color: "var(--text-tertiary)" }} />
-              </button>
-
-              {subjectPickerOpen && (
-                <div
-                  className="absolute right-0 mt-1.5 w-[230px] rounded-xl p-1.5 z-30 animate-axiom-in"
-                  style={{ background: "var(--bg-elevated)", boxShadow: "var(--shadow-popover)" }}
+            <div className="flex items-center gap-2">
+              {/* Subject inline machined pill */}
+              <div className="relative" ref={subjectDropdownRef}>
+                <button
+                  type="button"
+                  onClick={() => setSubjectPickerOpen((o) => !o)}
+                  className="h-8 px-3 rounded-full ax-btn-subtle flex items-center gap-2 text-[12.5px] cursor-pointer"
                 >
-                  <button
-                    type="button"
-                    onClick={() => handleSelectSubject(null)}
-                    className="w-full h-8 px-2.5 rounded-lg ax-btn-ghost flex items-center justify-between text-[12.5px] cursor-pointer"
-                  >
-                    <span className="flex items-center gap-2">
-                      <span
-                        className="w-2 h-2 rounded-full"
-                        style={{ background: "var(--text-tertiary)" }}
-                      />
-                      Không phân môn
-                    </span>
-                    {selectedSubjectId === null && <Check size={13} style={{ color: "var(--accent)" }} />}
-                  </button>
-                  {activeSubjects.map((s) => (
+                  <span
+                    className="w-2 h-2 rounded-full shrink-0"
+                    style={{
+                      background: currentSubj?.color ?? "var(--text-tertiary)",
+                      boxShadow: currentSubj ? `0 0 8px ${currentSubj.color}88` : "none",
+                    }}
+                  />
+                  <span className="max-w-[180px] truncate">
+                    {currentSubj ? currentSubj.name : "Chọn môn học"}
+                  </span>
+                  <ChevronDown size={13} style={{ color: "var(--text-tertiary)" }} />
+                </button>
+
+                {subjectPickerOpen && (
+                  <div className="ax-popover absolute right-0 mt-2 w-[236px] rounded-xl p-1.5 z-30 animate-axiom-in">
                     <button
-                      key={s.id}
                       type="button"
-                      onClick={() => handleSelectSubject(s.id)}
+                      onClick={() => handleSelectSubject(null)}
                       className="w-full h-8 px-2.5 rounded-lg ax-btn-ghost flex items-center justify-between text-[12.5px] cursor-pointer"
                     >
-                      <span className="flex items-center gap-2 min-w-0">
+                      <span className="flex items-center gap-2">
                         <span
-                          className="w-2 h-2 rounded-full shrink-0"
-                          style={{ background: s.color }}
+                          className="w-2 h-2 rounded-full"
+                          style={{ background: "var(--text-tertiary)" }}
                         />
-                        <span className="truncate">{s.name}</span>
+                        Không phân môn
                       </span>
-                      {selectedSubjectId === s.id && (
+                      {selectedSubjectId === null && (
                         <Check size={13} style={{ color: "var(--accent)" }} />
                       )}
                     </button>
-                  ))}
-                </div>
-              )}
+                    {activeSubjects.map((s) => (
+                      <button
+                        key={s.id}
+                        type="button"
+                        onClick={() => handleSelectSubject(s.id)}
+                        className="w-full h-8 px-2.5 rounded-lg ax-btn-ghost flex items-center justify-between text-[12.5px] cursor-pointer"
+                      >
+                        <span className="flex items-center gap-2 min-w-0">
+                          <span
+                            className="w-2 h-2 rounded-full shrink-0"
+                            style={{ background: s.color }}
+                          />
+                          <span className="truncate">{s.name}</span>
+                        </span>
+                        {selectedSubjectId === s.id && (
+                          <Check size={13} style={{ color: "var(--accent)" }} />
+                        )}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* Zen Focus Mode Toggle (Z) */}
+              <button
+                type="button"
+                onClick={() => setFocusMode((f) => !f)}
+                className="h-8 w-8 rounded-full ax-btn-subtle flex items-center justify-center cursor-pointer"
+                title={focusMode ? "Thoát chế độ tập trung tối giản (Z / Esc)" : "Chế độ tập trung tối giản (Z)"}
+              >
+                {focusMode ? <Minimize2 size={13.5} /> : <Maximize2 size={13.5} />}
+              </button>
             </div>
           </div>
 
-          {/* Centerpiece Chronograph */}
-          <div className="relative flex flex-col items-center text-center my-2">
-            {/* Live status whisper pill */}
-            <div className="flex items-center gap-2 mb-2 text-[12px]">
+          {/* Centerpiece Rolling Horological Chronograph */}
+          <div className="relative flex flex-col items-center text-center my-3">
+            {/* Status whisper */}
+            <div className="flex items-center gap-2 mb-3 text-[12.5px]">
               <span
                 className={`w-2 h-2 rounded-full ${isRunning ? "animate-axiom-breathe" : ""}`}
                 style={{
@@ -467,67 +531,49 @@ export const DashboardView: React.FC = () => {
                     onClick={toggleHeroClockMode}
                     className="font-mono-num hover:underline cursor-pointer"
                     style={{ color: "var(--text-secondary)" }}
-                    title="Nhấp để đổi hiển thị chính giữa Tổng hôm nay và Phiên hiện tại"
+                    title="Nhấp để hoán đổi Tổng hôm nay và Phiên hiện tại"
                   >
                     {clockMode === "today"
                       ? `Phiên này ${formatClockHMS(live.sessionStudyMs).full}`
-                      : `Tổng hôm nay ${formatClockHMS(live.todayStudyMs).full}`}
+                      : `Hôm nay ${formatClockHMS(live.todayStudyMs).full}`}
                   </button>
                 </>
               )}
             </div>
 
-            {/* Giant Architectural Tabular Clock */}
-            <button
-              type="button"
-              onClick={() => !isIdle && toggleHeroClockMode()}
-              className="font-clock select-none leading-none tracking-[-0.035em] cursor-pointer bg-transparent border-0 p-0"
-              style={{
-                fontSize: "clamp(64px, 8.5vw, 96px)",
-                fontWeight: 500,
-                color: "var(--text-primary)",
-              }}
+            <ChronoDigits
+              ms={heroMs}
+              running={isRunning}
+              minuteSweep={live.minuteSweep}
+              size={focusMode ? "zen" : "hero"}
+              onClick={!isIdle ? toggleHeroClockMode : undefined}
               title={!isIdle ? "Nhấp để hoán đổi Tổng hôm nay / Phiên hiện tại" : undefined}
-            >
-              <span>{heroClock.h}</span>
-              <span
-                className="mx-[0.04em] transition-opacity duration-300"
-                style={{ color: isRunning ? "var(--accent)" : "var(--text-secondary)" }}
-              >
-                :
-              </span>
-              <span>{heroClock.m}</span>
-              <span
-                className="mx-[0.04em]"
-                style={{ color: "var(--text-tertiary)" }}
-              >
-                :
-              </span>
-              <span style={{ color: "var(--text-secondary)", fontWeight: 400 }}>
-                {heroClock.s}
-              </span>
-            </button>
+            />
 
             {activeTask && (
               <div
-                className="mt-2.5 text-[12px] flex items-center gap-1.5"
-                style={{ color: "var(--text-secondary)" }}
+                className="mt-3 px-3 py-1 rounded-full text-[12px] inline-flex items-center gap-1.5"
+                style={{
+                  background: "var(--bg-hover)",
+                  border: "1px solid var(--border-hairline)",
+                  color: "var(--text-secondary)",
+                }}
               >
-                <Sparkles size={12} style={{ color: "var(--accent)" }} />
-                <span>Đang làm: {activeTask.title}</span>
+                <Sparkles size={11.5} style={{ color: "var(--accent)" }} />
+                <span className="truncate max-w-[340px]">{activeTask.title}</span>
               </div>
             )}
 
-            {/* Primary One-Action Controls */}
-            <div className="mt-6 flex items-center justify-center gap-2.5">
+            {/* Weighted Machined Primary Actuator Bar */}
+            <div className="mt-6 flex items-center justify-center gap-3">
               {isIdle && (
                 <>
                   <button
                     type="button"
                     onClick={handleStart}
-                    className="ax-btn-primary h-10 px-6 rounded-full flex items-center gap-2 text-[13.5px] cursor-pointer"
+                    className="ax-btn-primary h-11 px-7 rounded-full flex items-center gap-2.5 text-[14px] cursor-pointer"
                   >
-                    <Play size={14} fill="currentColor" />
+                    <Play size={14.5} fill="currentColor" />
                     <span>Bắt đầu học</span>
                   </button>
                   <button
@@ -536,7 +582,7 @@ export const DashboardView: React.FC = () => {
                       setEditingSession(null);
                       setSessionModalOpen(true);
                     }}
-                    className="ax-btn-subtle h-10 px-4 rounded-full flex items-center gap-1.5 text-[12.5px] cursor-pointer"
+                    className="ax-btn-subtle h-11 px-4 rounded-full flex items-center gap-1.5 text-[13px] cursor-pointer"
                   >
                     <Plus size={14} />
                     <span>Ghi thủ công</span>
@@ -549,15 +595,15 @@ export const DashboardView: React.FC = () => {
                   <button
                     type="button"
                     onClick={handlePause}
-                    className="ax-btn-primary h-10 px-6 rounded-full flex items-center gap-2 text-[13.5px] cursor-pointer"
+                    className="ax-btn-primary h-11 px-7 rounded-full flex items-center gap-2.5 text-[14px] cursor-pointer"
                   >
-                    <Pause size={14} fill="currentColor" />
+                    <Pause size={14.5} fill="currentColor" />
                     <span>Tạm dừng</span>
                   </button>
                   <button
                     type="button"
                     onClick={handleStop}
-                    className="ax-btn-subtle h-10 px-5 rounded-full flex items-center gap-2 text-[13px] cursor-pointer"
+                    className="ax-btn-subtle h-11 px-5 rounded-full flex items-center gap-2 text-[13px] cursor-pointer"
                   >
                     <Square size={12.5} fill="currentColor" />
                     <span>Kết thúc phiên</span>
@@ -570,15 +616,15 @@ export const DashboardView: React.FC = () => {
                   <button
                     type="button"
                     onClick={handleResume}
-                    className="ax-btn-primary h-10 px-6 rounded-full flex items-center gap-2 text-[13.5px] cursor-pointer"
+                    className="ax-btn-primary h-11 px-7 rounded-full flex items-center gap-2.5 text-[14px] cursor-pointer"
                   >
-                    <Play size={14} fill="currentColor" />
+                    <Play size={14.5} fill="currentColor" />
                     <span>Tiếp tục</span>
                   </button>
                   <button
                     type="button"
                     onClick={handleStop}
-                    className="ax-btn-subtle h-10 px-5 rounded-full flex items-center gap-2 text-[13px] cursor-pointer"
+                    className="ax-btn-subtle h-11 px-5 rounded-full flex items-center gap-2 text-[13px] cursor-pointer"
                   >
                     <Square size={12.5} fill="currentColor" />
                     <span>Kết thúc & lưu</span>
@@ -588,20 +634,30 @@ export const DashboardView: React.FC = () => {
             </div>
           </div>
 
-          {/* Precision Architectural Tier Scale */}
+          {/* Calibrated Vernier Tier Gauge */}
           <div className="mt-8 max-w-[780px] mx-auto">
-            <div className="flex items-baseline justify-between gap-4 mb-2.5 text-[12.5px]">
+            <div className="flex items-baseline justify-between gap-4 mb-3 text-[12.5px]">
               <div className="flex items-center gap-2">
                 <span
-                  className="w-2 h-2 rounded-full"
-                  style={{ background: liveEval.currentTierColor }}
-                />
-                <span className="font-medium" style={{ color: "var(--text-primary)" }}>
+                  className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[12px] font-medium"
+                  style={{
+                    background: `${liveEval.currentTierColor}20`,
+                    border: `1px solid ${liveEval.currentTierColor}55`,
+                    color: "var(--text-primary)",
+                  }}
+                >
+                  <span
+                    className="w-1.5 h-1.5 rounded-full"
+                    style={{
+                      background: liveEval.currentTierColor,
+                      boxShadow: `0 0 8px ${liveEval.currentTierColor}`,
+                    }}
+                  />
                   {liveEval.currentTierName}
                 </span>
                 {liveEval.qualityConditionBlocked && (
                   <span className="text-[11.5px]" style={{ color: "var(--accent)" }}>
-                    (Cần chất lượng ≥ {dashboard.activeStandard.minQualityForTopTier}/5 để đạt mức cao nhất)
+                    Cần chất lượng ≥ {dashboard.activeStandard.minQualityForTopTier}/5
                   </span>
                 )}
               </div>
@@ -609,35 +665,66 @@ export const DashboardView: React.FC = () => {
                 {liveEval.nextTierName && liveEval.remainingToNextMs !== null ? (
                   <>
                     Còn{" "}
-                    <span style={{ color: "var(--text-primary)", fontWeight: 500 }}>
+                    <span style={{ color: "var(--text-primary)", fontWeight: 600 }}>
                       {formatDurationCompact(liveEval.remainingToNextMs)}
                     </span>{" "}
-                    nữa đạt “{liveEval.nextTierName}”
+                    đạt “{liveEval.nextTierName}”
                   </>
                 ) : (
-                  <span style={{ color: liveEval.currentTierColor }}>
-                    Đã chạm ngưỡng cao nhất của giai đoạn
+                  <span style={{ color: liveEval.currentTierColor, fontWeight: 500 }}>
+                    Đã đạt mức cao nhất giai đoạn
                   </span>
                 )}
               </div>
             </div>
 
-            {/* Calibrated hairline scale track */}
-            <div className="relative pt-1 pb-5">
+            {/* Precision Vernier Ruler Track */}
+            <div className="relative pt-1.5 pb-6">
+              {/* Background recessed channel */}
               <div
-                className="h-[3px] w-full rounded-full overflow-hidden"
-                style={{ background: "var(--border-subtle)" }}
+                className="relative h-[4px] w-full rounded-full overflow-visible"
+                style={{
+                  background: "var(--bg-hover)",
+                  boxShadow: "inset 0 1px 2px rgba(0,0,0,0.28)",
+                }}
               >
+                {/* Filled luminous track */}
                 <div
-                  className="h-full rounded-full transition-[width] duration-300"
+                  className="h-full rounded-full transition-[width] duration-300 relative"
                   style={{
                     width: `${Math.min(100, Math.max(0, liveEval.progressRatio * 100))}%`,
-                    background: liveEval.currentTierColor,
+                    background: `linear-gradient(90deg, ${liveEval.currentTierColor}99 0%, ${liveEval.currentTierColor} 100%)`,
+                    boxShadow:
+                      liveEval.progressRatio > 0
+                        ? `0 0 14px ${liveEval.currentTierColor}66`
+                        : "none",
                   }}
-                />
+                >
+                  {liveEval.progressRatio > 0.005 && (
+                    <span
+                      className="absolute right-0 top-1/2 -translate-y-1/2 translate-x-1/2 w-2.5 h-2.5 rounded-full"
+                      style={{
+                        background: liveEval.currentTierColor,
+                        boxShadow: `0 0 0 2px var(--bg-canvas), 0 0 10px ${liveEval.currentTierColor}`,
+                      }}
+                    />
+                  )}
+                </div>
               </div>
 
-              {/* Threshold ticks */}
+              {/* Micro vernier graduation ticks */}
+              {vernierTicks.map((pct, i) => (
+                <span
+                  key={i}
+                  className="pointer-events-none absolute top-[12px] w-[1px] h-[4px]"
+                  style={{
+                    left: `${pct}%`,
+                    background: "var(--border-hairline)",
+                  }}
+                />
+              ))}
+
+              {/* Tier milestone markers */}
               {liveEval.tiers.map((tier) => {
                 const pct = Math.min(100, (tier.minMinutes / liveEval.maxMin) * 100);
                 const reached = live.todayStudyMs >= tier.minMinutes * 60_000;
@@ -646,11 +733,11 @@ export const DashboardView: React.FC = () => {
                 return (
                   <div
                     key={tier.id}
-                    className={`absolute top-0 flex flex-col items-center ${alignClass}`}
+                    className={`absolute top-[10px] flex flex-col items-center ${alignClass}`}
                     style={{ left: `${pct}%` }}
                   >
                     <span
-                      className="w-[1px] h-[9px]"
+                      className="w-[1.5px] h-[8px] rounded-full"
                       style={{
                         background: reached ? tier.color : "var(--border-strong)",
                       }}
@@ -658,7 +745,8 @@ export const DashboardView: React.FC = () => {
                     <span
                       className="mt-1 text-[10.5px] font-mono-num whitespace-nowrap"
                       style={{
-                        color: reached ? "var(--text-secondary)" : "var(--text-tertiary)",
+                        color: reached ? "var(--text-primary)" : "var(--text-tertiary)",
+                        fontWeight: reached ? 500 : 400,
                       }}
                     >
                       {tier.minMinutes === 0 ? "0g" : formatMinutesCompact(tier.minMinutes)}
@@ -669,459 +757,487 @@ export const DashboardView: React.FC = () => {
             </div>
           </div>
 
-          {/* 4-Column Borderless Hairline Metrics Ribbon (strictly separating hours, tier, quality, rest, 7d rhythm) */}
-          <div
-            className="mt-4 pt-5 border-t grid grid-cols-2 lg:grid-cols-4 gap-5 lg:gap-0 lg:divide-x"
-            style={{ borderColor: "var(--border-hairline)" }}
-          >
-            {/* 1. Target Completion */}
-            <div className="lg:pr-5">
-              <div className="text-[11px] uppercase tracking-[0.06em]" style={{ color: "var(--text-tertiary)" }}>
-                Mục tiêu ngày
-              </div>
-              <div className="mt-1.5 flex items-baseline gap-2">
-                <span className="text-[16px] font-medium font-mono-num">
-                  {liveEval.targetMinMinutes
-                    ? `${Math.min(999, Math.round((live.todayStudyMs / (liveEval.targetMinMinutes * 60_000)) * 100))}%`
-                    : "—"}
-                </span>
-                <span className="text-[12px]" style={{ color: "var(--text-secondary)" }}>
-                  {liveEval.targetMinMinutes
-                    ? `ngưỡng ${formatMinutesCompact(liveEval.targetMinMinutes)}`
-                    : "chưa đặt ngưỡng"}
-                </span>
-              </div>
-            </div>
-
-            {/* 2. Independent Self-Assessed Focus Quality */}
-            <div className="lg:px-5">
-              <div className="text-[11px] uppercase tracking-[0.06em]" style={{ color: "var(--text-tertiary)" }}>
-                Chất lượng tự đánh giá
-              </div>
-              <div className="mt-1.5 flex items-center gap-1.5">
-                {[1, 2, 3, 4, 5].map((q) => {
-                  const active = (dashboard.dailyRecord.qualityRating ?? 0) >= q;
-                  return (
-                    <button
-                      key={q}
-                      type="button"
-                      onClick={() => handleRateQuality(q)}
-                      className="w-6 h-6 rounded-md text-[11.5px] font-mono-num flex items-center justify-center transition-colors cursor-pointer"
-                      style={{
-                        background: active ? "var(--accent-soft)" : "var(--bg-hover)",
-                        color: active ? "var(--accent)" : "var(--text-tertiary)",
-                        border: `1px solid ${active ? "var(--accent-border)" : "transparent"}`,
-                      }}
-                      title={`Đánh giá chất lượng tập trung hôm nay: ${q}/5`}
-                    >
-                      {q}
-                    </button>
-                  );
-                })}
-                <span className="ml-1 text-[11.5px]" style={{ color: "var(--text-tertiary)" }}>
-                  /5
-                </span>
-              </div>
-            </div>
-
-            {/* 3. Explicit Rest / Recovery Fund */}
-            <div className="lg:px-5">
-              <div className="flex items-center justify-between">
-                <span className="text-[11px] uppercase tracking-[0.06em]" style={{ color: "var(--text-tertiary)" }}>
-                  Quỹ nghỉ ngơi
-                </span>
-                <button
-                  type="button"
-                  onClick={() => handleQuickAddRest(15)}
-                  className="text-[11px] ax-btn-ghost px-1.5 py-0.5 rounded font-mono-num cursor-pointer"
-                  title="Cộng nhanh 15 phút nghỉ ngơi vào hôm nay"
+          {/* 4-Column Borderless Hairline Metrics Ribbon (hidden cleanly in Zen Focus Mode) */}
+          {!focusMode && (
+            <div
+              className="mt-4 pt-5 border-t grid grid-cols-2 lg:grid-cols-4 gap-5 lg:gap-0 lg:divide-x"
+              style={{ borderColor: "var(--border-hairline)" }}
+            >
+              {/* 1. Target Completion */}
+              <div className="lg:pr-5">
+                <div
+                  className="text-[11px] uppercase tracking-[0.07em] font-medium"
+                  style={{ color: "var(--text-tertiary)" }}
                 >
-                  +15p
-                </button>
-              </div>
-              <div className="mt-1.5 flex items-baseline gap-2">
-                <span className="text-[16px] font-medium font-mono-num">
-                  {formatDurationCompact(live.todayRestMs)}
-                </span>
-                {dashboard.activeStandard.dailyRestTargetMinutes ? (
-                  <span className="text-[11.5px]" style={{ color: "var(--text-tertiary)" }}>
-                    / {formatMinutesCompact(dashboard.activeStandard.dailyRestTargetMinutes)}
+                  Hoàn thành mục tiêu
+                </div>
+                <div className="mt-1.5 flex items-baseline gap-2">
+                  <span className="text-[18px] font-semibold font-mono-num">
+                    {liveEval.targetMinMinutes
+                      ? `${Math.min(
+                          999,
+                          Math.round((live.todayStudyMs / (liveEval.targetMinMinutes * 60_000)) * 100)
+                        )}%`
+                      : "—"}
                   </span>
-                ) : null}
+                  <span className="text-[12px]" style={{ color: "var(--text-secondary)" }}>
+                    {liveEval.targetMinMinutes
+                      ? `ngưỡng ${formatMinutesCompact(liveEval.targetMinMinutes)}`
+                      : "chưa đặt ngưỡng"}
+                  </span>
+                </div>
               </div>
-            </div>
 
-            {/* 4. 7-Day Study Rhythm Mini Chart */}
-            <div className="lg:pl-5 relative">
-              <div className="flex items-center justify-between">
-                <span className="text-[11px] uppercase tracking-[0.06em]" style={{ color: "var(--text-tertiary)" }}>
-                  Nhịp 7 ngày gần nhất
-                </span>
-                {hoveredSparkIdx !== null && spark7[hoveredSparkIdx] && (
-                  <span className="text-[11px] font-mono-num" style={{ color: "var(--text-primary)" }}>
-                    {formatDateVietnamese(spark7[hoveredSparkIdx].date, "short")} ·{" "}
-                    {formatDurationCompact(spark7[hoveredSparkIdx].studyMs)}
-                  </span>
-                )}
-              </div>
-              <div className="mt-2 h-[28px] flex items-end gap-1.5">
-                {spark7.map((d, idx) => {
-                  const hPct = d.studyMs > 0 ? Math.max(14, (d.studyMs / sparkMaxMs) * 100) : 8;
-                  const isToday = idx === spark7.length - 1;
-                  return (
-                    <div
-                      key={d.date}
-                      className="flex-1 h-full flex flex-col justify-end items-center cursor-pointer group"
-                      onMouseEnter={() => setHoveredSparkIdx(idx)}
-                      onMouseLeave={() => setHoveredSparkIdx(null)}
-                      onClick={() => setActiveTab("analytics")}
-                    >
-                      <div
-                        className="w-full rounded-[2px] transition-all duration-150"
+              {/* 2. Independent Self-Rated Focus Quality */}
+              <div className="lg:px-5">
+                <div
+                  className="text-[11px] uppercase tracking-[0.07em] font-medium"
+                  style={{ color: "var(--text-tertiary)" }}
+                >
+                  Chất lượng tập trung
+                </div>
+                <div className="mt-1.5 flex items-center gap-1.5">
+                  {[1, 2, 3, 4, 5].map((q) => {
+                    const active = (dashboard.dailyRecord.qualityRating ?? 0) >= q;
+                    return (
+                      <button
+                        key={q}
+                        type="button"
+                        onClick={() => handleRateQuality(q)}
+                        className="w-6.5 h-6.5 rounded-md text-[11.5px] font-mono-num flex items-center justify-center transition-all duration-150 cursor-pointer"
                         style={{
-                          height: `${hPct}%`,
-                          background:
-                            d.studyMs > 0 ? d.tierColor : "var(--border-subtle)",
-                          opacity: hoveredSparkIdx === null || hoveredSparkIdx === idx ? (isToday ? 1 : 0.78) : 0.35,
+                          background: active ? "var(--accent-soft)" : "var(--bg-hover)",
+                          color: active ? "var(--accent)" : "var(--text-tertiary)",
+                          border: `1px solid ${active ? "var(--accent-border)" : "transparent"}`,
+                          boxShadow: active ? "var(--bevel-top)" : "none",
                         }}
-                      />
-                    </div>
-                  );
-                })}
+                        title={`Tự đánh giá chất lượng hôm nay: ${q}/5`}
+                      >
+                        {q}
+                      </button>
+                    );
+                  })}
+                  <span className="ml-0.5 text-[11.5px]" style={{ color: "var(--text-tertiary)" }}>
+                    /5
+                  </span>
+                </div>
+              </div>
+
+              {/* 3. Explicit Rest Fund */}
+              <div className="lg:px-5">
+                <div className="flex items-center justify-between">
+                  <span
+                    className="text-[11px] uppercase tracking-[0.07em] font-medium"
+                    style={{ color: "var(--text-tertiary)" }}
+                  >
+                    Quỹ nghỉ ngơi
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => handleQuickAddRest(15)}
+                    className="text-[11px] ax-btn-ghost px-1.5 py-0.5 rounded font-mono-num cursor-pointer"
+                    title="Ghi nhanh +15 phút nghỉ ngơi"
+                  >
+                    +15p
+                  </button>
+                </div>
+                <div className="mt-1.5 flex items-baseline gap-2">
+                  <span className="text-[18px] font-semibold font-mono-num">
+                    {formatDurationCompact(live.todayRestMs)}
+                  </span>
+                  {dashboard.activeStandard.dailyRestTargetMinutes ? (
+                    <span className="text-[12px]" style={{ color: "var(--text-tertiary)" }}>
+                      / {formatMinutesCompact(dashboard.activeStandard.dailyRestTargetMinutes)}
+                    </span>
+                  ) : null}
+                </div>
+              </div>
+
+              {/* 4. 7-Day Rhythm Mini Bars */}
+              <div className="lg:pl-5 relative">
+                <div className="flex items-center justify-between">
+                  <span
+                    className="text-[11px] uppercase tracking-[0.07em] font-medium"
+                    style={{ color: "var(--text-tertiary)" }}
+                  >
+                    Nhịp 7 ngày
+                  </span>
+                  {hoveredSparkIdx !== null && spark7[hoveredSparkIdx] && (
+                    <span className="text-[11px] font-mono-num" style={{ color: "var(--text-primary)" }}>
+                      {formatDateVietnamese(spark7[hoveredSparkIdx].date, "short")} ·{" "}
+                      {formatDurationCompact(spark7[hoveredSparkIdx].studyMs)}
+                    </span>
+                  )}
+                </div>
+                <div className="mt-2 h-[30px] flex items-end gap-1.5">
+                  {spark7.map((d, idx) => {
+                    const hPct = d.studyMs > 0 ? Math.max(16, (d.studyMs / sparkMaxMs) * 100) : 10;
+                    const isToday = idx === spark7.length - 1;
+                    const isHov = hoveredSparkIdx === idx;
+                    return (
+                      <div
+                        key={d.date}
+                        className="flex-1 h-full flex flex-col justify-end items-center cursor-pointer"
+                        onMouseEnter={() => setHoveredSparkIdx(idx)}
+                        onMouseLeave={() => setHoveredSparkIdx(null)}
+                        onClick={() => setActiveTab("analytics")}
+                      >
+                        <div
+                          className="w-full rounded-[3px] transition-all duration-150"
+                          style={{
+                            height: `${hPct}%`,
+                            background: d.studyMs > 0 ? d.tierColor : "var(--border-subtle)",
+                            opacity:
+                              hoveredSparkIdx === null || isHov ? (isToday ? 1 : 0.85) : 0.32,
+                            boxShadow:
+                              isHov && d.studyMs > 0 ? `0 0 10px ${d.tierColor}66` : "none",
+                          }}
+                        />
+                      </div>
+                    );
+                  })}
+                </div>
               </div>
             </div>
-          </div>
+          )}
         </section>
 
         {/* ================================================================
-            LOWER SPLIT — KEY TASKS + TODAY SESSIONS & COUNTDOWNS
+            LOWER ARCHITECTURAL SPLIT (Retracts cleanly in Zen Focus Mode)
             ================================================================ */}
-        <section className="grid grid-cols-1 lg:grid-cols-12 gap-8 pb-8">
-          {/* Left 7 cols: Today's Important Tasks */}
-          <div className="lg:col-span-7 flex flex-col">
-            <div className="flex items-center justify-between mb-3">
-              <h2 className="text-[13px] font-semibold tracking-[0.01em]">
-                Trọng tâm hôm nay
-              </h2>
-              <button
-                type="button"
-                onClick={() => setActiveTab("planner")}
-                className="text-[12px] ax-btn-ghost px-2 py-1 rounded-md flex items-center gap-1 cursor-pointer"
-              >
-                Mở Kế hoạch <ArrowUpRight size={13} />
-              </button>
-            </div>
-
-            {/* Instant zero-friction inline quick-add */}
-            <form
-              onSubmit={handleQuickAddTask}
-              className="mb-3 rounded-lg transition-colors"
-              style={{
-                background: quickTaskFocused ? "var(--bg-surface)" : "transparent",
-                border: `1px solid ${quickTaskFocused ? "var(--border-subtle)" : "var(--border-hairline)"}`,
-              }}
-            >
-              <div className="flex items-center px-3 h-9 gap-2">
-                <Plus size={14} style={{ color: "var(--text-tertiary)" }} />
-                <input
-                  ref={quickTaskInputRef}
-                  type="text"
-                  value={quickTaskTitle}
-                  onFocus={() => setQuickTaskFocused(true)}
-                  onBlur={() => !quickTaskTitle && setQuickTaskFocused(false)}
-                  onChange={(e) => setQuickTaskTitle(e.target.value)}
-                  placeholder="Thêm nhiệm vụ mới cho hôm nay… (phím N)"
-                  className="flex-1 bg-transparent border-0 outline-none text-[13px]"
-                  style={{ color: "var(--text-primary)" }}
-                />
-                {quickTaskTitle.trim() && (
-                  <div className="flex items-center gap-1">
-                    {[1, 2, 3, 4].map((p) => {
-                      const pm = priorityMeta(p);
-                      return (
-                        <button
-                          key={p}
-                          type="button"
-                          onClick={() => setQuickTaskPriority(p)}
-                          className="w-5 h-5 rounded text-[10.5px] font-mono-num flex items-center justify-center cursor-pointer"
-                          style={{
-                            background: quickTaskPriority === p ? `${pm.color}28` : "transparent",
-                            color: quickTaskPriority === p ? pm.color : "var(--text-tertiary)",
-                          }}
-                          title={`Ưu tiên: ${pm.label}`}
-                        >
-                          P{p}
-                        </button>
-                      );
-                    })}
-                    <button
-                      type="submit"
-                      className="ax-btn-primary h-6 px-2.5 rounded text-[11.5px] ml-1 cursor-pointer"
-                    >
-                      Lưu
-                    </button>
-                  </div>
-                )}
-              </div>
-            </form>
-
-            {/* Task rows */}
-            <div className="divide-y" style={{ borderColor: "var(--border-hairline)" }}>
-              {dashboard.todayTasks.length === 0 ? (
-                <div className="py-8 text-center text-[12.5px]" style={{ color: "var(--text-tertiary)" }}>
-                  Chưa có nhiệm vụ nào cho hôm nay. Gõ ở trên để thêm trong vài giây.
-                </div>
-              ) : (
-                dashboard.todayTasks.slice(0, 8).map((task) => {
-                  const subj = task.subjectId ? subjectMap.get(task.subjectId) : null;
-                  const done = task.status === "done";
-                  const pm = priorityMeta(task.priority);
-                  const isActiveTask = timer.taskId === task.id && !isIdle;
-                  return (
-                    <div
-                      key={task.id}
-                      className="group py-2.5 px-1.5 flex items-center justify-between gap-3 hover:bg-[var(--bg-hover)] rounded-md transition-colors"
-                    >
-                      <div className="flex items-center gap-3 min-w-0">
-                        <button
-                          type="button"
-                          onClick={() => api.toggleTaskComplete(task.id).catch(() => {})}
-                          className="w-[17px] h-[17px] rounded-full border flex items-center justify-center shrink-0 transition-colors cursor-pointer"
-                          style={{
-                            borderColor: done ? "var(--success)" : pm.color,
-                            background: done ? "var(--success)" : "transparent",
-                            color: "#fff",
-                          }}
-                          aria-label="Đánh dấu hoàn thành"
-                        >
-                          {done && <Check size={11} strokeWidth={2.6} />}
-                        </button>
-
-                        <div className="min-w-0">
-                          <div
-                            className="text-[13px] truncate"
-                            style={{
-                              textDecoration: done ? "line-through" : "none",
-                              color: done ? "var(--text-tertiary)" : "var(--text-primary)",
-                            }}
-                          >
-                            {task.title}
-                          </div>
-                          <div className="flex items-center gap-2 text-[11px]" style={{ color: "var(--text-tertiary)" }}>
-                            {subj && (
-                              <span className="inline-flex items-center gap-1">
-                                <span
-                                  className="w-1.5 h-1.5 rounded-full"
-                                  style={{ background: subj.color }}
-                                />
-                                {subj.name}
-                              </span>
-                            )}
-                            {task.estimatedMinutes && (
-                              <span className="font-mono-num">
-                                {task.actualMinutes > 0
-                                  ? `${formatMinutesCompact(task.actualMinutes)} / ${formatMinutesCompact(task.estimatedMinutes)}`
-                                  : `~${formatMinutesCompact(task.estimatedMinutes)}`}
-                              </span>
-                            )}
-                            {task.subtasks.length > 0 && (
-                              <span className="font-mono-num">
-                                {task.subtasks.filter((st) => st.completed).length}/{task.subtasks.length} mục con
-                              </span>
-                            )}
-                          </div>
-                        </div>
-                      </div>
-
-                      {!done && (
-                        <button
-                          type="button"
-                          onClick={() => handleStartForTask(task.id, task.subjectId)}
-                          className={`h-7 px-2 rounded-md text-[11.5px] flex items-center gap-1 shrink-0 transition-opacity cursor-pointer ${
-                            isActiveTask
-                              ? "opacity-100"
-                              : "opacity-0 group-hover:opacity-100 ax-btn-ghost"
-                          }`}
-                          style={
-                            isActiveTask
-                              ? { background: "var(--accent-soft)", color: "var(--accent)" }
-                              : undefined
-                          }
-                          title="Bắt đầu tập trung vào nhiệm vụ này"
-                        >
-                          <Play size={11} fill="currentColor" />
-                          <span>{isActiveTask ? "Đang học" : "Học"}</span>
-                        </button>
-                      )}
-                    </div>
-                  );
-                })
-              )}
-            </div>
-          </div>
-
-          {/* Right 5 cols: Today's Recorded Sessions + Pinned Countdowns */}
-          <div
-            className="lg:col-span-5 lg:pl-7 lg:border-l flex flex-col gap-6"
-            style={{ borderColor: "var(--border-hairline)" }}
-          >
-            {/* Today's Sessions */}
-            <div>
+        {!focusMode && (
+          <section className="grid grid-cols-1 lg:grid-cols-12 gap-8 pb-8">
+            {/* Left 7 cols: Today's Key Tasks */}
+            <div className="lg:col-span-7 flex flex-col">
               <div className="flex items-center justify-between mb-3">
-                <h2 className="text-[13px] font-semibold tracking-[0.01em] flex items-center gap-2">
-                  <span>Phiên học hôm nay</span>
-                  <span
-                    className="font-mono-num text-[11.5px] font-normal"
-                    style={{ color: "var(--text-tertiary)" }}
-                  >
-                    {dashboard.todaySessions.length}
-                  </span>
+                <h2 className="text-[13px] font-semibold tracking-[0.01em]">
+                  Trọng tâm hôm nay
                 </h2>
                 <button
                   type="button"
-                  onClick={() => {
-                    setEditingSession(null);
-                    setSessionModalOpen(true);
-                  }}
+                  onClick={() => setActiveTab("planner")}
                   className="text-[12px] ax-btn-ghost px-2 py-1 rounded-md flex items-center gap-1 cursor-pointer"
                 >
-                  <Plus size={13} /> Bổ sung
+                  Mở Kế hoạch <ArrowUpRight size={13} />
                 </button>
               </div>
 
-              {dashboard.todaySessions.length === 0 ? (
-                <div className="py-6 text-[12.5px]" style={{ color: "var(--text-tertiary)" }}>
-                  Chưa có phiên học nào kết thúc trong hôm nay.
+              {/* Zero-friction quick-add */}
+              <form
+                onSubmit={handleQuickAddTask}
+                className="mb-3 rounded-xl transition-all duration-150"
+                style={{
+                  background: quickTaskFocused ? "var(--bg-surface)" : "var(--bg-input)",
+                  border: `1px solid ${
+                    quickTaskFocused ? "var(--accent-border)" : "var(--border-hairline)"
+                  }`,
+                  boxShadow: quickTaskFocused
+                    ? "0 0 0 3px var(--accent-soft)"
+                    : "inset 0 1px 2px rgba(0,0,0,0.12)",
+                }}
+              >
+                <div className="flex items-center px-3.5 h-10 gap-2.5">
+                  <Plus size={14.5} style={{ color: "var(--text-tertiary)" }} />
+                  <input
+                    ref={quickTaskInputRef}
+                    type="text"
+                    value={quickTaskTitle}
+                    onFocus={() => setQuickTaskFocused(true)}
+                    onBlur={() => !quickTaskTitle && setQuickTaskFocused(false)}
+                    onChange={(e) => setQuickTaskTitle(e.target.value)}
+                    placeholder="Thêm nhiệm vụ mới cho hôm nay… (phím N)"
+                    className="flex-1 bg-transparent border-0 outline-none text-[13.5px]"
+                    style={{ color: "var(--text-primary)" }}
+                  />
+                  {quickTaskTitle.trim() && (
+                    <div className="flex items-center gap-1">
+                      {[1, 2, 3, 4].map((p) => {
+                        const pm = priorityMeta(p);
+                        return (
+                          <button
+                            key={p}
+                            type="button"
+                            onClick={() => setQuickTaskPriority(p)}
+                            className="w-5.5 h-5.5 rounded text-[10.5px] font-mono-num flex items-center justify-center cursor-pointer"
+                            style={{
+                              background:
+                                quickTaskPriority === p ? `${pm.color}2e` : "transparent",
+                              color: quickTaskPriority === p ? pm.color : "var(--text-tertiary)",
+                            }}
+                            title={`Ưu tiên: ${pm.label}`}
+                          >
+                            P{p}
+                          </button>
+                        );
+                      })}
+                      <button
+                        type="submit"
+                        className="ax-btn-primary h-7 px-3 rounded-md text-[12px] ml-1 cursor-pointer"
+                      >
+                        Lưu
+                      </button>
+                    </div>
+                  )}
                 </div>
-              ) : (
-                <div className="divide-y" style={{ borderColor: "var(--border-hairline)" }}>
-                  {dashboard.todaySessions.map((sess) => {
-                    const subj = sess.subjectId ? subjectMap.get(sess.subjectId) : null;
-                    const [ty, tm, td] = timer.todayDate.split("-").map(Number);
-                    const dayStartMs = new Date(ty, tm - 1, td, 0, 0, 0, 0).getTime();
-                    const dayEndMs = new Date(ty, tm - 1, td + 1, 0, 0, 0, 0).getTime();
-                    const clippedMs =
-                      sess.segments.length > 0
-                        ? sess.segments
-                            .filter((sg) => sg.kind === "study")
-                            .reduce(
-                              (sum, sg) =>
-                                sum + Math.max(0, Math.min(sg.endMs, dayEndMs) - Math.max(sg.startMs, dayStartMs)),
-                              0
-                            )
-                        : sess.totalActiveMs;
-                    const displayStart = Math.max(sess.startedAtMs, dayStartMs);
-                    const displayEnd = Math.min(sess.endedAtMs, dayEndMs);
+              </form>
+
+              <div className="divide-y" style={{ borderColor: "var(--border-hairline)" }}>
+                {dashboard.todayTasks.length === 0 ? (
+                  <div
+                    className="py-9 text-center text-[13px]"
+                    style={{ color: "var(--text-tertiary)" }}
+                  >
+                    Trống và gọn gàng. Nhấn <span className="ax-kbd mx-1">N</span> để thêm việc cần hoàn thành hôm nay.
+                  </div>
+                ) : (
+                  dashboard.todayTasks.slice(0, 8).map((task) => {
+                    const subj = task.subjectId ? subjectMap.get(task.subjectId) : null;
+                    const done = task.status === "done";
+                    const pm = priorityMeta(task.priority);
+                    const isActiveTask = timer.taskId === task.id && !isIdle;
                     return (
                       <div
-                        key={sess.id}
-                        className="group py-2.5 flex items-center justify-between gap-2"
+                        key={task.id}
+                        className="group py-2.5 px-2 -mx-2 flex items-center justify-between gap-3 hover:bg-[var(--bg-hover)] rounded-lg transition-colors"
                       >
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-2">
-                            <span
-                              className="w-2 h-2 rounded-full shrink-0"
-                              style={{ background: subj?.color ?? "var(--text-tertiary)" }}
-                            />
-                            <span className="text-[13px] truncate">
-                              {subj?.name ?? "Không phân môn"}
-                            </span>
-                            {sess.endReason !== "user_stop" && (
-                              <span
-                                className="text-[10.5px] px-1.5 py-0.5 rounded"
-                                style={{
-                                  background: "var(--bg-hover)",
-                                  color: "var(--text-tertiary)",
-                                }}
-                              >
-                                {endReasonLabel(sess.endReason)}
-                              </span>
-                            )}
-                          </div>
-                          <div
-                            className="text-[11.5px] font-mono-num mt-0.5 pl-4"
-                            style={{ color: "var(--text-tertiary)" }}
-                          >
-                            {formatTimeHM(displayStart)} – {formatTimeHM(displayEnd)}
-                            {sess.startedAtMs < dayStartMs ? " (qua nửa đêm)" : ""}
-                            {sess.totalPausedMs >= 60_000 &&
-                              ` · nghỉ ${formatDurationCompact(sess.totalPausedMs)}`}
-                          </div>
-                        </div>
-                        <div className="flex items-center gap-1.5 shrink-0">
-                          <span className="font-mono-num text-[12.5px] font-medium">
-                            {formatDurationCompact(clippedMs)}
-                          </span>
+                        <div className="flex items-center gap-3 min-w-0">
                           <button
                             type="button"
-                            onClick={() => {
-                              setEditingSession(sess);
-                              setSessionModalOpen(true);
+                            onClick={() => handleToggleTask(task.id)}
+                            className={`w-[18px] h-[18px] rounded-full border flex items-center justify-center shrink-0 transition-all cursor-pointer ${
+                              justCheckedId === task.id ? "ax-check-pop" : ""
+                            }`}
+                            style={{
+                              borderColor: done ? "var(--success)" : pm.color,
+                              background: done ? "var(--success)" : "transparent",
+                              color: "#fff",
                             }}
-                            className="w-6 h-6 rounded ax-btn-ghost flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer"
-                            title="Chỉnh sửa phiên học"
+                            aria-label="Đánh dấu hoàn thành"
                           >
-                            <Pencil size={12} />
+                            {done && <Check size={11} strokeWidth={2.8} />}
                           </button>
+
+                          <div className="min-w-0">
+                            <div
+                              className="text-[13.5px] truncate transition-colors"
+                              style={{
+                                textDecoration: done ? "line-through" : "none",
+                                color: done ? "var(--text-tertiary)" : "var(--text-primary)",
+                              }}
+                            >
+                              {task.title}
+                            </div>
+                            <div
+                              className="flex items-center gap-2 text-[11.5px]"
+                              style={{ color: "var(--text-tertiary)" }}
+                            >
+                              {subj && (
+                                <span className="inline-flex items-center gap-1.5">
+                                  <span
+                                    className="w-1.5 h-1.5 rounded-full"
+                                    style={{ background: subj.color }}
+                                  />
+                                  {subj.name}
+                                </span>
+                              )}
+                              {task.estimatedMinutes && (
+                                <span className="font-mono-num">
+                                  {task.actualMinutes > 0
+                                    ? `${formatMinutesCompact(task.actualMinutes)} / ${formatMinutesCompact(task.estimatedMinutes)}`
+                                    : `~${formatMinutesCompact(task.estimatedMinutes)}`}
+                                </span>
+                              )}
+                              {task.subtasks.length > 0 && (
+                                <span className="font-mono-num">
+                                  {task.subtasks.filter((st) => st.completed).length}/
+                                  {task.subtasks.length} mục con
+                                </span>
+                              )}
+                            </div>
+                          </div>
                         </div>
+
+                        {!done && (
+                          <button
+                            type="button"
+                            onClick={() => handleStartForTask(task.id, task.subjectId)}
+                            className={`h-7 px-2.5 rounded-md text-[11.5px] flex items-center gap-1 shrink-0 transition-all cursor-pointer ${
+                              isActiveTask
+                                ? "opacity-100"
+                                : "opacity-0 group-hover:opacity-100 ax-btn-subtle"
+                            }`}
+                            style={
+                              isActiveTask
+                                ? {
+                                    background: "var(--accent-soft)",
+                                    color: "var(--accent)",
+                                    border: "1px solid var(--accent-border)",
+                                  }
+                                : undefined
+                            }
+                            title="Bắt đầu tập trung vào nhiệm vụ này"
+                          >
+                            <Play size={11} fill="currentColor" />
+                            <span>{isActiveTask ? "Đang học" : "Học"}</span>
+                          </button>
+                        )}
                       </div>
                     );
-                  })}
-                </div>
-              )}
+                  })
+                )}
+              </div>
             </div>
 
-            {/* Pinned Countdowns */}
-            {dashboard.pinnedCountdowns.length > 0 && (
-              <div className="pt-5 border-t" style={{ borderColor: "var(--border-hairline)" }}>
-                <div className="flex items-center justify-between mb-2.5">
-                  <h2 className="text-[12.5px] font-semibold flex items-center gap-1.5">
+            {/* Right 5 cols: Today's Recorded Sessions & Pinned Countdowns */}
+            <div
+              className="lg:col-span-5 lg:pl-7 lg:border-l flex flex-col gap-6"
+              style={{ borderColor: "var(--border-hairline)" }}
+            >
+              <div>
+                <div className="flex items-center justify-between mb-3">
+                  <h2 className="text-[13px] font-semibold tracking-[0.01em] flex items-center gap-2">
+                    <span>Phiên học hôm nay</span>
+                    <span
+                      className="font-mono-num text-[11.5px] font-normal px-1.5 py-0.5 rounded-md"
+                      style={{ background: "var(--bg-hover)", color: "var(--text-secondary)" }}
+                    >
+                      {dashboard.todaySessions.length}
+                    </span>
+                  </h2>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingSession(null);
+                      setSessionModalOpen(true);
+                    }}
+                    className="text-[12px] ax-btn-ghost px-2 py-1 rounded-md flex items-center gap-1 cursor-pointer"
+                  >
+                    <Plus size={13} /> Bổ sung
+                  </button>
+                </div>
+
+                {dashboard.todaySessions.length === 0 ? (
+                  <div className="py-7 text-[12.5px]" style={{ color: "var(--text-tertiary)" }}>
+                    Chưa có phiên học nào kết thúc trong hôm nay.
+                  </div>
+                ) : (
+                  <div className="divide-y" style={{ borderColor: "var(--border-hairline)" }}>
+                    {dashboard.todaySessions.map((sess) => {
+                      const subj = sess.subjectId ? subjectMap.get(sess.subjectId) : null;
+                      const [ty, tm, td] = timer.todayDate.split("-").map(Number);
+                      const dayStartMs = new Date(ty, tm - 1, td, 0, 0, 0, 0).getTime();
+                      const dayEndMs = new Date(ty, tm - 1, td + 1, 0, 0, 0, 0).getTime();
+                      const clippedMs =
+                        sess.segments.length > 0
+                          ? sess.segments
+                              .filter((sg) => sg.kind === "study")
+                              .reduce(
+                                (sum, sg) =>
+                                  sum +
+                                  Math.max(
+                                    0,
+                                    Math.min(sg.endMs, dayEndMs) - Math.max(sg.startMs, dayStartMs)
+                                  ),
+                                0
+                              )
+                          : sess.totalActiveMs;
+                      const displayStart = Math.max(sess.startedAtMs, dayStartMs);
+                      const displayEnd = Math.min(sess.endedAtMs, dayEndMs);
+                      return (
+                        <div
+                          key={sess.id}
+                          onClick={() => {
+                            setEditingSession(sess);
+                            setSessionModalOpen(true);
+                          }}
+                          className="group py-2.5 px-2 -mx-2 rounded-lg hover:bg-[var(--bg-hover)] transition-colors flex items-center justify-between gap-2 cursor-pointer"
+                        >
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-2">
+                              <span
+                                className="w-2 h-2 rounded-full shrink-0"
+                                style={{ background: subj?.color ?? "var(--text-tertiary)" }}
+                              />
+                              <span className="text-[13px] font-medium truncate">
+                                {subj?.name ?? "Không phân môn"}
+                              </span>
+                              {sess.endReason !== "user_stop" && (
+                                <span
+                                  className="text-[10.5px] px-1.5 py-0.5 rounded"
+                                  style={{
+                                    background: "var(--bg-hover)",
+                                    color: "var(--text-tertiary)",
+                                  }}
+                                >
+                                  {endReasonLabel(sess.endReason)}
+                                </span>
+                              )}
+                            </div>
+                            <div
+                              className="text-[11.5px] font-mono-num mt-0.5 pl-4"
+                              style={{ color: "var(--text-tertiary)" }}
+                            >
+                              {formatTimeHM(displayStart)} – {formatTimeHM(displayEnd)}
+                              {sess.startedAtMs < dayStartMs ? " (qua nửa đêm)" : ""}
+                              {sess.totalPausedMs >= 60_000 &&
+                                ` · nghỉ ${formatDurationCompact(sess.totalPausedMs)}`}
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <span className="font-mono-num text-[13px] font-medium">
+                              {formatDurationCompact(clippedMs)}
+                            </span>
+                            <Pencil
+                              size={12}
+                              className="opacity-0 group-hover:opacity-100 transition-opacity"
+                              style={{ color: "var(--text-tertiary)" }}
+                            />
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              {dashboard.pinnedCountdowns.length > 0 && (
+                <div className="pt-5 border-t" style={{ borderColor: "var(--border-hairline)" }}>
+                  <h2 className="text-[12.5px] font-semibold flex items-center gap-1.5 mb-2.5">
                     <CalendarClock size={13.5} style={{ color: "var(--text-tertiary)" }} />
                     <span>Cột mốc sắp tới</span>
                   </h2>
-                </div>
-                <div className="flex flex-col gap-2">
-                  {dashboard.pinnedCountdowns.map((c) => {
-                    const daysLeft = daysUntilISO(c.targetDate, timer.todayDate);
-                    return (
-                      <div
-                        key={c.id}
-                        className="flex items-center justify-between gap-2 py-1"
-                      >
-                        <div className="flex items-center gap-2 min-w-0">
+                  <div className="flex flex-col gap-2">
+                    {dashboard.pinnedCountdowns.map((c) => {
+                      const daysLeft = daysUntilISO(c.targetDate, timer.todayDate);
+                      return (
+                        <div key={c.id} className="flex items-center justify-between gap-2 py-1">
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <span
+                              className="w-1.5 h-4 rounded-full shrink-0"
+                              style={{
+                                background: c.color,
+                                boxShadow: `0 0 8px ${c.color}66`,
+                              }}
+                            />
+                            <span className="text-[13px] truncate">{c.title}</span>
+                          </div>
                           <span
-                            className="w-1.5 h-4 rounded-full shrink-0"
-                            style={{ background: c.color }}
-                          />
-                          <span className="text-[13px] truncate">{c.title}</span>
+                            className="font-mono-num text-[12px] font-semibold shrink-0"
+                            style={{
+                              color: daysLeft <= 7 ? "var(--accent)" : "var(--text-secondary)",
+                            }}
+                          >
+                            {daysLeft === 0 ? "Hôm nay" : `Còn ${daysLeft} ngày`}
+                          </span>
                         </div>
-                        <span
-                          className="font-mono-num text-[12px] font-medium shrink-0"
-                          style={{
-                            color: daysLeft <= 7 ? "var(--accent)" : "var(--text-secondary)",
-                          }}
-                        >
-                          {daysLeft === 0 ? "Hôm nay" : `Còn ${daysLeft} ngày`}
-                        </span>
-                      </div>
-                    );
-                  })}
+                      );
+                    })}
+                  </div>
                 </div>
-              </div>
-            )}
-
-            {/* Quick keyboard hint whisper */}
-            <div
-              className="mt-auto pt-4 border-t flex items-center justify-between text-[11px]"
-              style={{ borderColor: "var(--border-hairline)", color: "var(--text-tertiary)" }}
-            >
-              <span className="flex items-center gap-1.5">
-                <Clock size={12} /> Chạy nền ổn định kể cả khi đóng cửa sổ
-              </span>
-              <span className="ax-kbd">Space</span>
+              )}
             </div>
-          </div>
-        </section>
+          </section>
+        )}
       </div>
 
       <SessionEditModal

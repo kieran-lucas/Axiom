@@ -201,7 +201,10 @@ export const StandardsView: React.FC = () => {
   };
 
   return (
-    <div className="h-full overflow-y-auto">
+    <div
+      className="h-full overflow-y-auto ax-view-enter"
+      style={{ backgroundImage: "var(--bg-canvas-glow)" }}
+    >
       <div className="max-w-[1040px] mx-auto px-8 py-6 flex flex-col gap-6">
         {/* Header */}
         <div
@@ -227,12 +230,8 @@ export const StandardsView: React.FC = () => {
 
         {/* Historical immutability reassurance strip */}
         <div
-          className="px-4 py-2.5 rounded-lg flex items-center gap-3 text-[12px]"
-          style={{
-            background: "var(--bg-surface)",
-            border: "1px solid var(--border-hairline)",
-            color: "var(--text-secondary)",
-          }}
+          className="px-4 py-3 rounded-xl flex items-center gap-3 text-[12.5px] ax-surface"
+          style={{ color: "var(--text-secondary)" }}
         >
           <ShieldCheck size={15} style={{ color: "var(--success)" }} className="shrink-0" />
           <span>
@@ -244,11 +243,7 @@ export const StandardsView: React.FC = () => {
         {draft && (
           <form
             onSubmit={handleSave}
-            className="rounded-xl p-6 animate-axiom-in flex flex-col gap-5"
-            style={{
-              background: "var(--bg-surface)",
-              border: "1px solid var(--border-subtle)",
-            }}
+            className="rounded-2xl p-6 animate-axiom-in flex flex-col gap-5 ax-surface"
           >
             <div className="flex items-center justify-between">
               <h2 className="text-[15px] font-semibold">
@@ -555,8 +550,28 @@ export const StandardsView: React.FC = () => {
                   </div>
                 </div>
 
-                {/* Tier spectrum table */}
-                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2">
+                {/* Continuous proportional tier spectrum ribbon */}
+                <div className="h-[5px] w-full rounded-full overflow-hidden flex gap-[2px]">
+                  {std.tiers.map((tier, idx) => {
+                    const nextMin = std.tiers[idx + 1]?.minMinutes;
+                    const maxMin = Math.max(std.tiers[std.tiers.length - 1]?.minMinutes ?? 480, 60);
+                    const span = nextMin ? Math.max(60, nextMin - tier.minMinutes) : Math.max(60, maxMin * 0.18);
+                    return (
+                      <div
+                        key={tier.id}
+                        className="h-full rounded-full"
+                        style={{
+                          flexGrow: span,
+                          background: tier.color,
+                          opacity: isActive ? 0.95 : 0.72,
+                        }}
+                      />
+                    );
+                  })}
+                </div>
+
+                {/* Tier spectrum cards */}
+                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2.5">
                   {std.tiers.map((tier, idx) => {
                     const nextTier = std.tiers[idx + 1];
                     const rangeLabel =
@@ -566,11 +581,9 @@ export const StandardsView: React.FC = () => {
                     return (
                       <div
                         key={tier.id}
-                        className="px-3 py-2 rounded-lg flex flex-col gap-0.5"
+                        className="px-3 py-2.5 rounded-xl flex flex-col gap-0.5 ax-surface"
                         style={{
-                          background: "var(--bg-surface)",
-                          border: "1px solid var(--border-hairline)",
-                          borderTop: `2px solid ${tier.color}`,
+                          borderTop: `2.5px solid ${tier.color}`,
                         }}
                       >
                         <div className="flex items-center justify-between gap-1">

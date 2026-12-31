@@ -414,7 +414,10 @@ export const PlannerView: React.FC = () => {
     selectedDate === todayISO() && nowMinute >= START_HOUR * 60 && nowMinute <= END_HOUR * 60;
 
   return (
-    <div className="h-full flex flex-col overflow-hidden">
+    <div
+      className="h-full flex flex-col overflow-hidden ax-view-enter"
+      style={{ backgroundImage: "var(--bg-canvas-glow)" }}
+    >
       {/* Sub-navigation bar */}
       <div
         className="shrink-0 px-8 py-3.5 border-b flex flex-wrap items-center justify-between gap-4"
@@ -882,13 +885,17 @@ export const PlannerView: React.FC = () => {
                           curEnd: b.endMinute,
                         });
                       }}
-                      className="group absolute left-12 right-[24%] rounded-lg px-2.5 py-1.5 overflow-hidden cursor-grab active:cursor-grabbing transition-shadow"
+                      className="group absolute left-12 right-[24%] rounded-xl px-3 py-1.5 overflow-hidden cursor-grab active:cursor-grabbing transition-shadow"
                       style={{
                         top,
                         height,
-                        background: "var(--bg-elevated)",
+                        backgroundColor: "var(--bg-elevated)",
+                        backgroundImage: "var(--surface-sheen)",
                         border: `1px solid ${activeDrag ? color : "var(--border-subtle)"}`,
-                        borderLeft: `3px solid ${color}`,
+                        borderLeft: `3.5px solid ${color}`,
+                        boxShadow: activeDrag
+                          ? "var(--shadow-elevated)"
+                          : "var(--bevel-top), 0 2px 6px rgba(0,0,0,0.22)",
                         zIndex: activeDrag ? 20 : 10,
                       }}
                     >
@@ -984,8 +991,7 @@ export const PlannerView: React.FC = () => {
 
             <form
               onSubmit={handleCreateCountdown}
-              className="p-4 rounded-xl flex flex-wrap items-end gap-3"
-              style={{ background: "var(--bg-surface)", border: "1px solid var(--border-hairline)" }}
+              className="p-4 rounded-2xl flex flex-wrap items-end gap-3 ax-surface"
             >
               <label className="flex flex-col gap-1 flex-1 min-w-[200px]">
                 <span className="text-[11.5px]" style={{ color: "var(--text-tertiary)" }}>
@@ -1461,8 +1467,7 @@ export const PlannerView: React.FC = () => {
         >
           <form
             onSubmit={handleSaveBlockModal}
-            className="w-full max-w-[420px] rounded-xl overflow-hidden animate-axiom-in"
-            style={{ background: "var(--bg-elevated)", boxShadow: "var(--shadow-elevated)" }}
+            className="w-full max-w-[428px] rounded-2xl overflow-hidden animate-axiom-in ax-glass"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="px-5 py-3.5 border-b flex items-center justify-between" style={{ borderColor: "var(--border-hairline)" }}>
@@ -1626,8 +1631,7 @@ const TaskDetailModal: React.FC<TaskDetailModalProps> = ({ task, subjects, onClo
     >
       <form
         onSubmit={handleSave}
-        className="w-full max-w-[480px] rounded-xl overflow-hidden animate-axiom-in"
-        style={{ background: "var(--bg-elevated)", boxShadow: "var(--shadow-elevated)" }}
+        className="w-full max-w-[488px] rounded-2xl overflow-hidden animate-axiom-in ax-glass"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="px-5 py-3.5 border-b flex items-center justify-between" style={{ borderColor: "var(--border-hairline)" }}>

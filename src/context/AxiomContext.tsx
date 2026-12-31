@@ -19,7 +19,10 @@ interface ToastMessage {
 interface AxiomContextValue {
   activeTab: NavTab;
   setActiveTab: (tab: NavTab) => void;
+  focusMode: boolean;
+  setFocusMode: React.Dispatch<React.SetStateAction<boolean>>;
   dashboard: DashboardBundle | null;
+  setDashboard: React.Dispatch<React.SetStateAction<DashboardBundle | null>>;
   timer: TimerSnapshot | null;
   subjects: Subject[];
   standards: EvaluationStandard[];
@@ -57,7 +60,8 @@ const DEFAULT_SETTINGS: AppSettings = {
 const AxiomContext = createContext<AxiomContextValue | null>(null);
 
 export const AxiomProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [activeTab, setActiveTab] = useState<NavTab>("dashboard");
+  const [activeTab, setActiveTabState] = useState<NavTab>("dashboard");
+  const [focusMode, setFocusMode] = useState(false);
   const [dashboard, setDashboard] = useState<DashboardBundle | null>(null);
   const [timer, setTimer] = useState<TimerSnapshot | null>(null);
   const [subjects, setSubjects] = useState<Subject[]>([]);
@@ -75,12 +79,19 @@ export const AxiomProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       : true
   );
 
+  const setActiveTab = useCallback((tab: NavTab) => {
+    setActiveTabState(tab);
+    if (tab !== "dashboard") {
+      setFocusMode(false);
+    }
+  }, []);
+
   const notify = useCallback((text: string, tone: "neutral" | "accent" | "error" = "neutral") => {
     const id = Date.now() + Math.random();
     setToasts((prev) => [...prev.slice(-2), { id, text, tone }]);
     window.setTimeout(() => {
       setToasts((prev) => prev.filter((t) => t.id !== id));
-    }, 3200);
+    }, 3000);
   }, []);
 
   const refreshAll = useCallback(async () => {
@@ -108,7 +119,6 @@ export const AxiomProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     refreshAll();
   }, [refreshAll]);
 
-  // Subscribe to backend Rust timer & data broadcasts
   useEffect(() => {
     let unlistenTimer: (() => void) | null = null;
     let unlistenData: (() => void) | null = null;
@@ -129,7 +139,6 @@ export const AxiomProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     };
   }, [refreshAll]);
 
-  // Track OS color scheme for "system" theme mode
   useEffect(() => {
     const mq = window.matchMedia("(prefers-color-scheme: dark)");
     const onChange = (e: MediaQueryListEvent) => setSystemDark(e.matches);
@@ -157,8 +166,9 @@ export const AxiomProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   );
 
   const triggerQuickAddTask = useCallback(() => {
+    setFocusMode(false);
     if (activeTab !== "dashboard" && activeTab !== "planner") {
-      setActiveTab("dashboard");
+      setActiveTabState("dashboard");
     }
     setQuickAddFocusTrigger((c) => c + 1);
   }, [activeTab]);
@@ -211,7 +221,12 @@ export const AxiomProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           return;
         }
       }
-      if (inEditable || commandOpen) return;
+      if (e.key === "Escape" && focusMode && !commandOpen && !subjectModalOpen) {
+        e.preventDefault();
+        setFocusMode(false);
+        return;
+      }
+      if (inEditable || commandOpen || subjectModalOpen) return;
 
       if (e.code === "Space" && !e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey) {
         if (target?.tagName === "BUTTON") return;
@@ -222,18 +237,27 @@ export const AxiomProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       if (e.key.toLowerCase() === "n" && !e.ctrlKey && !e.altKey && !e.metaKey) {
         e.preventDefault();
         triggerQuickAddTask();
+        return;
+      }
+      if (e.key.toLowerCase() === "z" && !e.ctrlKey && !e.altKey && !e.metaKey) {
+        e.preventDefault();
+        setActiveTabState("dashboard");
+        setFocusMode((f) => !f);
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [commandOpen, notify, triggerQuickAddTask]);
+  }, [commandOpen, subjectModalOpen, focusMode, notify, triggerQuickAddTask, setActiveTab]);
 
   return (
     <AxiomContext.Provider
       value={{
         activeTab,
         setActiveTab,
+        focusMode,
+        setFocusMode,
         dashboard,
+        setDashboard,
         timer,
         subjects,
         standards,
@@ -253,17 +277,14 @@ export const AxiomProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       }}
     >
       {children}
-      {/* Quiet, non-intrusive toast strip */}
       {toasts.length > 0 && (
         <div className="fixed bottom-4 right-5 z-50 flex flex-col gap-2 pointer-events-none">
           {toasts.map((t) => (
             <div
               key={t.id}
-              className="animate-axiom-in pointer-events-auto px-3.5 py-2 rounded-lg text-[12.5px] flex items-center gap-2"
+              className="animate-axiom-in ax-popover pointer-events-auto px-3.5 py-2 rounded-xl text-[12.5px] flex items-center gap-2.5"
               style={{
-                background: "var(--bg-elevated)",
                 color: t.tone === "error" ? "var(--danger)" : "var(--text-primary)",
-                boxShadow: "var(--shadow-popover)",
               }}
             >
               <span
@@ -275,6 +296,8 @@ export const AxiomProvider: React.FC<{ children: React.ReactNode }> = ({ childre
                       : t.tone === "accent"
                         ? "var(--accent)"
                         : "var(--success)",
+                  boxShadow:
+                    t.tone === "accent" ? "0 0 8px var(--accent)" : "none",
                 }}
               />
               <span>{t.text}</span>

@@ -15,6 +15,7 @@ import {
   FolderKanban,
   Plus,
   Shield,
+  Maximize2,
 } from "lucide-react";
 import { api } from "@/lib/api";
 import { useAxiom } from "@/context/AxiomContext";
@@ -34,6 +35,8 @@ export const CommandPalette: React.FC = () => {
     commandOpen,
     setCommandOpen,
     setActiveTab,
+    focusMode,
+    setFocusMode,
     timer,
     subjects,
     settings,
@@ -198,6 +201,19 @@ export const CommandPalette: React.FC = () => {
     // Utilities
     list.push(
       {
+        id: "util-zen",
+        label: focusMode
+          ? "Thoát chế độ tập trung tối giản (Zen)"
+          : "Bật chế độ tập trung tối giản (Zen Focus)",
+        hint: "Z",
+        group: "Hệ thống",
+        icon: <Maximize2 size={14} style={{ color: "var(--accent)" }} />,
+        run: () => {
+          setActiveTab("dashboard");
+          setFocusMode((f) => !f);
+        },
+      },
+      {
         id: "util-mini",
         label: "Bật / Tắt cửa sổ Mini nổi",
         hint: settings.hotkeyMini,
@@ -253,6 +269,8 @@ export const CommandPalette: React.FC = () => {
     settings,
     resolvedTheme,
     setActiveTab,
+    focusMode,
+    setFocusMode,
     updateSettings,
     setSubjectModalOpen,
     refreshAll,
@@ -297,8 +315,7 @@ export const CommandPalette: React.FC = () => {
       onClick={() => setCommandOpen(false)}
     >
       <div
-        className="w-full max-w-[540px] rounded-xl overflow-hidden animate-axiom-in"
-        style={{ background: "var(--bg-elevated)", boxShadow: "var(--shadow-elevated)" }}
+        className="w-full max-w-[556px] rounded-2xl overflow-hidden animate-axiom-in ax-glass"
         onClick={(e) => e.stopPropagation()}
         onKeyDown={onKeyDown}
       >
@@ -334,6 +351,7 @@ export const CommandPalette: React.FC = () => {
                 style={{
                   background: idx === activeIdx ? "var(--bg-active)" : "transparent",
                   color: idx === activeIdx ? "var(--text-primary)" : "var(--text-secondary)",
+                  boxShadow: idx === activeIdx ? "var(--bevel-top)" : "none",
                 }}
               >
                 <span className="flex items-center gap-2.5 min-w-0">

@@ -116,8 +116,7 @@ export const SessionEditModal: React.FC<SessionEditModalProps> = ({
     >
       <form
         onSubmit={handleSubmit}
-        className="w-full max-w-[460px] rounded-xl overflow-hidden animate-axiom-in"
-        style={{ background: "var(--bg-elevated)", boxShadow: "var(--shadow-elevated)" }}
+        className="w-full max-w-[464px] rounded-2xl overflow-hidden animate-axiom-in ax-glass"
         onClick={(e) => e.stopPropagation()}
       >
         <div

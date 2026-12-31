@@ -339,8 +339,13 @@ pub fn run() {
             let _ = reregister_shortcuts(&handle, &initial_settings);
             spawn_background_services(handle.clone());
 
-            if launched_minimized {
-                if let Some(win) = app.get_webview_window("main") {
+            if let Some(win) = app.get_webview_window("main") {
+                #[cfg(windows)]
+                if let Ok(hwnd) = win.hwnd() {
+                    let is_dark = initial_settings.theme != "light";
+                    win_system::apply_native_window_chrome(hwnd.0 as isize, is_dark);
+                }
+                if launched_minimized {
                     let _ = win.hide();
                 }
             }

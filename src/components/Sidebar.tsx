@@ -32,6 +32,7 @@ export const Sidebar: React.FC = () => {
   const {
     activeTab,
     setActiveTab,
+    focusMode,
     timer,
     subjects,
     settings,
@@ -40,7 +41,7 @@ export const Sidebar: React.FC = () => {
     setSubjectModalOpen,
   } = useAxiom();
   const [collapsed, setCollapsed] = useState(false);
-  const live = useLiveClock(timer);
+  const live = useLiveClock(timer, false);
 
   const activeSubjects = subjects.filter((s) => !s.archived);
   const currentSubject = subjects.find((s) => s.id === timer?.subjectId);
@@ -54,15 +55,17 @@ export const Sidebar: React.FC = () => {
 
   return (
     <aside
-      className="shrink-0 flex flex-col justify-between border-r transition-[width] duration-150 select-none"
+      className="shrink-0 flex flex-col justify-between select-none overflow-hidden transition-[width,opacity] duration-250 ease-[cubic-bezier(0.16,1,0.3,1)]"
       style={{
-        width: collapsed ? 58 : 208,
+        width: focusMode ? 0 : collapsed ? 60 : 212,
+        opacity: focusMode ? 0 : 1,
+        pointerEvents: focusMode ? "none" : "auto",
         background: "var(--bg-sidebar)",
-        borderColor: "var(--border-hairline)",
+        borderRight: focusMode ? "none" : "1px solid var(--border-hairline)",
       }}
     >
       {/* Top navigation */}
-      <div className="p-2.5 flex flex-col gap-1">
+      <div className="p-2.5 flex flex-col gap-1 min-w-[60px]">
         {NAV_ITEMS.map((item) => {
           const Icon = item.icon;
           const active = activeTab === item.id;
@@ -71,18 +74,22 @@ export const Sidebar: React.FC = () => {
               key={item.id}
               type="button"
               onClick={() => setActiveTab(item.id)}
-              className="group relative h-[34px] px-2.5 rounded-lg flex items-center justify-between text-[13px] transition-colors cursor-pointer"
+              className="group relative h-[35px] px-2.5 rounded-lg flex items-center justify-between text-[13px] transition-all duration-150 cursor-pointer"
               style={{
                 background: active ? "var(--bg-active)" : "transparent",
                 color: active ? "var(--text-primary)" : "var(--text-secondary)",
                 fontWeight: active ? 500 : 400,
+                boxShadow: active ? "var(--bevel-top)" : "none",
               }}
               title={collapsed ? `${item.label} (${item.shortcut})` : undefined}
             >
               {active && (
                 <span
-                  className="absolute left-0 top-1.5 bottom-1.5 w-[2px] rounded-full"
-                  style={{ background: "var(--accent)" }}
+                  className="absolute left-0 top-2 bottom-2 w-[2.5px] rounded-full"
+                  style={{
+                    background: "var(--accent)",
+                    boxShadow: "0 0 8px var(--accent)",
+                  }}
                 />
               )}
               <span className="flex items-center gap-2.5 min-w-0">
@@ -101,11 +108,7 @@ export const Sidebar: React.FC = () => {
           );
         })}
 
-        {/* Subtle divider + Subjects quick list */}
-        <div
-          className="my-2.5 border-t"
-          style={{ borderColor: "var(--border-hairline)" }}
-        />
+        <div className="my-2.5 border-t" style={{ borderColor: "var(--border-hairline)" }} />
 
         {!collapsed ? (
           <div className="px-2">
@@ -114,7 +117,7 @@ export const Sidebar: React.FC = () => {
                 className="text-[10.5px] font-medium uppercase tracking-[0.08em]"
                 style={{ color: "var(--text-tertiary)" }}
               >
-                Môn học & Dự án
+                Môn học
               </span>
               <button
                 type="button"
@@ -124,13 +127,13 @@ export const Sidebar: React.FC = () => {
                 Quản lý
               </button>
             </div>
-            <div className="flex flex-col gap-0.5 max-h-[210px] overflow-y-auto pr-0.5">
+            <div className="flex flex-col gap-0.5 max-h-[220px] overflow-y-auto pr-0.5">
               {activeSubjects.map((s) => (
                 <button
                   key={s.id}
                   type="button"
                   onClick={() => setSubjectModalOpen(true)}
-                  className="h-[28px] px-1.5 rounded-md ax-btn-ghost flex items-center gap-2 text-[12.5px] text-left cursor-pointer"
+                  className="h-[29px] px-2 rounded-md ax-btn-ghost flex items-center gap-2 text-[12.5px] text-left cursor-pointer"
                 >
                   <span
                     className="w-2 h-2 rounded-full shrink-0"
@@ -143,10 +146,10 @@ export const Sidebar: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setSubjectModalOpen(true)}
-                  className="text-[12px] text-left px-1.5 py-1 ax-btn-ghost rounded cursor-pointer"
+                  className="text-[12px] text-left px-2 py-1 ax-btn-ghost rounded cursor-pointer"
                   style={{ color: "var(--text-tertiary)" }}
                 >
-                  + Thêm môn học đầu tiên
+                  + Thêm môn học
                 </button>
               )}
             </div>
@@ -163,16 +166,17 @@ export const Sidebar: React.FC = () => {
         )}
       </div>
 
-      {/* Bottom: Live Timer Whisper (when away from Dashboard) + Settings + Theme + Collapse */}
-      <div className="p-2.5 flex flex-col gap-1.5">
+      {/* Bottom: Live Timer Capsule + Settings + Theme + Collapse */}
+      <div className="p-2.5 flex flex-col gap-1.5 min-w-[60px]">
         {(isRunning || isPaused) && activeTab !== "dashboard" && (
           <button
             type="button"
             onClick={() => setActiveTab("dashboard")}
-            className="mb-1 px-2.5 py-2 rounded-lg text-left transition-colors cursor-pointer"
+            className="mb-1 px-2.5 py-2 rounded-xl text-left transition-all cursor-pointer"
             style={{
-              background: isRunning ? "var(--accent-soft)" : "var(--bg-hover)",
+              background: isRunning ? "var(--accent-soft)" : "var(--bg-surface)",
               border: `1px solid ${isRunning ? "var(--accent-border)" : "var(--border-hairline)"}`,
+              boxShadow: "var(--bevel-top)",
             }}
             title="Quay lại bộ đếm thời gian"
           >
@@ -182,7 +186,7 @@ export const Sidebar: React.FC = () => {
                 style={{ background: isRunning ? "var(--accent)" : "var(--text-tertiary)" }}
               />
               {!collapsed && (
-                <span className="font-mono-num text-[13px] font-medium">
+                <span className="font-mono-num text-[13px] font-semibold">
                   {formatClockHMS(live.sessionStudyMs).full}
                 </span>
               )}
@@ -205,10 +209,11 @@ export const Sidebar: React.FC = () => {
           <button
             type="button"
             onClick={() => setActiveTab("settings")}
-            className="h-[32px] px-2.5 rounded-lg flex items-center gap-2.5 text-[12.5px] transition-colors cursor-pointer"
+            className="h-[33px] px-2.5 rounded-lg flex items-center gap-2.5 text-[12.5px] transition-all cursor-pointer"
             style={{
               background: activeTab === "settings" ? "var(--bg-active)" : "transparent",
               color: activeTab === "settings" ? "var(--text-primary)" : "var(--text-secondary)",
+              boxShadow: activeTab === "settings" ? "var(--bevel-top)" : "none",
             }}
             title="Cài đặt (Alt+,)"
           >
@@ -221,7 +226,7 @@ export const Sidebar: React.FC = () => {
               type="button"
               onClick={toggleTheme}
               className="h-[30px] px-2 rounded-lg ax-btn-ghost flex items-center gap-2 text-[12px] cursor-pointer"
-              title={resolvedTheme === "dark" ? "Chuyển sang giao diện sáng" : "Chuyển sang giao diện tối"}
+              title={resolvedTheme === "dark" ? "Chuyển sang giao diện Sáng" : "Chuyển sang giao diện Tối"}
             >
               {resolvedTheme === "dark" ? <Sun size={14} /> : <Moon size={14} />}
               {!collapsed && <span>{resolvedTheme === "dark" ? "Sáng" : "Tối"}</span>}

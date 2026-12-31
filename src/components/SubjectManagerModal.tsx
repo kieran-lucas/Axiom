@@ -93,8 +93,7 @@ export const SubjectManagerModal: React.FC = () => {
       onClick={() => setSubjectModalOpen(false)}
     >
       <div
-        className="w-full max-w-[520px] rounded-xl overflow-hidden animate-axiom-in"
-        style={{ background: "var(--bg-elevated)", boxShadow: "var(--shadow-elevated)" }}
+        className="w-full max-w-[524px] rounded-2xl overflow-hidden animate-axiom-in ax-glass"
         onClick={(e) => e.stopPropagation()}
       >
         <div

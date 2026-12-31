@@ -631,6 +631,16 @@ pub fn save_settings(
     // Re-register global hotkeys and return any conflicts gracefully
     let warnings = reregister_shortcuts(&app, &settings);
 
+    #[cfg(windows)]
+    if let Some(win) = app.get_webview_window("main") {
+        if let Ok(hwnd) = win.hwnd() {
+            crate::win_system::apply_native_window_chrome(
+                hwnd.0 as isize,
+                settings.theme != "light",
+            );
+        }
+    }
+
     let snap = get_timer_snapshot(state)?;
     emit_all_updates(&app, &snap);
     Ok(warnings)
