@@ -166,14 +166,13 @@ pub fn start_power_monitor(_callback: Arc<dyn Fn(PowerEvent) + Send + Sync + 'st
 #[cfg(windows)]
 pub fn apply_native_window_chrome(hwnd: isize, dark_mode: bool) {
     use windows_sys::Win32::Graphics::Dwm::{
-        DwmExtendFrameIntoClientArea, DwmSetWindowAttribute, DWMWA_USE_IMMERSIVE_DARK_MODE,
-        DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND,
+        DwmSetWindowAttribute, DWMWA_USE_IMMERSIVE_DARK_MODE, DWMWA_WINDOW_CORNER_PREFERENCE,
+        DWMWCP_ROUND,
     };
-    use windows_sys::Win32::UI::Controls::MARGINS;
 
     unsafe {
         let hwnd_ptr = hwnd as windows_sys::Win32::Foundation::HWND;
-        // Enable native Windows 11 rounded corners
+        // Enable native Windows 11 rounded corners (automatically includes native Win11 DWM drop shadow)
         let pref: i32 = DWMWCP_ROUND;
         let _ = DwmSetWindowAttribute(
             hwnd_ptr,
@@ -189,14 +188,6 @@ pub fn apply_native_window_chrome(hwnd: isize, dark_mode: bool) {
             &dark_val as *const _ as *const std::ffi::c_void,
             std::mem::size_of::<i32>() as u32,
         );
-        // Extend 1px top frame margin to restore native DWM drop shadow on borderless Win32 windows
-        let margins = MARGINS {
-            cxLeftWidth: 0,
-            cxRightWidth: 0,
-            cyTopHeight: 1,
-            cyBottomHeight: 0,
-        };
-        let _ = DwmExtendFrameIntoClientArea(hwnd_ptr, &margins);
     }
 }
 

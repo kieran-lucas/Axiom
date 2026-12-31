@@ -128,6 +128,14 @@ export const DashboardView: React.FC = () => {
     };
   }, [dashboard, live.todayStudyMs]);
 
+  // Subtle architectural vernier graduations (MUST stay above any early return per Rules of Hooks!)
+  const maxMinForVernier = liveEval?.maxMin ?? 480;
+  const vernierTicks = useMemo(() => {
+    const maxHrs = Math.min(24, Math.max(4, Math.round(maxMinForVernier / 60)));
+    const count = maxHrs <= 12 ? maxHrs * 2 : maxHrs;
+    return Array.from({ length: count + 1 }, (_, i) => (i / count) * 100);
+  }, [maxMinForVernier]);
+
   if (!dashboard || !timer || !liveEval) {
     return (
       <div className="h-full flex items-center justify-center text-[13px]" style={{ color: "var(--text-tertiary)" }}>
@@ -306,13 +314,6 @@ export const DashboardView: React.FC = () => {
     (liveEval.targetMinMinutes ?? 240) * 60_000,
     3_600_000
   );
-
-  // Subtle architectural vernier graduations (every hour up to maxMin)
-  const vernierTicks = useMemo(() => {
-    const maxHrs = Math.min(24, Math.max(4, Math.round(liveEval.maxMin / 60)));
-    const count = maxHrs <= 12 ? maxHrs * 2 : maxHrs;
-    return Array.from({ length: count + 1 }, (_, i) => (i / count) * 100);
-  }, [liveEval.maxMin]);
 
   return (
     <div

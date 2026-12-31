@@ -1,5 +1,6 @@
 import React from "react";
 import { AxiomProvider, useAxiom } from "@/context/AxiomContext";
+import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { Titlebar } from "@/components/Titlebar";
 import { Sidebar } from "@/components/Sidebar";
 import { CommandPalette } from "@/components/CommandPalette";
@@ -36,9 +37,11 @@ const WorkspaceShell: React.FC = () => {
 };
 
 export const App: React.FC = () => (
-  <AxiomProvider>
-    <WorkspaceShell />
-  </AxiomProvider>
+  <ErrorBoundary>
+    <AxiomProvider>
+      <WorkspaceShell />
+    </AxiomProvider>
+  </ErrorBoundary>
 );
 
 export default App;
