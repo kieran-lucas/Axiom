@@ -10,10 +10,16 @@ import type {
   TimerSnapshot,
 } from "@/types/axiom";
 
+interface ToastAction {
+  label: string;
+  onClick: () => void | Promise<void>;
+}
+
 interface ToastMessage {
   id: number;
   text: string;
   tone: "neutral" | "accent" | "error";
+  action?: ToastAction;
 }
 
 interface AxiomContextValue {
@@ -40,7 +46,7 @@ interface AxiomContextValue {
   triggerQuickAddTask: () => void;
   refreshAll: () => Promise<void>;
   updateSettings: (next: AppSettings) => Promise<string[]>;
-  notify: (text: string, tone?: "neutral" | "accent" | "error") => void;
+  notify: (text: string, tone?: "neutral" | "accent" | "error", action?: ToastAction) => void;
 }
 
 const DEFAULT_SETTINGS: AppSettings = {
@@ -89,13 +95,16 @@ export const AxiomProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }
   }, []);
 
-  const notify = useCallback((text: string, tone: "neutral" | "accent" | "error" = "neutral") => {
-    const id = Date.now() + Math.random();
-    setToasts((prev) => [...prev.slice(-2), { id, text, tone }]);
-    window.setTimeout(() => {
-      setToasts((prev) => prev.filter((t) => t.id !== id));
-    }, 3000);
-  }, []);
+  const notify = useCallback(
+    (text: string, tone: "neutral" | "accent" | "error" = "neutral", action?: ToastAction) => {
+      const id = Date.now() + Math.random();
+      setToasts((prev) => [...prev.slice(-2), { id, text, tone, action }]);
+      window.setTimeout(() => {
+        setToasts((prev) => prev.filter((t) => t.id !== id));
+      }, action ? 6500 : 3200);
+    },
+    []
+  );
 
   const refreshAll = useCallback(async () => {
     try {
@@ -311,6 +320,23 @@ export const AxiomProvider: React.FC<{ children: React.ReactNode }> = ({ childre
                 }}
               />
               <span>{t.text}</span>
+              {t.action && (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    setToasts((prev) => prev.filter((item) => item.id !== t.id));
+                    await t.action?.onClick();
+                  }}
+                  className="ml-1.5 px-2 py-0.5 rounded-md text-[11.5px] font-medium cursor-pointer transition-colors"
+                  style={{
+                    background: "var(--accent-soft)",
+                    color: "var(--accent)",
+                    border: "1px solid var(--accent-border)",
+                  }}
+                >
+                  {t.action.label}
+                </button>
+              )}
             </div>
           ))}
         </div>

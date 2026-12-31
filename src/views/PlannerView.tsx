@@ -174,6 +174,36 @@ export const PlannerView: React.FC = () => {
     }
   }, [subTab, journalMode, loadWeeklyData, dataVersion]);
 
+  // Keyboard date navigation inside Planner: '[' prev, ']' next, 'T' jump to today
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT" ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      if (e.ctrlKey || e.altKey || e.metaKey) return;
+      const step = subTab === "schedule" && scheduleLayout === "week" ? 7 : 1;
+      if (e.key === "[") {
+        e.preventDefault();
+        setSelectedDate((d) => shiftDateISO(d, -step));
+      } else if (e.key === "]") {
+        e.preventDefault();
+        setSelectedDate((d) => shiftDateISO(d, step));
+      } else if (e.key.toLowerCase() === "t") {
+        e.preventDefault();
+        setSelectedDate(todayISO());
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [subTab, scheduleLayout]);
+
   // Smooth pointer drag / resize for Time Blocks
   useEffect(() => {
     if (!draggingBlock) return;
@@ -285,6 +315,86 @@ export const PlannerView: React.FC = () => {
       });
       await loadPlannerData();
       notify(`Đã dời "${t.title}" sang ${formatDateVietnamese(nextDate, "short")}`);
+    } catch (err) {
+      notify(String(err), "error");
+    }
+  };
+
+  const handleDeleteTaskWithUndo = async (t: Task) => {
+    try {
+      await api.deleteTask(t.id);
+      await loadPlannerData();
+      notify(`Đã xóa "${t.title}"`, "neutral", {
+        label: "Hoàn tác",
+        onClick: async () => {
+          const recreated = await api.saveTask({
+            title: t.title,
+            description: t.description,
+            subjectId: t.subjectId,
+            priority: t.priority,
+            status: t.status,
+            scheduledDate: t.scheduledDate,
+            dueDate: t.dueDate,
+            estimatedMinutes: t.estimatedMinutes,
+            recurrence: t.recurrence,
+          });
+          for (const st of t.subtasks) {
+            const added = await api.addSubtask(recreated.id, st.title);
+            if (st.completed) await api.toggleSubtask(added.id);
+          }
+          await loadPlannerData();
+          await refreshAll();
+        },
+      });
+    } catch (err) {
+      notify(String(err), "error");
+    }
+  };
+
+  const handleDeleteBlockWithUndo = async (b: TimeBlock) => {
+    try {
+      await api.deleteTimeBlock(b.id);
+      await loadPlannerData();
+      notify(`Đã xóa khối "${b.title}"`, "neutral", {
+        label: "Hoàn tác",
+        onClick: async () => {
+          await api.saveTimeBlock({
+            date: b.date,
+            title: b.title,
+            subjectId: b.subjectId,
+            taskId: b.taskId,
+            startMinute: b.startMinute,
+            endMinute: b.endMinute,
+            note: b.note,
+          });
+          await loadPlannerData();
+        },
+      });
+    } catch (err) {
+      notify(String(err), "error");
+    }
+  };
+
+  const handleDeleteCountdownWithUndo = async (c: Countdown) => {
+    try {
+      await api.deleteCountdown(c.id);
+      await loadPlannerData();
+      await refreshAll();
+      notify(`Đã xóa cột mốc "${c.title}"`, "neutral", {
+        label: "Hoàn tác",
+        onClick: async () => {
+          await api.saveCountdown({
+            title: c.title,
+            targetDate: c.targetDate,
+            subjectId: c.subjectId,
+            color: c.color,
+            pinned: c.pinned,
+            note: c.note,
+          });
+          await loadPlannerData();
+          await refreshAll();
+        },
+      });
     } catch (err) {
       notify(String(err), "error");
     }
@@ -985,7 +1095,7 @@ export const PlannerView: React.FC = () => {
                           </button>
                           <button
                             type="button"
-                            onClick={() => api.deleteTask(t.id).catch(() => {})}
+                            onClick={() => handleDeleteTaskWithUndo(t)}
                             className="w-7 h-7 rounded ax-btn-ghost flex items-center justify-center cursor-pointer hover:text-[var(--danger)]"
                             title="Xóa nhiệm vụ"
                           >
@@ -1244,7 +1354,7 @@ export const PlannerView: React.FC = () => {
                           </button>
                           <button
                             type="button"
-                            onClick={() => api.deleteTimeBlock(b.id).catch(() => {})}
+                            onClick={() => handleDeleteBlockWithUndo(b)}
                             className="w-5 h-5 rounded ax-btn-ghost flex items-center justify-center cursor-pointer hover:text-[var(--danger)]"
                           >
                             <Trash2 size={10.5} />
@@ -1431,12 +1541,7 @@ export const PlannerView: React.FC = () => {
                         </button>
                         <button
                           type="button"
-                          onClick={() =>
-                            api.deleteCountdown(c.id).then(() => {
-                              loadPlannerData();
-                              refreshAll();
-                            })
-                          }
+                          onClick={() => handleDeleteCountdownWithUndo(c)}
                           className="w-8 h-8 rounded-md ax-btn-ghost flex items-center justify-center cursor-pointer hover:text-[var(--danger)]"
                         >
                           <Trash2 size={14} />

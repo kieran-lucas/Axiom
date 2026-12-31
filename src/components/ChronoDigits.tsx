@@ -105,7 +105,32 @@ export const ChronoDigits: React.FC<ChronoDigitsProps> = ({
         : "clamp(66px, 8.6vw, 98px)";
 
   return (
-    <div className="flex flex-col items-center">
+    <div className="relative flex flex-col items-center">
+      {/* Ultra-minimal Swiss horological precision halo exclusively in Zen Focus Mode */}
+      {size === "zen" && (
+        <svg
+          width="520"
+          height="210"
+          viewBox="0 0 520 210"
+          className="pointer-events-none select-none absolute -top-9 left-1/2 -translate-x-1/2 opacity-65"
+          aria-hidden="true"
+        >
+          <path
+            d="M 48 188 A 218 218 0 0 1 472 188"
+            fill="none"
+            stroke="var(--border-hairline)"
+            strokeWidth="1"
+            strokeDasharray="2 6"
+          />
+          <path
+            d="M 74 192 A 192 192 0 0 1 446 192"
+            fill="none"
+            stroke={running ? "var(--accent-border)" : "var(--border-hairline)"}
+            strokeWidth="1"
+          />
+        </svg>
+      )}
+
       {size !== "mini" && (
         <PrecisionHorizonArc
           running={running}

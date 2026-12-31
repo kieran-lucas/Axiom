@@ -10,13 +10,14 @@ export function formatClockHMS(ms: number): { h: string; m: string; s: string; f
 }
 
 export function formatDurationCompact(ms: number): string {
-  const totalMin = Math.max(0, Math.floor(ms / 60_000));
-  const h = Math.floor(totalMin / 60);
-  const m = totalMin % 60;
+  const totalSec = Math.max(0, Math.floor(ms / 1000));
+  const h = Math.floor(totalSec / 3600);
+  const m = Math.floor((totalSec % 3600) / 60);
+  const s = totalSec % 60;
   if (h === 0 && m === 0) {
-    const s = Math.max(0, Math.floor(ms / 1000));
     return s > 0 ? `${s} giây` : "0p";
   }
+  if (h === 0 && m < 10 && s > 0) return `${m}p ${s}s`;
   if (h === 0) return `${m}p`;
   if (m === 0) return `${h}g`;
   return `${h}g ${m}p`;

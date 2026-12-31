@@ -94,13 +94,30 @@ export const SessionEditModal: React.FC<SessionEditModalProps> = ({
 
   const handleDelete = async () => {
     if (!session) return;
+    const deleted = session;
     setSaving(true);
     try {
-      await api.deleteSession(session.id);
+      await api.deleteSession(deleted.id);
       await refreshAll();
       onSaved?.();
       onClose();
-      notify("Đã xóa phiên học");
+      notify("Đã xóa phiên học", "neutral", {
+        label: "Hoàn tác",
+        onClick: async () => {
+          await api.saveSession({
+            id: null,
+            subjectId: deleted.subjectId,
+            taskId: deleted.taskId,
+            startedAtMs: deleted.startedAtMs,
+            endedAtMs: deleted.endedAtMs,
+            totalPausedMs: deleted.totalPausedMs,
+            qualityRating: deleted.qualityRating,
+            note: deleted.note,
+          });
+          await refreshAll();
+          onSaved?.();
+        },
+      });
     } catch (err) {
       notify(String(err), "error");
     } finally {

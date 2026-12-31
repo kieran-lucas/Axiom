@@ -86,6 +86,7 @@ pub struct TimerSnapshot {
     pub live_today_rest_ms: i64,
     pub today_date: String,
     pub server_now_ms: i64,
+    pub note: String,
     pub pending_idle: Option<IdleWindow>,
     pub last_recovery: Option<RecoveryEvent>,
 }

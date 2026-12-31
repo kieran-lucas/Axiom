@@ -128,20 +128,43 @@ export const Sidebar: React.FC = () => {
               </button>
             </div>
             <div className="flex flex-col gap-0.5 max-h-[220px] overflow-y-auto pr-0.5">
-              {activeSubjects.map((s) => (
-                <button
-                  key={s.id}
-                  type="button"
-                  onClick={() => setSubjectModalOpen(true)}
-                  className="h-[29px] px-2 rounded-md ax-btn-ghost flex items-center gap-2 text-[12.5px] text-left cursor-pointer"
-                >
-                  <span
-                    className="w-2 h-2 rounded-full shrink-0"
-                    style={{ background: s.color }}
-                  />
-                  <span className="truncate">{s.name}</span>
-                </button>
-              ))}
+              {activeSubjects.map((s) => {
+                const isStudyingThis = (isRunning || isPaused) && timer?.subjectId === s.id;
+                return (
+                  <button
+                    key={s.id}
+                    type="button"
+                    onClick={() => setSubjectModalOpen(true)}
+                    className="h-[29px] px-2 rounded-md ax-btn-ghost flex items-center justify-between gap-2 text-[12.5px] text-left cursor-pointer"
+                    style={
+                      isStudyingThis
+                        ? { background: "var(--accent-soft)", color: "var(--text-primary)" }
+                        : undefined
+                    }
+                  >
+                    <span className="flex items-center gap-2 min-w-0">
+                      <span
+                        className={`w-2 h-2 rounded-full shrink-0 ${
+                          isStudyingThis && isRunning ? "animate-axiom-breathe" : ""
+                        }`}
+                        style={{
+                          background: s.color,
+                          boxShadow: isStudyingThis ? `0 0 8px ${s.color}` : "none",
+                        }}
+                      />
+                      <span className="truncate">{s.name}</span>
+                    </span>
+                    {isStudyingThis && (
+                      <span
+                        className="text-[10px] font-mono-num shrink-0"
+                        style={{ color: "var(--accent)" }}
+                      >
+                        {isRunning ? "●" : "❚❚"}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
               {activeSubjects.length === 0 && (
                 <button
                   type="button"

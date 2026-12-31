@@ -23,6 +23,7 @@ pub struct ActiveTimerRow {
     pub pending_idle_start_ms: Option<i64>,
     pub pending_idle_detected_ms: Option<i64>,
     pub segments_json: String,
+    pub note: String,
 }
 
 pub struct Database {
@@ -136,7 +137,8 @@ impl Database {
                     last_heartbeat_unbiased_100ns INTEGER NOT NULL,
                     pending_idle_start_ms INTEGER,
                     pending_idle_detected_ms INTEGER,
-                    segments_json TEXT NOT NULL DEFAULT '[]'
+                    segments_json TEXT NOT NULL DEFAULT '[]',
+                    note TEXT NOT NULL DEFAULT ''
                 );
 
                 CREATE TABLE IF NOT EXISTS evaluation_standards (
@@ -252,6 +254,11 @@ impl Database {
                 ",
             )
             .map_err(|e| format!("Lỗi khởi tạo schema SQLite: {e}"))?;
+
+        // Safe idempotent schema migrations for existing local databases
+        let _ = self
+            .conn
+            .execute("ALTER TABLE active_timer_state ADD COLUMN note TEXT NOT NULL DEFAULT ''", []);
 
         self.conn
             .execute(
@@ -416,7 +423,8 @@ impl Database {
                 "SELECT session_id, status, subject_id, task_id, session_started_at_ms,
                         current_segment_start_ms, accumulated_study_ms, accumulated_pause_ms,
                         last_heartbeat_utc_ms, last_heartbeat_unbiased_100ns,
-                        pending_idle_start_ms, pending_idle_detected_ms, segments_json
+                        pending_idle_start_ms, pending_idle_detected_ms, segments_json,
+                        COALESCE(note, '')
                  FROM active_timer_state WHERE id = 1",
                 [],
                 |r| {
@@ -434,6 +442,7 @@ impl Database {
                         pending_idle_start_ms: r.get(10)?,
                         pending_idle_detected_ms: r.get(11)?,
                         segments_json: r.get(12)?,
+                        note: r.get(13)?,
                     })
                 },
             )
@@ -448,8 +457,8 @@ impl Database {
                  (id, session_id, status, subject_id, task_id, session_started_at_ms,
                   current_segment_start_ms, accumulated_study_ms, accumulated_pause_ms,
                   last_heartbeat_utc_ms, last_heartbeat_unbiased_100ns,
-                  pending_idle_start_ms, pending_idle_detected_ms, segments_json)
-                 VALUES (1, ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
+                  pending_idle_start_ms, pending_idle_detected_ms, segments_json, note)
+                 VALUES (1, ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
                 params![
                     row.session_id,
                     row.status,
@@ -464,6 +473,7 @@ impl Database {
                     row.pending_idle_start_ms,
                     row.pending_idle_detected_ms,
                     row.segments_json,
+                    row.note,
                 ],
             )
             .map_err(|e| e.to_string())?;

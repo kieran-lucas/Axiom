@@ -31,6 +31,7 @@ export const api = {
     invoke<[StudySession | null, TimerSnapshot]>("timer_stop", { qualityRating, note }),
   timerUpdateContext: (subjectId: string | null, taskId: string | null = null) =>
     invoke<TimerSnapshot>("timer_update_context", { subjectId, taskId }),
+  timerUpdateNote: (note: string) => invoke<TimerSnapshot>("timer_update_note", { note }),
   timerResolveIdle: (action: "keep" | "convert_to_pause" | "trim") =>
     invoke<TimerSnapshot>("timer_resolve_idle", { action }),
   timerDismissRecovery: () => invoke<TimerSnapshot>("timer_dismiss_recovery"),

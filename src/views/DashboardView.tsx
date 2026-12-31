@@ -62,10 +62,12 @@ export const DashboardView: React.FC = () => {
   const [editingSession, setEditingSession] = useState<StudySession | null>(null);
   const [sessionModalOpen, setSessionModalOpen] = useState(false);
   const [lastSavedSession, setLastSavedSession] = useState<StudySession | null>(null);
+  const [liveNote, setLiveNote] = useState("");
   const [hoveredSparkIdx, setHoveredSparkIdx] = useState<number | null>(null);
   const [justCheckedId, setJustCheckedId] = useState<string | null>(null);
   const quickTaskInputRef = useRef<HTMLInputElement | null>(null);
   const subjectDropdownRef = useRef<HTMLDivElement | null>(null);
+  const noteDebounceRef = useRef<number | null>(null);
 
   useEffect(() => {
     if (timer?.status !== "idle" && timer?.subjectId !== undefined) {
@@ -74,6 +76,22 @@ export const DashboardView: React.FC = () => {
       setSelectedSubjectId(settings.defaultSubjectId);
     }
   }, [timer?.status, timer?.subjectId, settings.defaultSubjectId]);
+
+  useEffect(() => {
+    if (timer?.status === "idle") {
+      setLiveNote("");
+    } else if (timer?.note !== undefined && document.activeElement?.id !== "axiom-live-note") {
+      setLiveNote(timer.note);
+    }
+  }, [timer?.status, timer?.sessionId, timer?.note]);
+
+  const handleLiveNoteChange = (val: string) => {
+    setLiveNote(val);
+    if (noteDebounceRef.current) window.clearTimeout(noteDebounceRef.current);
+    noteDebounceRef.current = window.setTimeout(() => {
+      api.timerUpdateNote(val).catch(() => {});
+    }, 350);
+  };
 
   useEffect(() => {
     if (quickAddFocusTrigger > 0) {
@@ -577,6 +595,22 @@ export const DashboardView: React.FC = () => {
                 <Sparkles size={11.5} style={{ color: "var(--accent)" }} />
                 <span className="truncate max-w-[340px]">{activeTask.title}</span>
               </div>
+            )}
+
+            {/* Whisper-quiet inline Session Intention / Live Scratchpad (auto-persisted to WAL) */}
+            {!isIdle && (
+              <input
+                id="axiom-live-note"
+                type="text"
+                value={liveNote}
+                onChange={(e) => handleLiveNoteChange(e.target.value)}
+                onBlur={() => api.timerUpdateNote(liveNote).catch(() => {})}
+                placeholder="Ghi mục tiêu hoặc ý chính phiên này…"
+                className="mt-3 w-full max-w-[360px] text-center bg-transparent border-0 border-b border-transparent focus:border-[var(--accent-border)] outline-none text-[12.5px] py-1 transition-colors"
+                style={{
+                  color: liveNote ? "var(--text-secondary)" : "var(--text-tertiary)",
+                }}
+              />
             )}
 
             {/* Weighted Machined Primary Actuator Bar */}

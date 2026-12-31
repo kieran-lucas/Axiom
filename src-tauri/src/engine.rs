@@ -47,6 +47,7 @@ struct RunningContext {
     accumulated_study_ms: i64,
     accumulated_pause_ms: i64,
     completed_segments: Vec<PendingSegment>,
+    note: String,
     pending_idle: Option<IdleWindow>,
     idle_acknowledged_until_ms: Option<i64>,
 }
@@ -144,7 +145,7 @@ impl StudyEngine {
                 total_active_ms: total_study_ms,
                 total_paused_ms: total_pause_ms,
                 quality_rating: None,
-                note: String::new(),
+                note: row.note,
                 source: "timer".to_string(),
                 end_reason: "crash_recovered".to_string(),
                 created_at_ms: now,
@@ -225,6 +226,7 @@ impl StudyEngine {
             accumulated_study_ms: 0,
             accumulated_pause_ms: 0,
             completed_segments: Vec::new(),
+            note: String::new(),
             pending_idle: None,
             idle_acknowledged_until_ms: None,
         };
@@ -330,6 +332,19 @@ impl StudyEngine {
         self.snapshot(db)
     }
 
+    pub fn update_active_note(
+        &mut self,
+        db: &mut Database,
+        note: String,
+    ) -> Result<TimerSnapshot, String> {
+        if let Some(ctx) = self.active.as_mut() {
+            ctx.note = note;
+            let cloned = ctx.clone();
+            self.persist_checkpoint(db, &cloned)?;
+        }
+        self.snapshot(db)
+    }
+
     pub fn stop(
         &mut self,
         db: &mut Database,
@@ -397,7 +412,7 @@ impl StudyEngine {
                 total_active_ms: ctx.accumulated_study_ms,
                 total_paused_ms: ctx.accumulated_pause_ms,
                 quality_rating: quality_rating.map(|q| q.clamp(1, 5)),
-                note: note.unwrap_or_default(),
+                note: note.filter(|s| !s.trim().is_empty()).unwrap_or(ctx.note),
                 source: "timer".to_string(),
                 end_reason: end_reason.to_string(),
                 created_at_ms: now,
@@ -502,7 +517,7 @@ impl StudyEngine {
                 total_active_ms: ctx.accumulated_study_ms,
                 total_paused_ms: ctx.accumulated_pause_ms,
                 quality_rating: None,
-                note: String::new(),
+                note: ctx.note,
                 source: "timer".to_string(),
                 end_reason: end_reason.to_string(),
                 created_at_ms: now,
@@ -761,6 +776,7 @@ impl StudyEngine {
                 live_today_rest_ms: stored_today_rest,
                 today_date,
                 server_now_ms: now_utc,
+                note: String::new(),
                 pending_idle: None,
                 last_recovery: self.last_recovery.clone(),
             });
@@ -818,6 +834,7 @@ impl StudyEngine {
             live_today_rest_ms: stored_today_rest + active_today_rest,
             today_date,
             server_now_ms: now_utc,
+            note: ctx.note.clone(),
             pending_idle: ctx.pending_idle.clone(),
             last_recovery: self.last_recovery.clone(),
         })
@@ -881,6 +898,7 @@ impl StudyEngine {
             pending_idle_start_ms: ctx.pending_idle.as_ref().map(|i| i.idle_started_ms),
             pending_idle_detected_ms: ctx.pending_idle.as_ref().map(|i| i.detected_at_ms),
             segments_json,
+            note: ctx.note.clone(),
         };
         db.save_active_timer(&row)
     }
@@ -1012,6 +1030,9 @@ mod tests {
             let mut db = Database::open_in_dir(dir.path()).unwrap();
             let mut engine = StudyEngine::new(clock.clone());
             engine.start(&mut db, Some("subj-cs".into()), None).unwrap();
+            engine
+                .update_active_note(&mut db, "Đọc chương 4 Hệ điều hành".into())
+                .unwrap();
             clock.advance_normal(25 * 60_000);
             engine.heartbeat_tick(&mut db).unwrap();
             // Simulate sudden power cut! Drop engine & db without calling stop().
@@ -1027,6 +1048,7 @@ mod tests {
         let sessions = db.list_all_sessions().unwrap();
         assert_eq!(sessions.len(), 1);
         assert_eq!(sessions[0].total_active_ms, 25 * 60_000);
+        assert_eq!(sessions[0].note, "Đọc chương 4 Hệ điều hành");
     }
 
     #[test]

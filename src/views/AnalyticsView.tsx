@@ -27,11 +27,14 @@ import { SessionEditModal } from "@/components/SessionEditModal";
 import { DayInspectorDrawer } from "@/components/DayInspectorDrawer";
 import type { AnalyticsReport, HeatmapDay, StudySession } from "@/types/axiom";
 
-type Horizon = "7d" | "30d" | "month" | "year";
+type Horizon = "7d" | "30d" | "month" | "year" | "custom";
 
 export const AnalyticsView: React.FC = () => {
-  const { subjects, dataVersion, notify } = useAxiom();
+  const { subjects, standards, dataVersion, notify } = useAxiom();
   const [horizon, setHorizon] = useState<Horizon>("30d");
+  const [customStart, setCustomStart] = useState(() => shiftDateISO(todayISO(), -13));
+  const [customEnd, setCustomEnd] = useState(() => todayISO());
+  const [showQualityOverlay, setShowQualityOverlay] = useState(false);
   const [subjectFilter, setSubjectFilter] = useState<string>("");
   const [heatmapYear, setHeatmapYear] = useState(() => new Date().getFullYear());
   const [report, setReport] = useState<AnalyticsReport | null>(null);
@@ -56,8 +59,13 @@ export const AnalyticsView: React.FC = () => {
     if (horizon === "month") {
       return { startDate: `${y}-${String(m).padStart(2, "0")}-01`, endDate: today };
     }
+    if (horizon === "custom") {
+      const s = customStart <= customEnd ? customStart : customEnd;
+      const e = customStart <= customEnd ? customEnd : customStart;
+      return { startDate: s, endDate: e };
+    }
     return { startDate: `${y}-01-01`, endDate: today };
-  }, [horizon]);
+  }, [horizon, customStart, customEnd]);
 
   const loadAnalytics = useCallback(async () => {
     try {
@@ -249,6 +257,32 @@ export const AnalyticsView: React.FC = () => {
           </div>
 
           <div className="flex items-center gap-2 flex-wrap">
+            {standards.some((s) => s.startDate || s.endDate) && (
+              <select
+                value=""
+                onChange={(e) => {
+                  const found = standards.find((s) => s.id === e.target.value);
+                  if (found) {
+                    const today = todayISO();
+                    setCustomStart(found.startDate ?? shiftDateISO(today, -29));
+                    setCustomEnd(found.endDate ?? today);
+                    setHorizon("custom");
+                  }
+                }}
+                className="ax-input h-8 px-2.5 text-[12px]"
+                title="Chọn nhanh khoảng thời gian theo giai đoạn"
+              >
+                <option value="">Nhảy tới giai đoạn…</option>
+                {standards
+                  .filter((s) => s.startDate || s.endDate)
+                  .map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.name}
+                    </option>
+                  ))}
+              </select>
+            )}
+
             <select
               value={subjectFilter}
               onChange={(e) => setSubjectFilter(e.target.value)}
@@ -270,8 +304,9 @@ export const AnalyticsView: React.FC = () => {
                 [
                   ["7d", "7 ngày"],
                   ["30d", "30 ngày"],
-                  ["month", "Tháng này"],
-                  ["year", "Năm nay"],
+                  ["month", "Tháng"],
+                  ["year", "Năm"],
+                  ["custom", "Tùy chỉnh"],
                 ] as Array<[Horizon, string]>
               ).map(([id, label]) => (
                 <button
@@ -289,6 +324,24 @@ export const AnalyticsView: React.FC = () => {
                 </button>
               ))}
             </div>
+
+            {horizon === "custom" && (
+              <div className="flex items-center gap-1.5 text-[12px]">
+                <input
+                  type="date"
+                  value={customStart}
+                  onChange={(e) => setCustomStart(e.target.value)}
+                  className="ax-input h-8 px-2 font-mono-num text-[12px]"
+                />
+                <span style={{ color: "var(--text-tertiary)" }}>→</span>
+                <input
+                  type="date"
+                  value={customEnd}
+                  onChange={(e) => setCustomEnd(e.target.value)}
+                  className="ax-input h-8 px-2 font-mono-num text-[12px]"
+                />
+              </div>
+            )}
           </div>
         </div>
 
@@ -372,33 +425,54 @@ export const AnalyticsView: React.FC = () => {
           </section>
         )}
 
-        {/* Precision SVG Study Duration + Moving Average Chart */}
+        {/* Precision SVG Study Duration + Moving Average + Optional Quality/Rest Overlay */}
         <section className="flex flex-col gap-3">
-          <div className="flex items-center justify-between gap-4">
+          <div className="flex flex-wrap items-center justify-between gap-4">
             <div>
               <h2 className="text-[13.5px] font-semibold">
                 Thời lượng học & xu hướng {horizon === "year" ? "(theo tuần)" : "(theo ngày)"}
               </h2>
               <p className="text-[12px]" style={{ color: "var(--text-tertiary)" }}>
-                Màu cột theo mức đánh giá đạt được · Đường liền biểu diễn trung bình trượt · Vạch ngang mảnh là kế hoạch
+                Nhấp bất kỳ ngày nào để mở chi tiết · Đường liền là trung bình trượt · Vạch ngang mảnh là kế hoạch
               </p>
             </div>
-            {hoveredBarIdx !== null && chartSeries[hoveredBarIdx] && (
-              <div className="text-right text-[12px] font-mono-num animate-axiom-in">
-                <div className="font-medium" style={{ color: "var(--text-primary)" }}>
-                  {chartSeries[hoveredBarIdx].date} ·{" "}
-                  <span style={{ color: chartSeries[hoveredBarIdx].tierColor }}>
-                    {formatDurationCompact(chartSeries[hoveredBarIdx].studyMs)}
-                  </span>
+            <div className="flex items-center gap-3">
+              {horizon !== "year" && (
+                <button
+                  type="button"
+                  onClick={() => setShowQualityOverlay((v) => !v)}
+                  className="h-7 px-2.5 rounded-md text-[11.5px] flex items-center gap-1.5 cursor-pointer transition-all"
+                  style={{
+                    background: showQualityOverlay ? "var(--success-soft)" : "var(--bg-surface)",
+                    color: showQualityOverlay ? "var(--success)" : "var(--text-secondary)",
+                    border: `1px solid ${showQualityOverlay ? "var(--success)" : "var(--border-hairline)"}`,
+                  }}
+                  title="Hiển thị lớp đối chiếu Chất lượng tập trung (1–5) & Quỹ nghỉ ngơi theo từng ngày"
+                >
+                  <Sparkles size={12} />
+                  <span>Đối chiếu Chất lượng & Nghỉ</span>
+                </button>
+              )}
+              {hoveredBarIdx !== null && chartSeries[hoveredBarIdx] && (
+                <div className="text-right text-[12px] font-mono-num animate-axiom-in">
+                  <div className="font-medium" style={{ color: "var(--text-primary)" }}>
+                    {chartSeries[hoveredBarIdx].date} ·{" "}
+                    <span style={{ color: chartSeries[hoveredBarIdx].tierColor }}>
+                      {formatDurationCompact(chartSeries[hoveredBarIdx].studyMs)}
+                    </span>
+                  </div>
+                  <div style={{ color: "var(--text-tertiary)" }}>
+                    {chartSeries[hoveredBarIdx].tierName}
+                    {chartSeries[hoveredBarIdx].quality
+                      ? ` · Chất lượng ${chartSeries[hoveredBarIdx].quality}/5`
+                      : ""}
+                    {chartSeries[hoveredBarIdx].restMs > 0
+                      ? ` · Nghỉ ${formatDurationCompact(chartSeries[hoveredBarIdx].restMs)}`
+                      : ""}
+                  </div>
                 </div>
-                <div style={{ color: "var(--text-tertiary)" }}>
-                  {chartSeries[hoveredBarIdx].tierName}
-                  {chartSeries[hoveredBarIdx].plannedMs > 0
-                    ? ` · Kế hoạch ${formatDurationCompact(chartSeries[hoveredBarIdx].plannedMs)}`
-                    : ""}
-                </div>
-              </div>
-            )}
+              )}
+            </div>
           </div>
 
           <div className="w-full rounded-2xl p-5 ax-surface">
@@ -532,6 +606,47 @@ export const AnalyticsView: React.FC = () => {
                   </g>
                 );
               })}
+
+              {/* Optional Empirical Quality (1..5) & Rest Overlay */}
+              {showQualityOverlay && horizon !== "year" && (
+                <g pointerEvents="none">
+                  {chartSeries.map((pt, idx) => {
+                    const step = innerW / Math.max(1, chartSeries.length);
+                    const cx = padL + idx * step + step / 2;
+                    const restH = pt.restMs > 0 ? Math.max(3, (pt.restMs / yMaxMs) * innerH) : 0;
+                    const restY = padT + innerH - restH;
+                    const qY =
+                      pt.quality !== null
+                        ? padT + innerH - ((pt.quality - 0.5) / 5) * innerH
+                        : null;
+                    return (
+                      <g key={`ov-${idx}`}>
+                        {restH > 0 && (
+                          <rect
+                            x={cx + Math.min(10, step * 0.16)}
+                            y={restY}
+                            width={Math.max(3, Math.min(6, step * 0.16))}
+                            height={restH}
+                            rx={1.5}
+                            fill="var(--success)"
+                            opacity="0.72"
+                          />
+                        )}
+                        {qY !== null && (
+                          <circle
+                            cx={cx}
+                            cy={qY}
+                            r={3.5}
+                            fill="var(--success)"
+                            stroke="var(--bg-surface)"
+                            strokeWidth="1.5"
+                          />
+                        )}
+                      </g>
+                    );
+                  })}
+                </g>
+              )}
 
               {/* Smooth Cubic Bezier moving average curve */}
               {avgSmoothPath && (

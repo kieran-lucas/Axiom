@@ -3,7 +3,7 @@ use crate::models::*;
 use crate::time_util;
 use crate::{emit_all_updates, reregister_shortcuts, toggle_mini_window_inner, AppState};
 use std::fs;
-use tauri::{AppHandle, Manager, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_autostart::ManagerExt;
 
 // ============================================================================
@@ -164,6 +164,21 @@ pub fn timer_update_context(
         engine.update_active_context(&mut db, subject_id, task_id)?
     };
     emit_all_updates(&app, &snap);
+    Ok(snap)
+}
+
+#[tauri::command]
+pub fn timer_update_note(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    note: String,
+) -> Result<TimerSnapshot, String> {
+    let snap = {
+        let mut engine = state.engine.lock();
+        let mut db = state.db.lock();
+        engine.update_active_note(&mut db, note)?
+    };
+    let _ = app.emit("axiom://timer-updated", &snap);
     Ok(snap)
 }
 

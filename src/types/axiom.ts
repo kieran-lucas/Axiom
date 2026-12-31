@@ -63,6 +63,7 @@ export interface TimerSnapshot {
   liveTodayRestMs: number;
   todayDate: string;
   serverNowMs: number;
+  note: string;
   pendingIdle: IdleWindow | null;
   lastRecovery: RecoveryEvent | null;
 }

@@ -15,6 +15,7 @@ use std::time::Duration;
 use tauri::image::Image;
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tauri::window::{ProgressBarState, ProgressBarStatus};
 use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, WindowEvent};
 use tauri_plugin_autostart::MacosLauncher;
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
@@ -120,6 +121,46 @@ pub fn update_tray_tooltip(app: &AppHandle, snap: &TimerSnapshot) {
                 if let Some(ic) = next_icon {
                     let _ = tray.set_icon(Some(ic.clone()));
                 }
+            }
+        }
+    }
+
+    // Sync Windows native Taskbar progress bar & Alt+Tab live window title
+    if let Some(win) = app.get_webview_window("main") {
+        let state = app.state::<AppState>();
+        let ratio = {
+            let db = state.db.lock();
+            db.evaluate_day(&snap.today_date, snap.live_today_study_ms, snap.live_today_rest_ms)
+                .map(|ev| (ev.progress_ratio * 100.0).round().clamp(1.0, 100.0) as u64)
+                .unwrap_or(0)
+        };
+        match snap.status {
+            TimerStatus::Running => {
+                let _ = win.set_progress_bar(ProgressBarState {
+                    status: Some(ProgressBarStatus::Normal),
+                    progress: Some(ratio),
+                });
+                let _ = win.set_title(&format!(
+                    "{} · Đang học — Axiom",
+                    format_hm(snap.live_session_study_ms)
+                ));
+            }
+            TimerStatus::Paused => {
+                let _ = win.set_progress_bar(ProgressBarState {
+                    status: Some(ProgressBarStatus::Paused),
+                    progress: Some(ratio),
+                });
+                let _ = win.set_title(&format!(
+                    "{} · Tạm dừng — Axiom",
+                    format_hm(snap.live_session_study_ms)
+                ));
+            }
+            TimerStatus::Idle => {
+                let _ = win.set_progress_bar(ProgressBarState {
+                    status: Some(ProgressBarStatus::None),
+                    progress: None,
+                });
+                let _ = win.set_title("Axiom");
             }
         }
     }
@@ -529,6 +570,7 @@ pub fn run() {
             commands::timer_toggle,
             commands::timer_stop,
             commands::timer_update_context,
+            commands::timer_update_note,
             commands::timer_resolve_idle,
             commands::timer_dismiss_recovery,
             commands::list_subjects,

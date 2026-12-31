@@ -26,6 +26,7 @@ export const ShortcutsModal: React.FC<ShortcutsModalProps> = ({ open, onClose })
     ["Space", "Bắt đầu / Tạm dừng / Tiếp tục bộ đếm"],
     ["Z", "Bật / Tắt chế độ tập trung tối giản (Zen Focus)"],
     ["N", "Thêm nhanh nhiệm vụ mới"],
+    ["[ / ] / T", "Lùi / tiến ngày (tuần) & về Hôm nay trong Kế hoạch"],
     ["Alt 1 – 4", "Chuyển Hôm nay / Kế hoạch / Phân tích / Tiêu chuẩn"],
     ["Alt ,", "Mở Cài đặt hệ thống"],
     ["?", "Hiện / Ẩn bảng phím tắt này"],

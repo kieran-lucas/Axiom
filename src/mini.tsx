@@ -20,6 +20,7 @@ const MiniHudApp: React.FC = () => {
   const [timer, setTimer] = useState<TimerSnapshot | null>(null);
   const [subjects, setSubjects] = useState<Subject[]>([]);
   const [theme, setTheme] = useState<"dark" | "light">("dark");
+  const [showToday, setShowToday] = useState(false);
   const live = useLiveClock(timer, false);
 
   const load = useCallback(async () => {
@@ -63,7 +64,7 @@ const MiniHudApp: React.FC = () => {
   const isPaused = timer?.status === "paused";
   const isIdle = !timer || timer.status === "idle";
   const subject = subjects.find((s) => s.id === timer?.subjectId);
-  const displayMs = isIdle ? live.todayStudyMs : live.sessionStudyMs;
+  const displayMs = isIdle || showToday ? live.todayStudyMs : live.sessionStudyMs;
   const clock = formatClockHMS(displayMs);
 
   const maxMin = bundle?.todayEval.tiers[bundle.todayEval.tiers.length - 1]?.minMinutes ?? 480;
@@ -102,13 +103,16 @@ const MiniHudApp: React.FC = () => {
             }}
           />
           <div data-tauri-drag-region className="min-w-0">
-            <div
-              data-tauri-drag-region
-              className="font-clock text-[19.5px] font-semibold leading-none tracking-[-0.02em]"
+            <button
+              type="button"
+              onClick={() => !isIdle && setShowToday((v) => !v)}
+              onDoubleClick={() => api.showMainWindow().catch(() => {})}
+              className="font-clock text-[19.5px] font-semibold leading-none tracking-[-0.02em] bg-transparent border-0 p-0 text-left cursor-pointer"
               style={{ color: "var(--text-primary)" }}
+              title={!isIdle ? "Nhấp để đổi Phiên này / Tổng hôm nay · Nhấp đúp mở Axiom" : "Nhấp đúp để mở Axiom"}
             >
               {clock.full}
-            </div>
+            </button>
             <div
               data-tauri-drag-region
               className="text-[10.5px] truncate mt-1 flex items-center gap-1"
@@ -122,13 +126,15 @@ const MiniHudApp: React.FC = () => {
                 />
               )}
               <span data-tauri-drag-region className="truncate">
-                {subject
-                  ? subject.name
-                  : isIdle
-                    ? "Hôm nay · Sẵn sàng"
-                    : isRunning
-                      ? "Đang học"
-                      : "Tạm dừng"}
+                {showToday && !isIdle
+                  ? "Tổng hôm nay"
+                  : subject
+                    ? subject.name
+                    : isIdle
+                      ? "Hôm nay · Sẵn sàng"
+                      : isRunning
+                        ? "Đang học"
+                        : "Tạm dừng"}
               </span>
             </div>
           </div>
