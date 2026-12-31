@@ -304,6 +304,45 @@ pub fn delete_session(
     Ok(())
 }
 
+#[tauri::command]
+pub fn patch_session_feedback(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    id: String,
+    quality_rating: Option<i32>,
+    note: Option<String>,
+) -> Result<(), String> {
+    {
+        let db = state.db.lock();
+        db.patch_session_feedback(&id, quality_rating, note)?;
+    }
+    let snap = get_timer_snapshot(state)?;
+    emit_all_updates(&app, &snap);
+    Ok(())
+}
+
+#[tauri::command]
+pub fn get_day_detail(
+    state: State<'_, AppState>,
+    date: String,
+) -> Result<DayDetailBundle, String> {
+    let engine = state.engine.lock();
+    let db = state.db.lock();
+    let (stored_study, stored_rest, _) = db.compute_stored_day_totals(&date)?;
+    let (live_study, live_rest, _) = engine.active_contribution_for_date(&date);
+    let eval = db.evaluate_day(&date, stored_study + live_study, stored_rest + live_rest)?;
+    let sessions = db.list_sessions_for_date(&date)?;
+    let daily_record = db.get_daily_record(&date)?;
+    let time_blocks = db.list_time_blocks_for_range(&date, &date)?;
+    Ok(DayDetailBundle {
+        date,
+        eval,
+        sessions,
+        daily_record,
+        time_blocks,
+    })
+}
+
 // ============================================================================
 // EVALUATION STANDARDS
 // ============================================================================

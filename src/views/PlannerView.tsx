@@ -16,9 +16,11 @@ import {
   BookOpen,
   ListTodo,
   Clock,
+  ArrowRight,
 } from "lucide-react";
 import { api } from "@/lib/api";
 import { useAxiom } from "@/context/AxiomContext";
+import { parseSmartTaskInput } from "@/lib/smartParse";
 import {
   daysUntilISO,
   formatDateVietnamese,
@@ -52,6 +54,7 @@ const PX_PER_HOUR = 52; // Crisp, generous Cron-style vertical rhythm
 export const PlannerView: React.FC = () => {
   const { subjects, timer, dataVersion, refreshAll, notify, quickAddFocusTrigger } = useAxiom();
   const [subTab, setSubTab] = useState<PlannerTab>("schedule");
+  const [scheduleLayout, setScheduleLayout] = useState<"day" | "week">("day");
   const [selectedDate, setSelectedDate] = useState(todayISO);
 
   // Tasks state
@@ -66,9 +69,11 @@ export const PlannerView: React.FC = () => {
 
   // Time blocks & day sessions
   const [blocks, setBlocks] = useState<TimeBlock[]>([]);
+  const [weekBlocks, setWeekBlocks] = useState<TimeBlock[]>([]);
   const [daySessions, setDaySessions] = useState<StudySession[]>([]);
   const [blockModal, setBlockModal] = useState<{
     id: string | null;
+    date: string;
     title: string;
     subjectId: string;
     taskId: string | null;
@@ -105,6 +110,15 @@ export const PlannerView: React.FC = () => {
 
   const subjectMap = useMemo(() => new Map(subjects.map((s) => [s.id, s])), [subjects]);
   const activeSubjects = useMemo(() => subjects.filter((s) => !s.archived), [subjects]);
+  const parsedQuick = useMemo(
+    () => parseSmartTaskInput(quickTitle, subjects),
+    [quickTitle, subjects]
+  );
+  const activeWeekMonday = useMemo(() => mondayOfWeekISO(selectedDate), [selectedDate]);
+  const activeWeekDates = useMemo(
+    () => Array.from({ length: 7 }, (_, i) => shiftDateISO(activeWeekMonday, i)),
+    [activeWeekMonday]
+  );
 
   useEffect(() => {
     if (quickAddFocusTrigger > 0) {
@@ -115,15 +129,19 @@ export const PlannerView: React.FC = () => {
 
   const loadPlannerData = useCallback(async () => {
     try {
-      const [allTasks, dayBlocks, sess, cds, rec] = await Promise.all([
+      const wStart = mondayOfWeekISO(selectedDate);
+      const wEnd = shiftDateISO(wStart, 6);
+      const [allTasks, dayBlocks, wkBlocks, sess, cds, rec] = await Promise.all([
         api.listTasks(),
         api.listTimeBlocks(selectedDate, selectedDate),
+        api.listTimeBlocks(wStart, wEnd),
         api.listSessions(selectedDate, selectedDate, null),
         api.listCountdowns(),
         api.getDailyRecord(selectedDate),
       ]);
       setTasks(allTasks);
       setBlocks(dayBlocks);
+      setWeekBlocks(wkBlocks);
       setDaySessions(sess);
       setCountdowns(cds);
       setDailyRec(rec);
@@ -231,16 +249,42 @@ export const PlannerView: React.FC = () => {
 
   const handleQuickAddTask = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!quickTitle.trim()) return;
+    const parsed = parseSmartTaskInput(quickTitle, subjects);
+    const title = parsed.title || quickTitle.trim();
+    if (!title) return;
     try {
       await api.saveTask({
-        title: quickTitle.trim(),
-        subjectId: subjectFilter || null,
-        priority: 2,
-        scheduledDate: selectedDate,
+        title,
+        subjectId: parsed.subjectId ?? (subjectFilter || null),
+        priority: parsed.priority ?? 2,
+        scheduledDate: parsed.scheduledDate ?? selectedDate,
+        estimatedMinutes: parsed.estimatedMinutes,
+        recurrence: parsed.recurrence ?? "none",
       });
       setQuickTitle("");
       await loadPlannerData();
+    } catch (err) {
+      notify(String(err), "error");
+    }
+  };
+
+  const handleDeferTomorrow = async (t: Task) => {
+    const nextDate = shiftDateISO(t.scheduledDate ?? selectedDate, 1);
+    try {
+      await api.saveTask({
+        id: t.id,
+        title: t.title,
+        description: t.description,
+        subjectId: t.subjectId,
+        priority: t.priority,
+        status: t.status,
+        scheduledDate: nextDate,
+        dueDate: t.dueDate,
+        estimatedMinutes: t.estimatedMinutes,
+        recurrence: t.recurrence,
+      });
+      await loadPlannerData();
+      notify(`Đã dời "${t.title}" sang ${formatDateVietnamese(nextDate, "short")}`);
     } catch (err) {
       notify(String(err), "error");
     }
@@ -263,7 +307,7 @@ export const PlannerView: React.FC = () => {
     try {
       await api.saveTimeBlock({
         id: blockModal.id,
-        date: selectedDate,
+        date: blockModal.date,
         title: blockModal.title.trim(),
         subjectId: blockModal.subjectId || null,
         taskId: blockModal.taskId,
@@ -451,40 +495,249 @@ export const PlannerView: React.FC = () => {
           })}
         </div>
 
-        {/* Date navigator (shared by Schedule & Daily Journal) */}
+        {/* Date navigator + Day/Week switcher */}
         {subTab !== "countdowns" && (
-          <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => setSelectedDate((d) => shiftDateISO(d, -1))}
-              className="w-7 h-7 rounded-md ax-btn-ghost flex items-center justify-center cursor-pointer"
-            >
-              <ChevronLeft size={14} />
-            </button>
-            <button
-              type="button"
-              onClick={() => setSelectedDate(todayISO())}
-              className="h-7 px-2.5 rounded-md ax-btn-subtle text-[12px] cursor-pointer"
-            >
-              {selectedDate === todayISO()
-                ? "Hôm nay"
-                : formatDateVietnamese(selectedDate, "short")}
-            </button>
-            <button
-              type="button"
-              onClick={() => setSelectedDate((d) => shiftDateISO(d, 1))}
-              className="w-7 h-7 rounded-md ax-btn-ghost flex items-center justify-center cursor-pointer"
-            >
-              <ChevronRight size={14} />
-            </button>
+          <div className="flex items-center gap-2.5">
+            {subTab === "schedule" && (
+              <div
+                className="p-0.5 rounded-lg flex items-center gap-0.5"
+                style={{ background: "var(--bg-surface)", border: "1px solid var(--border-hairline)" }}
+              >
+                <button
+                  type="button"
+                  onClick={() => setScheduleLayout("day")}
+                  className="h-6.5 px-2.5 rounded-md text-[11.5px] cursor-pointer transition-colors"
+                  style={{
+                    background: scheduleLayout === "day" ? "var(--bg-active)" : "transparent",
+                    color: scheduleLayout === "day" ? "var(--text-primary)" : "var(--text-secondary)",
+                    fontWeight: scheduleLayout === "day" ? 500 : 400,
+                  }}
+                >
+                  Ngày
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setScheduleLayout("week")}
+                  className="h-6.5 px-2.5 rounded-md text-[11.5px] cursor-pointer transition-colors"
+                  style={{
+                    background: scheduleLayout === "week" ? "var(--bg-active)" : "transparent",
+                    color: scheduleLayout === "week" ? "var(--text-primary)" : "var(--text-secondary)",
+                    fontWeight: scheduleLayout === "week" ? 500 : 400,
+                  }}
+                >
+                  Lịch tuần
+                </button>
+              </div>
+            )}
+
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={() =>
+                  setSelectedDate((d) =>
+                    shiftDateISO(d, subTab === "schedule" && scheduleLayout === "week" ? -7 : -1)
+                  )
+                }
+                className="w-7 h-7 rounded-md ax-btn-ghost flex items-center justify-center cursor-pointer"
+              >
+                <ChevronLeft size={14} />
+              </button>
+              <button
+                type="button"
+                onClick={() => setSelectedDate(todayISO())}
+                className="h-7 px-2.5 rounded-md ax-btn-subtle text-[12px] cursor-pointer"
+              >
+                {subTab === "schedule" && scheduleLayout === "week"
+                  ? `${formatDateVietnamese(activeWeekDates[0], "short")} – ${formatDateVietnamese(activeWeekDates[6], "short")}`
+                  : selectedDate === todayISO()
+                    ? "Hôm nay"
+                    : formatDateVietnamese(selectedDate, "short")}
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  setSelectedDate((d) =>
+                    shiftDateISO(d, subTab === "schedule" && scheduleLayout === "week" ? 7 : 1)
+                  )
+                }
+                className="w-7 h-7 rounded-md ax-btn-ghost flex items-center justify-center cursor-pointer"
+              >
+                <ChevronRight size={14} />
+              </button>
+            </div>
           </div>
         )}
       </div>
 
       {/* ================================================================
-          SUBTAB 1: TASKS + INTERACTIVE TIME-BLOCKING TIMELINE
+          SUBTAB 1A: CRON-STYLE 7-DAY WEEK TIME-BLOCKING GRID
           ================================================================ */}
-      {subTab === "schedule" && (
+      {subTab === "schedule" && scheduleLayout === "week" && (
+        <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+          {/* Week day headers */}
+          <div
+            className="shrink-0 grid grid-cols-[52px_repeat(7,1fr)] border-b px-4"
+            style={{ borderColor: "var(--border-hairline)", background: "var(--bg-sidebar)" }}
+          >
+            <div />
+            {activeWeekDates.map((d) => {
+              const isToday = d === todayISO();
+              const dayBlockMins = weekBlocks
+                .filter((b) => b.date === d)
+                .reduce((s, b) => s + Math.max(0, b.endMinute - b.startMinute), 0);
+              return (
+                <button
+                  key={d}
+                  type="button"
+                  onClick={() => {
+                    setSelectedDate(d);
+                    setScheduleLayout("day");
+                  }}
+                  className="py-2.5 px-2 text-left border-l hover:bg-[var(--bg-hover)] transition-colors cursor-pointer"
+                  style={{ borderColor: "var(--border-hairline)" }}
+                  title="Nhấp để mở chi tiết ngày này"
+                >
+                  <div className="flex items-center justify-between gap-1">
+                    <span
+                      className="text-[11px] font-medium uppercase"
+                      style={{ color: isToday ? "var(--accent)" : "var(--text-tertiary)" }}
+                    >
+                      {formatDateVietnamese(d, "weekday")}
+                    </span>
+                    <span
+                      className="font-mono-num text-[12px] px-1.5 py-0.5 rounded-md"
+                      style={{
+                        background: isToday ? "var(--accent)" : "transparent",
+                        color: isToday ? "var(--accent-ink)" : "var(--text-primary)",
+                        fontWeight: isToday ? 600 : 500,
+                      }}
+                    >
+                      {d.slice(8)}
+                    </span>
+                  </div>
+                  <div className="text-[10.5px] font-mono-num mt-0.5" style={{ color: "var(--text-tertiary)" }}>
+                    {dayBlockMins > 0 ? formatMinutesCompact(dayBlockMins) : "—"}
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+
+          {/* 7-column scrollable Cron week timeline */}
+          <div className="flex-1 overflow-y-auto px-4 py-3">
+            <div
+              className="grid grid-cols-[52px_repeat(7,1fr)] relative"
+              style={{ height: (END_HOUR - START_HOUR) * 44 }}
+            >
+              {/* Hour axis */}
+              <div className="relative">
+                {Array.from({ length: END_HOUR - START_HOUR + 1 }, (_, i) => START_HOUR + i).map(
+                  (hr) => (
+                    <span
+                      key={hr}
+                      className="absolute left-0 text-[10.5px] font-mono-num -mt-1.5"
+                      style={{
+                        top: (hr - START_HOUR) * 44,
+                        color: "var(--text-tertiary)",
+                      }}
+                    >
+                      {String(hr).padStart(2, "0")}:00
+                    </span>
+                  )
+                )}
+              </div>
+
+              {/* 7 Day Columns */}
+              {activeWeekDates.map((d) => {
+                const colBlocks = weekBlocks.filter((b) => b.date === d);
+                const isTodayCol = d === todayISO();
+                return (
+                  <div
+                    key={d}
+                    className="relative border-l"
+                    style={{
+                      borderColor: "var(--border-hairline)",
+                      background: isTodayCol ? "var(--accent-glow)" : "transparent",
+                    }}
+                  >
+                    {Array.from({ length: END_HOUR - START_HOUR }, (_, i) => START_HOUR + i).map(
+                      (hr) => (
+                        <div
+                          key={hr}
+                          onClick={() =>
+                            setBlockModal({
+                              id: null,
+                              date: d,
+                              title: "",
+                              subjectId: subjectFilter,
+                              taskId: null,
+                              startMinute: hr * 60,
+                              endMinute: Math.min(END_HOUR * 60, (hr + 1) * 60),
+                              note: "",
+                            })
+                          }
+                          className="border-t hover:bg-[var(--bg-hover)] cursor-pointer transition-colors"
+                          style={{ height: 44, borderColor: "var(--border-hairline)" }}
+                        />
+                      )
+                    )}
+
+                    {colBlocks.map((b) => {
+                      const top = ((b.startMinute - START_HOUR * 60) / 60) * 44;
+                      const height = Math.max(20, ((b.endMinute - b.startMinute) / 60) * 44);
+                      const subj = b.subjectId ? subjectMap.get(b.subjectId) : null;
+                      const color = subj?.color ?? "var(--accent)";
+                      return (
+                        <button
+                          key={b.id}
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setBlockModal({
+                              id: b.id,
+                              date: b.date,
+                              title: b.title,
+                              subjectId: b.subjectId ?? "",
+                              taskId: b.taskId,
+                              startMinute: b.startMinute,
+                              endMinute: b.endMinute,
+                              note: b.note,
+                            });
+                          }}
+                          className="absolute left-1 right-1 rounded-lg px-2 py-1 text-left overflow-hidden cursor-pointer transition-transform hover:scale-[1.01]"
+                          style={{
+                            top,
+                            height,
+                            backgroundColor: "var(--bg-elevated)",
+                            backgroundImage: "var(--surface-sheen)",
+                            border: "1px solid var(--border-subtle)",
+                            borderLeft: `3px solid ${color}`,
+                            boxShadow: "var(--bevel-top), 0 2px 6px rgba(0,0,0,0.18)",
+                          }}
+                        >
+                          <div className="text-[11.5px] font-medium truncate leading-tight">
+                            {b.title}
+                          </div>
+                          {height >= 32 && (
+                            <div className="text-[10px] font-mono-num truncate" style={{ color: "var(--text-tertiary)" }}>
+                              {formatMinuteOfDay(b.startMinute)}–{formatMinuteOfDay(b.endMinute)}
+                            </div>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ================================================================
+          SUBTAB 1B: DAY TASKS + INTERACTIVE TIME-BLOCKING TIMELINE
+          ================================================================ */}
+      {subTab === "schedule" && scheduleLayout === "day" && (
         <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 overflow-hidden">
           {/* Left: Tasks (6 cols) */}
           <div
@@ -530,21 +783,70 @@ export const PlannerView: React.FC = () => {
               </select>
             </div>
 
-            {/* Quick Add Task */}
-            <form onSubmit={handleQuickAddTask} className="flex items-center gap-2">
-              <input
-                ref={quickInputRef}
-                value={quickTitle}
-                onChange={(e) => setQuickTitle(e.target.value)}
-                placeholder="Thêm nhiệm vụ nhanh… (Enter để lưu, kéo sang lịch để chặn giờ)"
-                className="ax-input flex-1 h-9 px-3 text-[13px]"
-              />
-              <button
-                type="submit"
-                className="ax-btn-primary h-9 px-3.5 rounded-lg text-[12.5px] flex items-center gap-1 cursor-pointer shrink-0"
-              >
-                <Plus size={14} /> Thêm
-              </button>
+            {/* Smart Quick Add Task */}
+            <form onSubmit={handleQuickAddTask} className="flex flex-col gap-1.5">
+              <div className="flex items-center gap-2">
+                <input
+                  ref={quickInputRef}
+                  value={quickTitle}
+                  onChange={(e) => setQuickTitle(e.target.value)}
+                  placeholder="Thêm nhanh… VD: Giải đề #Toán !cao ~90p @mai (kéo sang lịch để chặn giờ)"
+                  className="ax-input flex-1 h-9 px-3 text-[13px]"
+                />
+                <button
+                  type="submit"
+                  className="ax-btn-primary h-9 px-3.5 rounded-lg text-[12.5px] flex items-center gap-1 cursor-pointer shrink-0"
+                >
+                  <Plus size={14} /> Thêm
+                </button>
+              </div>
+              {quickTitle.trim() &&
+                (parsedQuick.subjectName ||
+                  parsedQuick.priority ||
+                  parsedQuick.estimatedMinutes ||
+                  parsedQuick.scheduledDate ||
+                  parsedQuick.recurrence) && (
+                  <div className="flex flex-wrap items-center gap-1.5 text-[11px] px-1">
+                    {parsedQuick.subjectName && (
+                      <span
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full"
+                        style={{ background: `${parsedQuick.subjectColor ?? "#E5A94C"}22` }}
+                      >
+                        <span
+                          className="w-1.5 h-1.5 rounded-full"
+                          style={{ background: parsedQuick.subjectColor ?? "#E5A94C" }}
+                        />
+                        {parsedQuick.subjectName}
+                      </span>
+                    )}
+                    {parsedQuick.priority && (
+                      <span
+                        className="px-2 py-0.5 rounded-full font-medium"
+                        style={{
+                          background: `${priorityMeta(parsedQuick.priority).color}22`,
+                          color: priorityMeta(parsedQuick.priority).color,
+                        }}
+                      >
+                        {priorityMeta(parsedQuick.priority).label}
+                      </span>
+                    )}
+                    {parsedQuick.estimatedMinutes && (
+                      <span className="px-2 py-0.5 rounded-full font-mono-num" style={{ background: "var(--bg-hover)" }}>
+                        ~{formatMinutesCompact(parsedQuick.estimatedMinutes)}
+                      </span>
+                    )}
+                    {parsedQuick.scheduledDate && (
+                      <span className="px-2 py-0.5 rounded-full font-mono-num" style={{ background: "var(--bg-hover)" }}>
+                        {formatDateVietnamese(parsedQuick.scheduledDate, "short")}
+                      </span>
+                    )}
+                    {parsedQuick.recurrence && (
+                      <span className="px-2 py-0.5 rounded-full" style={{ background: "var(--bg-hover)" }}>
+                        {recurrenceLabel(parsedQuick.recurrence)}
+                      </span>
+                    )}
+                  </div>
+                )}
             </form>
 
             {/* Task List */}
@@ -636,21 +938,31 @@ export const PlannerView: React.FC = () => {
 
                         <div className="flex items-center gap-0.5 shrink-0 opacity-0 group-hover:opacity-100 transition-opacity">
                           {!done && (
-                            <button
-                              type="button"
-                              onClick={() =>
-                                (timer?.status === "idle"
-                                  ? api.timerStart(t.subjectId, t.id)
-                                  : api.timerUpdateContext(t.subjectId, t.id)
-                                )
-                                  .then(() => notify(`Đang học cho "${t.title}"`, "accent"))
-                                  .catch(() => {})
-                              }
-                              className="w-7 h-7 rounded ax-btn-ghost flex items-center justify-center cursor-pointer"
-                              title="Bắt đầu học cho nhiệm vụ này"
-                            >
-                              <Play size={12} fill="currentColor" />
-                            </button>
+                            <>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  (timer?.status === "idle"
+                                    ? api.timerStart(t.subjectId, t.id)
+                                    : api.timerUpdateContext(t.subjectId, t.id)
+                                  )
+                                    .then(() => notify(`Đang học cho "${t.title}"`, "accent"))
+                                    .catch(() => {})
+                                }
+                                className="w-7 h-7 rounded ax-btn-ghost flex items-center justify-center cursor-pointer"
+                                title="Bắt đầu học cho nhiệm vụ này"
+                              >
+                                <Play size={12} fill="currentColor" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleDeferTomorrow(t)}
+                                className="w-7 h-7 rounded ax-btn-ghost flex items-center justify-center cursor-pointer"
+                                title="Dời sang ngày tiếp theo"
+                              >
+                                <ArrowRight size={12.5} />
+                              </button>
+                            </>
                           )}
                           <button
                             type="button"
@@ -769,6 +1081,7 @@ export const PlannerView: React.FC = () => {
                 onClick={() =>
                   setBlockModal({
                     id: null,
+                    date: selectedDate,
                     title: "",
                     subjectId: subjectFilter,
                     taskId: null,
@@ -812,6 +1125,7 @@ export const PlannerView: React.FC = () => {
                             if (hr < END_HOUR) {
                               setBlockModal({
                                 id: null,
+                                date: selectedDate,
                                 title: "",
                                 subjectId: subjectFilter,
                                 taskId: null,
@@ -915,6 +1229,7 @@ export const PlannerView: React.FC = () => {
                             onClick={() =>
                               setBlockModal({
                                 id: b.id,
+                                date: b.date,
                                 title: b.title,
                                 subjectId: b.subjectId ?? "",
                                 taskId: b.taskId,
@@ -1543,20 +1858,39 @@ export const PlannerView: React.FC = () => {
                 </select>
               </label>
             </div>
-            <div className="px-5 py-3 border-t flex justify-end gap-2" style={{ borderColor: "var(--border-hairline)" }}>
-              <button
-                type="button"
-                onClick={() => setBlockModal(null)}
-                className="h-8 px-3 rounded-md ax-btn-ghost text-[12.5px] cursor-pointer"
-              >
-                Hủy
-              </button>
-              <button
-                type="submit"
-                className="h-8 px-4 rounded-md ax-btn-primary text-[12.5px] cursor-pointer"
-              >
-                Lưu khối giờ
-              </button>
+            <div className="px-5 py-3 border-t flex items-center justify-between gap-2" style={{ borderColor: "var(--border-hairline)" }}>
+              <div>
+                {blockModal.id && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      api.deleteTimeBlock(blockModal.id!).then(() => {
+                        setBlockModal(null);
+                        loadPlannerData();
+                      })
+                    }
+                    className="h-8 px-2.5 rounded-md text-[12px] flex items-center gap-1 cursor-pointer hover:bg-[var(--danger-soft)]"
+                    style={{ color: "var(--danger)" }}
+                  >
+                    <Trash2 size={13} /> Xóa
+                  </button>
+                )}
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setBlockModal(null)}
+                  className="h-8 px-3 rounded-md ax-btn-ghost text-[12.5px] cursor-pointer"
+                >
+                  Hủy
+                </button>
+                <button
+                  type="submit"
+                  className="h-8 px-4 rounded-md ax-btn-primary text-[12.5px] cursor-pointer"
+                >
+                  Lưu khối giờ
+                </button>
+              </div>
             </div>
           </form>
         </div>

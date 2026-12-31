@@ -32,6 +32,8 @@ interface AxiomContextValue {
   loading: boolean;
   commandOpen: boolean;
   setCommandOpen: (open: boolean) => void;
+  shortcutsOpen: boolean;
+  setShortcutsOpen: React.Dispatch<React.SetStateAction<boolean>>;
   subjectModalOpen: boolean;
   setSubjectModalOpen: (open: boolean) => void;
   quickAddFocusTrigger: number;
@@ -70,6 +72,7 @@ export const AxiomProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [dataVersion, setDataVersion] = useState(0);
   const [loading, setLoading] = useState(true);
   const [commandOpen, setCommandOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [subjectModalOpen, setSubjectModalOpen] = useState(false);
   const [quickAddFocusTrigger, setQuickAddFocusTrigger] = useState(0);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
@@ -243,6 +246,11 @@ export const AxiomProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         e.preventDefault();
         setActiveTabState("dashboard");
         setFocusMode((f) => !f);
+        return;
+      }
+      if (e.key === "?" && !e.ctrlKey && !e.altKey && !e.metaKey) {
+        e.preventDefault();
+        setShortcutsOpen((o) => !o);
       }
     };
     window.addEventListener("keydown", onKeyDown);
@@ -267,6 +275,8 @@ export const AxiomProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         loading,
         commandOpen,
         setCommandOpen,
+        shortcutsOpen,
+        setShortcutsOpen,
         subjectModalOpen,
         setSubjectModalOpen,
         quickAddFocusTrigger,

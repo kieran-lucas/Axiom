@@ -279,6 +279,15 @@ export interface AnalyticsReport {
   subjectBreakdown: SubjectBreakdownItem[];
   tierDistribution: TierDistributionItem[];
   phaseComparisons: PhaseComparisonItem[];
+  hourlyDistributionMs: number[];
+}
+
+export interface DayDetailBundle {
+  date: string;
+  eval: DayEvaluationResult;
+  sessions: StudySession[];
+  dailyRecord: DailyRecord;
+  timeBlocks: TimeBlock[];
 }
 
 export interface HeatmapDay {

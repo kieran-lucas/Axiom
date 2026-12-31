@@ -28,10 +28,13 @@ import {
   formatMinutesCompact,
   formatTimeHM,
   priorityMeta,
+  recurrenceLabel,
   todayISO,
 } from "@/lib/format";
+import { parseSmartTaskInput } from "@/lib/smartParse";
 import { ChronoDigits } from "@/components/ChronoDigits";
 import { SessionEditModal } from "@/components/SessionEditModal";
+import { SessionToastCapsule } from "@/components/SessionToastCapsule";
 import type { StudySession } from "@/types/axiom";
 
 export const DashboardView: React.FC = () => {
@@ -58,6 +61,7 @@ export const DashboardView: React.FC = () => {
   const [quickTaskFocused, setQuickTaskFocused] = useState(false);
   const [editingSession, setEditingSession] = useState<StudySession | null>(null);
   const [sessionModalOpen, setSessionModalOpen] = useState(false);
+  const [lastSavedSession, setLastSavedSession] = useState<StudySession | null>(null);
   const [hoveredSparkIdx, setHoveredSparkIdx] = useState<number | null>(null);
   const [justCheckedId, setJustCheckedId] = useState<string | null>(null);
   const quickTaskInputRef = useRef<HTMLInputElement | null>(null);
@@ -128,6 +132,12 @@ export const DashboardView: React.FC = () => {
     };
   }, [dashboard, live.todayStudyMs]);
 
+  // Smart NLP preview chips for quick-add input
+  const parsedQuickTask = useMemo(
+    () => parseSmartTaskInput(quickTaskTitle, subjects),
+    [quickTaskTitle, subjects]
+  );
+
   // Subtle architectural vernier graduations (MUST stay above any early return per Rules of Hooks!)
   const maxMinForVernier = liveEval?.maxMin ?? 480;
   const vernierTicks = useMemo(() => {
@@ -182,7 +192,7 @@ export const DashboardView: React.FC = () => {
     try {
       const [saved] = await api.timerStop(null, null);
       if (saved) {
-        notify(`Đã lưu phiên học · ${formatDurationCompact(saved.totalActiveMs)}`, "accent");
+        setLastSavedSession(saved);
       }
     } catch (err) {
       notify(String(err), "error");
@@ -241,13 +251,17 @@ export const DashboardView: React.FC = () => {
 
   const handleQuickAddTask = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!quickTaskTitle.trim()) return;
+    const parsed = parseSmartTaskInput(quickTaskTitle, subjects);
+    const title = parsed.title || quickTaskTitle.trim();
+    if (!title) return;
     try {
       await api.saveTask({
-        title: quickTaskTitle.trim(),
-        subjectId: selectedSubjectId,
-        priority: quickTaskPriority,
-        scheduledDate: todayISO(),
+        title,
+        subjectId: parsed.subjectId ?? selectedSubjectId,
+        priority: parsed.priority ?? quickTaskPriority,
+        scheduledDate: parsed.scheduledDate ?? todayISO(),
+        estimatedMinutes: parsed.estimatedMinutes,
+        recurrence: parsed.recurrence ?? "none",
       });
       setQuickTaskTitle("");
       setQuickTaskPriority(2);
@@ -670,6 +684,12 @@ export const DashboardView: React.FC = () => {
                       {formatDurationCompact(liveEval.remainingToNextMs)}
                     </span>{" "}
                     đạt “{liveEval.nextTierName}”
+                    {isRunning && liveEval.remainingToNextMs > 60_000 && liveEval.remainingToNextMs < 18 * 3_600_000 && (
+                      <span style={{ color: "var(--text-tertiary)" }}>
+                        {" "}
+                        · dự kiến {formatTimeHM(Date.now() + liveEval.remainingToNextMs)}
+                      </span>
+                    )}
                   </>
                 ) : (
                   <span style={{ color: liveEval.currentTierColor, fontWeight: 500 }}>
@@ -946,7 +966,7 @@ export const DashboardView: React.FC = () => {
                     onFocus={() => setQuickTaskFocused(true)}
                     onBlur={() => !quickTaskTitle && setQuickTaskFocused(false)}
                     onChange={(e) => setQuickTaskTitle(e.target.value)}
-                    placeholder="Thêm nhiệm vụ mới cho hôm nay… (phím N)"
+                    placeholder="Thêm nhanh… VD: Ôn tích phân #Toán !cao ~90p @mai"
                     className="flex-1 bg-transparent border-0 outline-none text-[13.5px]"
                     style={{ color: "var(--text-primary)" }}
                   />
@@ -954,6 +974,7 @@ export const DashboardView: React.FC = () => {
                     <div className="flex items-center gap-1">
                       {[1, 2, 3, 4].map((p) => {
                         const pm = priorityMeta(p);
+                        const effectiveP = parsedQuickTask.priority ?? quickTaskPriority;
                         return (
                           <button
                             key={p}
@@ -962,8 +983,8 @@ export const DashboardView: React.FC = () => {
                             className="w-5.5 h-5.5 rounded text-[10.5px] font-mono-num flex items-center justify-center cursor-pointer"
                             style={{
                               background:
-                                quickTaskPriority === p ? `${pm.color}2e` : "transparent",
-                              color: quickTaskPriority === p ? pm.color : "var(--text-tertiary)",
+                                effectiveP === p ? `${pm.color}2e` : "transparent",
+                              color: effectiveP === p ? pm.color : "var(--text-tertiary)",
                             }}
                             title={`Ưu tiên: ${pm.label}`}
                           >
@@ -980,6 +1001,69 @@ export const DashboardView: React.FC = () => {
                     </div>
                   )}
                 </div>
+                {/* Live parsed smart-token preview chips */}
+                {quickTaskTitle.trim() &&
+                  (parsedQuickTask.subjectName ||
+                    parsedQuickTask.priority ||
+                    parsedQuickTask.estimatedMinutes ||
+                    parsedQuickTask.scheduledDate ||
+                    parsedQuickTask.recurrence) && (
+                    <div
+                      className="px-3.5 pb-2.5 pt-0.5 flex flex-wrap items-center gap-1.5 text-[11px]"
+                      style={{ color: "var(--text-secondary)" }}
+                    >
+                      {parsedQuickTask.subjectName && (
+                        <span
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full"
+                          style={{
+                            background: `${parsedQuickTask.subjectColor ?? "#E5A94C"}20`,
+                            color: "var(--text-primary)",
+                          }}
+                        >
+                          <span
+                            className="w-1.5 h-1.5 rounded-full"
+                            style={{ background: parsedQuickTask.subjectColor ?? "#E5A94C" }}
+                          />
+                          {parsedQuickTask.subjectName}
+                        </span>
+                      )}
+                      {parsedQuickTask.priority && (
+                        <span
+                          className="px-2 py-0.5 rounded-full font-medium"
+                          style={{
+                            background: `${priorityMeta(parsedQuickTask.priority).color}22`,
+                            color: priorityMeta(parsedQuickTask.priority).color,
+                          }}
+                        >
+                          {priorityMeta(parsedQuickTask.priority).label}
+                        </span>
+                      )}
+                      {parsedQuickTask.estimatedMinutes && (
+                        <span
+                          className="px-2 py-0.5 rounded-full font-mono-num"
+                          style={{ background: "var(--bg-hover)" }}
+                        >
+                          ~{formatMinutesCompact(parsedQuickTask.estimatedMinutes)}
+                        </span>
+                      )}
+                      {parsedQuickTask.scheduledDate && (
+                        <span
+                          className="px-2 py-0.5 rounded-full font-mono-num"
+                          style={{ background: "var(--bg-hover)" }}
+                        >
+                          {formatDateVietnamese(parsedQuickTask.scheduledDate, "short")}
+                        </span>
+                      )}
+                      {parsedQuickTask.recurrence && (
+                        <span
+                          className="px-2 py-0.5 rounded-full"
+                          style={{ background: "var(--bg-hover)" }}
+                        >
+                          {recurrenceLabel(parsedQuickTask.recurrence)}
+                        </span>
+                      )}
+                    </div>
+                  )}
               </form>
 
               <div className="divide-y" style={{ borderColor: "var(--border-hairline)" }}>
@@ -1246,6 +1330,11 @@ export const DashboardView: React.FC = () => {
         session={editingSession}
         defaultDate={timer.todayDate}
         onClose={() => setSessionModalOpen(false)}
+      />
+
+      <SessionToastCapsule
+        session={lastSavedSession}
+        onDismiss={() => setLastSavedSession(null)}
       />
     </div>
   );

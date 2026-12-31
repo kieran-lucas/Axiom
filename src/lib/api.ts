@@ -63,6 +63,9 @@ export const api = {
     note: string;
   }) => invoke<StudySession>("save_session", { input }),
   deleteSession: (id: string) => invoke<void>("delete_session", { id }),
+  patchSessionFeedback: (id: string, qualityRating: number | null, note: string | null) =>
+    invoke<void>("patch_session_feedback", { id, qualityRating, note }),
+  getDayDetail: (date: string) => invoke<import("@/types/axiom").DayDetailBundle>("get_day_detail", { date }),
 
   // Standards
   listStandards: () => invoke<EvaluationStandard[]>("list_evaluation_standards"),

@@ -8,20 +8,67 @@ pub mod win_system;
 
 use db::Database;
 use engine::{StudyEngine, SystemClock};
-use models::{AppSettings, TimerSnapshot, TimerStatus};
+use models::{AppSettings, TimerSnapshot, TimerStatus, WindowBounds};
 use parking_lot::Mutex;
 use std::sync::Arc;
 use std::time::Duration;
+use tauri::image::Image;
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{AppHandle, Emitter, Manager, WindowEvent};
+use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, WindowEvent};
 use tauri_plugin_autostart::MacosLauncher;
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 use win_system::PowerEvent;
 
+pub struct TrayControls {
+    pub toggle_item: MenuItem<tauri::Wry>,
+    pub stop_item: MenuItem<tauri::Wry>,
+    pub icon_idle: Option<Image<'static>>,
+    pub icon_running: Option<Image<'static>>,
+    pub icon_paused: Option<Image<'static>>,
+    pub last_status: Mutex<Option<TimerStatus>>,
+}
+
 pub struct AppState {
     pub engine: Mutex<StudyEngine>,
     pub db: Mutex<Database>,
+    pub tray_controls: Mutex<Option<TrayControls>>,
+}
+
+/// Composes a crisp circular status badge (amber beacon for Running, silver dot for Paused)
+/// onto the bottom-right corner of the 32x32 RGBA tray icon.
+fn badge_icon(base: &Image<'_>, dot_rgb: [u8; 3]) -> Image<'static> {
+    let w = base.width();
+    let h = base.height();
+    let mut rgba = base.rgba().to_vec();
+    let cx = (w as f32) * 0.77;
+    let cy = (h as f32) * 0.77;
+    let r_dot = (w as f32) * 0.19;
+    let r_ring = (w as f32) * 0.27;
+    for y in 0..h {
+        for x in 0..w {
+            let dx = (x as f32 + 0.5) - cx;
+            let dy = (y as f32 + 0.5) - cy;
+            let d = (dx * dx + dy * dy).sqrt();
+            let idx = ((y * w + x) * 4) as usize;
+            if idx + 3 >= rgba.len() {
+                continue;
+            }
+            if d <= r_dot {
+                rgba[idx] = dot_rgb[0];
+                rgba[idx + 1] = dot_rgb[1];
+                rgba[idx + 2] = dot_rgb[2];
+                rgba[idx + 3] = 255;
+            } else if d <= r_ring {
+                // Dark crisp halo ring for instant legibility on both light and dark Windows taskbars
+                rgba[idx] = 19;
+                rgba[idx + 1] = 21;
+                rgba[idx + 2] = 26;
+                rgba[idx + 3] = 255;
+            }
+        }
+    }
+    Image::new_owned(rgba, w, h)
 }
 
 pub fn format_hm(ms: i64) -> String {
@@ -55,6 +102,26 @@ pub fn update_tray_tooltip(app: &AppHandle, snap: &TimerSnapshot) {
             ),
         };
         let _ = tray.set_tooltip(Some(tip));
+
+        // Update tray icon badge & dynamic menu labels ONLY when timer status actually transitions
+        let state = app.state::<AppState>();
+        let guard = state.tray_controls.lock();
+        if let Some(ctrl) = guard.as_ref() {
+            let mut last = ctrl.last_status.lock();
+            if *last != Some(snap.status) {
+                *last = Some(snap.status);
+                let (toggle_lbl, stop_enabled, next_icon) = match snap.status {
+                    TimerStatus::Running => ("Tạm dừng học", true, ctrl.icon_running.as_ref()),
+                    TimerStatus::Paused => ("Tiếp tục học", true, ctrl.icon_paused.as_ref()),
+                    TimerStatus::Idle => ("Bắt đầu học ngay", false, ctrl.icon_idle.as_ref()),
+                };
+                let _ = ctrl.toggle_item.set_text(toggle_lbl);
+                let _ = ctrl.stop_item.set_enabled(stop_enabled);
+                if let Some(ic) = next_icon {
+                    let _ = tray.set_icon(Some(ic.clone()));
+                }
+            }
+        }
     }
 }
 
@@ -77,6 +144,21 @@ pub fn toggle_mini_window_inner(app: &AppHandle) -> bool {
         }
     }
     false
+}
+
+fn is_position_on_any_monitor(win: &tauri::WebviewWindow, x: i32, y: i32) -> bool {
+    let Ok(monitors) = win.available_monitors() else {
+        return false;
+    };
+    monitors.iter().any(|m| {
+        let pos = m.position();
+        let size = m.size();
+        let left = pos.x - 100;
+        let top = pos.y - 20;
+        let right = pos.x + size.width as i32 - 80;
+        let bottom = pos.y + size.height as i32 - 60;
+        x >= left && x <= right && y >= top && y <= bottom
+    })
 }
 
 pub fn reregister_shortcuts(app: &AppHandle, settings: &AppSettings) -> Vec<String> {
@@ -226,11 +308,27 @@ fn setup_tray(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
             }
         });
 
+    let mut icon_idle: Option<Image<'static>> = None;
+    let mut icon_running: Option<Image<'static>> = None;
+    let mut icon_paused: Option<Image<'static>> = None;
     if let Some(icon) = app.default_window_icon() {
-        builder = builder.icon(icon.clone());
+        let owned = Image::new_owned(icon.rgba().to_vec(), icon.width(), icon.height());
+        icon_running = Some(badge_icon(&owned, [242, 184, 87])); // Luminous warm brass active beacon
+        icon_paused = Some(badge_icon(&owned, [168, 178, 198])); // Subtle silver pause dot
+        icon_idle = Some(owned.clone());
+        builder = builder.icon(owned);
     }
 
     builder.build(app)?;
+    let state = app.state::<AppState>();
+    *state.tray_controls.lock() = Some(TrayControls {
+        toggle_item: toggle_i,
+        stop_item: stop_i,
+        icon_idle,
+        icon_running,
+        icon_paused,
+        last_status: Mutex::new(None),
+    });
     Ok(())
 }
 
@@ -310,9 +408,13 @@ pub fn run() {
             && initial_settings.autostart_minimized
             && std::env::args().any(|a| a == "--autostart"));
 
+    let main_bounds = db.get_window_bounds("main");
+    let mini_bounds = db.get_window_bounds("mini");
+
     let state = AppState {
         engine: Mutex::new(engine),
         db: Mutex::new(db),
+        tray_controls: Mutex::new(None),
     };
 
     tauri::Builder::default()
@@ -340,6 +442,17 @@ pub fn run() {
             spawn_background_services(handle.clone());
 
             if let Some(win) = app.get_webview_window("main") {
+                if let Some(ref b) = main_bounds {
+                    if is_position_on_any_monitor(&win, b.x, b.y) {
+                        if b.width >= 900 && b.height >= 620 {
+                            let _ = win.set_size(PhysicalSize::new(b.width, b.height));
+                        }
+                        let _ = win.set_position(PhysicalPosition::new(b.x, b.y));
+                        if b.maximized {
+                            let _ = win.maximize();
+                        }
+                    }
+                }
                 #[cfg(windows)]
                 if let Ok(hwnd) = win.hwnd() {
                     let is_dark = initial_settings.theme != "light";
@@ -349,31 +462,62 @@ pub fn run() {
                     let _ = win.hide();
                 }
             }
+            if let Some(mini_win) = app.get_webview_window("mini") {
+                if let Some(ref mb) = mini_bounds {
+                    if is_position_on_any_monitor(&mini_win, mb.x, mb.y) {
+                        let _ = mini_win.set_position(PhysicalPosition::new(mb.x, mb.y));
+                    }
+                }
+            }
             Ok(())
         })
         .on_window_event(|window, event| {
-            if let WindowEvent::CloseRequested { api, .. } = event {
-                let label = window.label();
-                if label == "mini" {
-                    api.prevent_close();
-                    let _ = window.hide();
-                } else if label == "main" {
-                    let state = window.app_handle().state::<AppState>();
-                    let minimize_to_tray = state
-                        .db
-                        .lock()
-                        .get_settings()
-                        .map(|s| s.minimize_to_tray)
-                        .unwrap_or(true);
-                    if minimize_to_tray {
-                        api.prevent_close();
-                        let _ = window.hide();
-                    } else {
-                        let mut engine = state.engine.lock();
-                        let mut db = state.db.lock();
-                        let _ = engine.stop(&mut db, "user_stop", None, None);
+            match event {
+                WindowEvent::Moved(_) | WindowEvent::Resized(_) => {
+                    let label = window.label();
+                    if (label == "main" || label == "mini")
+                        && window.is_visible().unwrap_or(false)
+                        && !window.is_minimized().unwrap_or(false)
+                    {
+                        if let (Ok(pos), Ok(size)) = (window.outer_position(), window.outer_size()) {
+                            if size.width >= 200 && size.height >= 50 && pos.x > -10000 && pos.y > -10000 {
+                                let bounds = WindowBounds {
+                                    x: pos.x,
+                                    y: pos.y,
+                                    width: size.width,
+                                    height: size.height,
+                                    maximized: window.is_maximized().unwrap_or(false),
+                                };
+                                let state = window.app_handle().state::<AppState>();
+                                state.db.lock().save_window_bounds(label, &bounds);
+                            }
+                        }
                     }
                 }
+                WindowEvent::CloseRequested { api, .. } => {
+                    let label = window.label();
+                    if label == "mini" {
+                        api.prevent_close();
+                        let _ = window.hide();
+                    } else if label == "main" {
+                        let state = window.app_handle().state::<AppState>();
+                        let minimize_to_tray = state
+                            .db
+                            .lock()
+                            .get_settings()
+                            .map(|s| s.minimize_to_tray)
+                            .unwrap_or(true);
+                        if minimize_to_tray {
+                            api.prevent_close();
+                            let _ = window.hide();
+                        } else {
+                            let mut engine = state.engine.lock();
+                            let mut db = state.db.lock();
+                            let _ = engine.stop(&mut db, "user_stop", None, None);
+                        }
+                    }
+                }
+                _ => {}
             }
         })
         .invoke_handler(tauri::generate_handler![
@@ -394,6 +538,8 @@ pub fn run() {
             commands::list_sessions,
             commands::save_session,
             commands::delete_session,
+            commands::patch_session_feedback,
+            commands::get_day_detail,
             commands::list_evaluation_standards,
             commands::save_evaluation_standard,
             commands::set_active_standard,

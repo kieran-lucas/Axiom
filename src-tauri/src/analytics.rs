@@ -39,11 +39,12 @@ pub fn compute_analytics_report(
         *planned_by_date.entry(tb.date.clone()).or_insert(0) += (tb.end_minute - tb.start_minute).max(0);
     }
 
-    // Aggregate per-date study_ms, rest_ms, session_count and per-subject study_ms
+    // Aggregate per-date study_ms, rest_ms, session_count, per-subject study_ms, and 24h circadian rhythm
     let mut study_by_date: HashMap<String, i64> = HashMap::new();
     let mut rest_by_date: HashMap<String, i64> = HashMap::new();
     let mut sessions_by_date: HashMap<String, HashSet<String>> = HashMap::new();
     let mut study_by_subject: HashMap<Option<String>, (i64, HashSet<String>)> = HashMap::new();
+    let mut hourly_ms = vec![0i64; 24];
 
     for sess in &sessions {
         for seg in &sess.segments {
@@ -51,6 +52,9 @@ pub fn compute_analytics_report(
             let clipped_end = seg.end_ms.min(range_end_ms);
             if clipped_end <= clipped_start {
                 continue;
+            }
+            if seg.kind == "study" {
+                accumulate_hourly_ms(&mut hourly_ms, clipped_start, clipped_end);
             }
             for (d, cs, ce) in time_util::split_interval_by_local_day(clipped_start, clipped_end) {
                 let dur = ce - cs;
@@ -305,7 +309,61 @@ pub fn compute_analytics_report(
         subject_breakdown,
         tier_distribution,
         phase_comparisons,
+        hourly_distribution_ms: hourly_ms,
     })
+}
+
+/// Distributes a UTC interval [start_ms, end_ms] accurately across the 24 local clock hours (0..23).
+fn accumulate_hourly_ms(buckets: &mut [i64], start_ms: i64, end_ms: i64) {
+    use chrono::{Local, TimeZone, Timelike};
+    if end_ms <= start_ms || buckets.len() < 24 {
+        return;
+    }
+    let mut cursor = start_ms;
+    for _ in 0..2000 {
+        if cursor >= end_ms {
+            break;
+        }
+        let Some(dt) = Local.timestamp_millis_opt(cursor).single() else {
+            break;
+        };
+        let hour = dt.hour() as usize;
+        // Milliseconds remaining in this local clock hour
+        let ms_into_hour =
+            (dt.minute() as i64 * 60 + dt.second() as i64) * 1000 + (dt.nanosecond() as i64 / 1_000_000);
+        let next_hour_ms = cursor + (3_600_000 - ms_into_hour).max(1);
+        let chunk_end = end_ms.min(next_hour_ms);
+        if chunk_end > cursor && hour < 24 {
+            buckets[hour] += chunk_end - cursor;
+        }
+        cursor = chunk_end;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use chrono::{Local, TimeZone};
+
+    #[test]
+    fn test_accumulate_hourly_ms_splits_across_clock_hours() {
+        let start = Local
+            .with_ymd_and_hms(2026, 7, 10, 9, 40, 0)
+            .single()
+            .unwrap()
+            .timestamp_millis();
+        let end = Local
+            .with_ymd_and_hms(2026, 7, 10, 11, 15, 0)
+            .single()
+            .unwrap()
+            .timestamp_millis();
+        let mut buckets = vec![0i64; 24];
+        accumulate_hourly_ms(&mut buckets, start, end);
+        assert_eq!(buckets[9], 20 * 60_000);
+        assert_eq!(buckets[10], 60 * 60_000);
+        assert_eq!(buckets[11], 15 * 60_000);
+        assert_eq!(buckets.iter().sum::<i64>(), end - start);
+    }
 }
 
 pub fn compute_year_heatmap(

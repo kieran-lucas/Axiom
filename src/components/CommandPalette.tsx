@@ -16,6 +16,7 @@ import {
   Plus,
   Shield,
   Maximize2,
+  Keyboard,
 } from "lucide-react";
 import { api } from "@/lib/api";
 import { useAxiom } from "@/context/AxiomContext";
@@ -37,6 +38,7 @@ export const CommandPalette: React.FC = () => {
     setActiveTab,
     focusMode,
     setFocusMode,
+    setShortcutsOpen,
     timer,
     subjects,
     settings,
@@ -243,6 +245,14 @@ export const CommandPalette: React.FC = () => {
         run: () => setSubjectModalOpen(true),
       },
       {
+        id: "util-shortcuts",
+        label: "Xem bảng phím tắt & cú pháp nhập nhanh",
+        hint: "?",
+        group: "Hệ thống",
+        icon: <Keyboard size={14} />,
+        run: () => setShortcutsOpen(true),
+      },
+      {
         id: "util-backup",
         label: "Tạo bản sao lưu nhanh ngay bây giờ",
         group: "Hệ thống",
@@ -271,6 +281,7 @@ export const CommandPalette: React.FC = () => {
     setActiveTab,
     focusMode,
     setFocusMode,
+    setShortcutsOpen,
     updateSettings,
     setSubjectModalOpen,
     refreshAll,

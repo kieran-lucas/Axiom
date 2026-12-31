@@ -364,6 +364,28 @@ pub struct AnalyticsReport {
     pub subject_breakdown: Vec<SubjectBreakdownItem>,
     pub tier_distribution: Vec<TierDistributionItem>,
     pub phase_comparisons: Vec<PhaseComparisonItem>,
+    /// Exact study milliseconds per local clock hour (index 0..23)
+    pub hourly_distribution_ms: Vec<i64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DayDetailBundle {
+    pub date: String,
+    pub eval: DayEvaluationResult,
+    pub sessions: Vec<StudySession>,
+    pub daily_record: DailyRecord,
+    pub time_blocks: Vec<TimeBlock>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WindowBounds {
+    pub x: i32,
+    pub y: i32,
+    pub width: u32,
+    pub height: u32,
+    pub maximized: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

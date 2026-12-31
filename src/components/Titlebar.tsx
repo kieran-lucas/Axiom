@@ -55,7 +55,7 @@ export const Titlebar: React.FC = () => {
   return (
     <header
       data-tauri-drag-region
-      className="h-[40px] shrink-0 flex items-center justify-between px-3 select-none border-b"
+      className="h-[40px] shrink-0 grid grid-cols-[1fr_auto_1fr] items-center px-3 select-none border-b"
       style={{
         background: "var(--bg-sidebar)",
         borderColor: "var(--border-hairline)",
@@ -111,7 +111,7 @@ export const Titlebar: React.FC = () => {
       </button>
 
       {/* Right: Theme + Mini HUD + Native Window Controls */}
-      <div className="flex items-center gap-0.5">
+      <div className="flex items-center justify-end gap-0.5">
         <button
           type="button"
           onClick={() =>

@@ -29,6 +29,65 @@ const DigitSlot: React.FC<{ char: string; muted?: boolean; weight?: number }> = 
   </span>
 );
 
+/**
+ * Shallow 60-tick precision horological horizon arc (Leica / Braun chronometer inspired).
+ * Hairline architectural graduations that softly illuminate sequentially as each second sweeps.
+ */
+const PrecisionHorizonArc: React.FC<{ running: boolean; minuteSweep: number; wide: boolean }> = ({
+  running,
+  minuteSweep,
+  wide,
+}) => {
+  const width = wide ? 380 : 310;
+  const height = 28;
+  const ticks = 60;
+  const activeTick = Math.floor(minuteSweep * ticks);
+
+  return (
+    <svg
+      width={width}
+      height={height}
+      viewBox={`0 0 ${width} ${height}`}
+      className="mb-1.5 overflow-visible select-none pointer-events-none"
+      aria-hidden="true"
+    >
+      {Array.from({ length: ticks + 1 }, (_, i) => {
+        const t = i / ticks; // 0..1
+        // Gentle symmetric arch: highest in center, dipping 9px at edges
+        const x = 8 + t * (width - 16);
+        const arch = Math.pow(t - 0.5, 2) * 34;
+        const isMajor = i % 5 === 0;
+        const tickH = isMajor ? 8.5 : 4.5;
+        const y1 = 4 + arch;
+        const y2 = y1 + tickH;
+        const lit = running && i <= activeTick;
+        const isHead = running && i === activeTick;
+        return (
+          <line
+            key={i}
+            x1={x.toFixed(1)}
+            x2={x.toFixed(1)}
+            y1={y1.toFixed(1)}
+            y2={y2.toFixed(1)}
+            stroke={
+              isHead
+                ? "var(--accent-strong)"
+                : lit
+                  ? "var(--accent)"
+                  : isMajor
+                    ? "var(--border-strong)"
+                    : "var(--border-hairline)"
+            }
+            strokeWidth={isHead ? 1.8 : isMajor ? 1.15 : 0.85}
+            strokeLinecap="round"
+            opacity={lit ? (isHead ? 1 : 0.75) : isMajor ? 0.65 : 0.45}
+          />
+        );
+      })}
+    </svg>
+  );
+};
+
 export const ChronoDigits: React.FC<ChronoDigitsProps> = ({
   ms,
   running,
@@ -47,6 +106,14 @@ export const ChronoDigits: React.FC<ChronoDigitsProps> = ({
 
   return (
     <div className="flex flex-col items-center">
+      {size !== "mini" && (
+        <PrecisionHorizonArc
+          running={running}
+          minuteSweep={minuteSweep}
+          wide={size === "zen"}
+        />
+      )}
+
       <button
         type="button"
         onClick={onClick}
@@ -92,7 +159,7 @@ export const ChronoDigits: React.FC<ChronoDigitsProps> = ({
         <div
           className="mt-4 relative overflow-hidden rounded-full transition-opacity duration-500"
           style={{
-            width: size === "zen" ? 260 : 204,
+            width: size === "zen" ? 268 : 212,
             height: 2,
             background: "var(--border-hairline)",
             opacity: running ? 1 : 0.25,

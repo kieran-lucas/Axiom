@@ -57,7 +57,7 @@ export const Sidebar: React.FC = () => {
     <aside
       className="shrink-0 flex flex-col justify-between select-none overflow-hidden transition-[width,opacity] duration-250 ease-[cubic-bezier(0.16,1,0.3,1)]"
       style={{
-        width: focusMode ? 0 : collapsed ? 60 : 212,
+        width: focusMode ? 0 : collapsed ? 60 : 228,
         opacity: focusMode ? 0 : 1,
         pointerEvents: focusMode ? "none" : "auto",
         background: "var(--bg-sidebar)",
@@ -76,10 +76,10 @@ export const Sidebar: React.FC = () => {
               onClick={() => setActiveTab(item.id)}
               className="group relative h-[35px] px-2.5 rounded-lg flex items-center justify-between text-[13px] transition-all duration-150 cursor-pointer"
               style={{
-                background: active ? "var(--bg-active)" : "transparent",
+                background: active ? "var(--nav-active-bg)" : "transparent",
                 color: active ? "var(--text-primary)" : "var(--text-secondary)",
                 fontWeight: active ? 500 : 400,
-                boxShadow: active ? "var(--bevel-top)" : "none",
+                boxShadow: active ? "var(--nav-active-shadow)" : "none",
               }}
               title={collapsed ? `${item.label} (${item.shortcut})` : undefined}
             >
@@ -211,9 +211,9 @@ export const Sidebar: React.FC = () => {
             onClick={() => setActiveTab("settings")}
             className="h-[33px] px-2.5 rounded-lg flex items-center gap-2.5 text-[12.5px] transition-all cursor-pointer"
             style={{
-              background: activeTab === "settings" ? "var(--bg-active)" : "transparent",
+              background: activeTab === "settings" ? "var(--nav-active-bg)" : "transparent",
               color: activeTab === "settings" ? "var(--text-primary)" : "var(--text-secondary)",
-              boxShadow: activeTab === "settings" ? "var(--bevel-top)" : "none",
+              boxShadow: activeTab === "settings" ? "var(--nav-active-shadow)" : "none",
             }}
             title="Cài đặt (Alt+,)"
           >

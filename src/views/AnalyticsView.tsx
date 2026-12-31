@@ -24,6 +24,7 @@ import {
   todayISO,
 } from "@/lib/format";
 import { SessionEditModal } from "@/components/SessionEditModal";
+import { DayInspectorDrawer } from "@/components/DayInspectorDrawer";
 import type { AnalyticsReport, HeatmapDay, StudySession } from "@/types/axiom";
 
 type Horizon = "7d" | "30d" | "month" | "year";
@@ -40,6 +41,8 @@ export const AnalyticsView: React.FC = () => {
   const [hoveredBarIdx, setHoveredBarIdx] = useState<number | null>(null);
   const [hoveredHeat, setHoveredHeat] = useState<HeatmapDay | null>(null);
   const [hoveredSubjectIdx, setHoveredSubjectIdx] = useState<number | null>(null);
+  const [hoveredHourIdx, setHoveredHourIdx] = useState<number | null>(null);
+  const [inspectedDate, setInspectedDate] = useState<string | null>(null);
   const [editingSession, setEditingSession] = useState<StudySession | null>(null);
   const [sessionModalOpen, setSessionModalOpen] = useState(false);
 
@@ -455,6 +458,11 @@ export const AnalyticsView: React.FC = () => {
                     key={idx}
                     onMouseEnter={() => setHoveredBarIdx(idx)}
                     onMouseLeave={() => setHoveredBarIdx(null)}
+                    onClick={() => {
+                      if (/^\d{4}-\d{2}-\d{2}$/.test(pt.date)) {
+                        setInspectedDate(pt.date);
+                      }
+                    }}
                     className="cursor-pointer"
                   >
                     <rect
@@ -642,6 +650,29 @@ export const AnalyticsView: React.FC = () => {
                                 ? ` · mục tiêu ${formatMinutesCompact(item.weeklyGoalMinutes)}/tuần`
                                 : ""}
                             </div>
+                            {item.weeklyGoalMinutes && item.weeklyGoalMinutes > 0 && (
+                              <div
+                                className="mt-1.5 h-[3px] w-full max-w-[160px] rounded-full overflow-hidden"
+                                style={{ background: "var(--bg-hover)" }}
+                              >
+                                <div
+                                  className="h-full rounded-full"
+                                  style={{
+                                    width: `${Math.min(
+                                      100,
+                                      Math.round(
+                                        (item.studyMs /
+                                          (item.weeklyGoalMinutes *
+                                            60_000 *
+                                            Math.max(1, (report.totalDays || 7) / 7))) *
+                                          100
+                                      )
+                                    )}%`,
+                                    background: item.color,
+                                  }}
+                                />
+                              </div>
+                            )}
                           </div>
                         </div>
                         <div className="text-right font-mono-num shrink-0">
@@ -728,6 +759,96 @@ export const AnalyticsView: React.FC = () => {
                 </div>
               </div>
             </div>
+          </section>
+        )}
+
+        {/* 24-Hour Circadian Peak Focus Rhythm */}
+        {report && report.hourlyDistributionMs && report.hourlyDistributionMs.length === 24 && (
+          <section
+            className="flex flex-col gap-3 pt-4 border-t"
+            style={{ borderColor: "var(--border-hairline)" }}
+          >
+            {(() => {
+              const hours = report.hourlyDistributionMs;
+              const maxHMs = Math.max(...hours, 60_000);
+              const totalHMs = hours.reduce((a, b) => a + b, 0);
+              let peakHr = -1;
+              let peakVal = 0;
+              hours.forEach((v, idx) => {
+                if (v > peakVal) {
+                  peakVal = v;
+                  peakHr = idx;
+                }
+              });
+              return (
+                <>
+                  <div className="flex items-center justify-between gap-4">
+                    <div>
+                      <h2 className="text-[13.5px] font-semibold">
+                        Nhịp tập trung theo khung giờ trong ngày
+                      </h2>
+                      <p className="text-[12px]" style={{ color: "var(--text-tertiary)" }}>
+                        Phân bổ thời gian học thực tế theo 24 giờ địa phương
+                        {peakHr >= 0 && totalHMs > 0
+                          ? ` · Khung giờ vàng: ${String(peakHr).padStart(2, "0")}:00–${String((peakHr + 1) % 24).padStart(2, "0")}:00`
+                          : ""}
+                      </p>
+                    </div>
+                    {hoveredHourIdx !== null && (
+                      <div className="font-mono-num text-[12px]" style={{ color: "var(--text-primary)" }}>
+                        {String(hoveredHourIdx).padStart(2, "0")}:00–
+                        {String((hoveredHourIdx + 1) % 24).padStart(2, "0")}:00 ·{" "}
+                        <span style={{ color: "var(--accent)" }}>
+                          {formatDurationCompact(hours[hoveredHourIdx])}
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                  <div className="rounded-2xl px-5 py-4 ax-surface">
+                    <div className="h-[82px] flex items-end gap-1">
+                      {hours.map((ms, hr) => {
+                        const pct = ms > 0 ? Math.max(10, (ms / maxHMs) * 100) : 5;
+                        const isPeak = hr === peakHr && ms > 0;
+                        const isHov = hoveredHourIdx === hr;
+                        return (
+                          <div
+                            key={hr}
+                            className="flex-1 h-full flex flex-col justify-end items-center cursor-pointer"
+                            onMouseEnter={() => setHoveredHourIdx(hr)}
+                            onMouseLeave={() => setHoveredHourIdx(null)}
+                          >
+                            <div
+                              className="w-full rounded-t-[3px] transition-all duration-150"
+                              style={{
+                                height: `${pct}%`,
+                                background: isPeak
+                                  ? "var(--accent)"
+                                  : ms > 0
+                                    ? "var(--accent-border)"
+                                    : "var(--bg-hover)",
+                                opacity: hoveredHourIdx === null || isHov ? 1 : 0.38,
+                                boxShadow:
+                                  isPeak || (isHov && ms > 0)
+                                    ? "0 0 10px var(--accent-glow)"
+                                    : "none",
+                              }}
+                            />
+                          </div>
+                        );
+                      })}
+                    </div>
+                    <div
+                      className="mt-2 flex justify-between text-[10px] font-mono-num"
+                      style={{ color: "var(--text-tertiary)" }}
+                    >
+                      {[0, 3, 6, 9, 12, 15, 18, 21, 23].map((h) => (
+                        <span key={h}>{String(h).padStart(2, "0")}h</span>
+                      ))}
+                    </div>
+                  </div>
+                </>
+              );
+            })()}
           </section>
         )}
 
@@ -829,6 +950,7 @@ export const AnalyticsView: React.FC = () => {
                       className="cursor-pointer transition-opacity hover:opacity-80"
                       onMouseEnter={() => setHoveredHeat(day)}
                       onMouseLeave={() => setHoveredHeat(null)}
+                      onClick={() => setInspectedDate(day.date)}
                     />
                   );
                 })
@@ -1002,6 +1124,12 @@ export const AnalyticsView: React.FC = () => {
         session={editingSession}
         onClose={() => setSessionModalOpen(false)}
         onSaved={loadAnalytics}
+      />
+
+      <DayInspectorDrawer
+        date={inspectedDate}
+        onClose={() => setInspectedDate(null)}
+        onChanged={loadAnalytics}
       />
     </div>
   );

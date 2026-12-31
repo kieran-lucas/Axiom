@@ -5,6 +5,7 @@ import { Titlebar } from "@/components/Titlebar";
 import { Sidebar } from "@/components/Sidebar";
 import { CommandPalette } from "@/components/CommandPalette";
 import { SubjectManagerModal } from "@/components/SubjectManagerModal";
+import { ShortcutsModal } from "@/components/ShortcutsModal";
 import { DashboardView } from "@/views/DashboardView";
 import { PlannerView } from "@/views/PlannerView";
 import { AnalyticsView } from "@/views/AnalyticsView";
@@ -12,7 +13,7 @@ import { StandardsView } from "@/views/StandardsView";
 import { SettingsView } from "@/views/SettingsView";
 
 const WorkspaceShell: React.FC = () => {
-  const { activeTab } = useAxiom();
+  const { activeTab, shortcutsOpen, setShortcutsOpen } = useAxiom();
 
   return (
     <div
@@ -32,6 +33,7 @@ const WorkspaceShell: React.FC = () => {
       </div>
       <CommandPalette />
       <SubjectManagerModal />
+      <ShortcutsModal open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
     </div>
   );
 };

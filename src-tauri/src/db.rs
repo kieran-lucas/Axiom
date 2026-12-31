@@ -2004,6 +2004,55 @@ impl Database {
         Ok(())
     }
 
+    pub fn get_window_bounds(&self, label: &str) -> Option<WindowBounds> {
+        let key = format!("window_bounds_{label}");
+        let json: Option<String> = self
+            .conn
+            .query_row("SELECT value FROM settings WHERE key = ?1", params![key], |r| {
+                r.get(0)
+            })
+            .optional()
+            .ok()
+            .flatten();
+        json.and_then(|s| serde_json::from_str::<WindowBounds>(&s).ok())
+    }
+
+    pub fn save_window_bounds(&self, label: &str, bounds: &WindowBounds) {
+        let key = format!("window_bounds_{label}");
+        if let Ok(json) = serde_json::to_string(bounds) {
+            let _ = self.conn.execute(
+                "INSERT OR REPLACE INTO settings (key, value) VALUES (?1, ?2)",
+                params![key, json],
+            );
+        }
+    }
+
+    pub fn patch_session_feedback(
+        &self,
+        id: &str,
+        quality_rating: Option<i32>,
+        note: Option<String>,
+    ) -> Result<(), String> {
+        let now = time_util::now_utc_ms();
+        if let Some(q) = quality_rating {
+            self.conn
+                .execute(
+                    "UPDATE study_sessions SET quality_rating = ?1, updated_at_ms = ?2 WHERE id = ?3",
+                    params![q.clamp(1, 5), now, id],
+                )
+                .map_err(|e| e.to_string())?;
+        }
+        if let Some(n) = note {
+            self.conn
+                .execute(
+                    "UPDATE study_sessions SET note = ?1, updated_at_ms = ?2 WHERE id = ?3",
+                    params![n, now, id],
+                )
+                .map_err(|e| e.to_string())?;
+        }
+        Ok(())
+    }
+
     // ========================================================================
     // BACKUP, RESTORE, EXPORT, STORAGE INFO
     // ========================================================================
