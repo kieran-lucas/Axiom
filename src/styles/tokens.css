@@ -163,15 +163,9 @@ body,
   user-select: none;
 }
 
-/* Ultra-subtle washi / mist grain texture */
-body:not(.mini-body)::after {
-  content: "";
-  position: fixed;
-  inset: 0;
-  pointer-events: none;
-  z-index: 9999;
-  opacity: 0.018;
-  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 180 180' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.88' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+/* Removed expensive full-screen feTurbulence overlay for locked 120/144fps GPU compositing */
+main {
+  contain: layout style;
 }
 
 option {
@@ -347,6 +341,76 @@ select:focus-visible,
   animation: axiom-check-pop 240ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
+@keyframes axiom-water-ripple {
+  0% {
+    transform: scale(0);
+    opacity: 0.52;
+  }
+  100% {
+    transform: scale(2.35);
+    opacity: 0;
+  }
+}
+
+.ax-water-ripple {
+  position: absolute;
+  border-radius: 9999px;
+  pointer-events: none;
+  background: radial-gradient(
+    circle,
+    rgba(56, 189, 248, 0.34) 0%,
+    rgba(125, 211, 252, 0.14) 55%,
+    transparent 74%
+  );
+  animation: axiom-water-ripple 440ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  will-change: transform, opacity;
+}
+
+.ax-water-ripple-bright {
+  background: radial-gradient(
+    circle,
+    rgba(255, 255, 255, 0.55) 0%,
+    rgba(186, 230, 253, 0.28) 52%,
+    transparent 74%
+  );
+}
+
+@keyframes axiom-start-aura {
+  0% {
+    width: 120px;
+    height: 120px;
+    opacity: 0.55;
+    border-width: 2px;
+  }
+  100% {
+    width: 460px;
+    height: 220px;
+    opacity: 0;
+    border-width: 1px;
+  }
+}
+
+.ax-start-aura {
+  border: 2px solid var(--accent);
+  box-shadow: 0 0 28px var(--accent-glow), inset 0 0 22px var(--accent-glow);
+  animation: axiom-start-aura 660ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  will-change: width, height, opacity;
+}
+
+@keyframes axiom-glint-sweep {
+  0% {
+    transform: translate3d(-140%, 0, 0) skewX(-22deg);
+    opacity: 0;
+  }
+  20% {
+    opacity: 0.55;
+  }
+  100% {
+    transform: translate3d(260%, 0, 0) skewX(-22deg);
+    opacity: 0;
+  }
+}
+
 /* Machined Tactile Surface Primitives */
 .ax-surface {
   background-color: var(--bg-surface);
@@ -357,40 +421,87 @@ select:focus-visible,
 
 .ax-glass {
   background: var(--glass-bg);
-  backdrop-filter: blur(22px) saturate(145%);
-  -webkit-backdrop-filter: blur(22px) saturate(145%);
+  backdrop-filter: blur(14px) saturate(140%);
+  -webkit-backdrop-filter: blur(14px) saturate(140%);
+  transform: translateZ(0);
   box-shadow: var(--shadow-elevated);
 }
 
 .ax-popover {
   background: var(--glass-bg);
-  backdrop-filter: blur(20px) saturate(140%);
-  -webkit-backdrop-filter: blur(20px) saturate(140%);
+  backdrop-filter: blur(12px) saturate(135%);
+  -webkit-backdrop-filter: blur(12px) saturate(135%);
+  transform: translateZ(0);
   box-shadow: var(--shadow-popover);
 }
 
-/* Weighted Water-Cerulean Primary Actuator */
+/* AAA Game-Feel Weighted Water-Cerulean Primary Actuator */
 .ax-btn-primary {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
   background-image: var(--btn-primary-bg);
   color: var(--accent-ink);
   font-weight: 600;
   letter-spacing: -0.005em;
   box-shadow: var(--btn-primary-shadow);
   transition:
-    transform 130ms cubic-bezier(0.16, 1, 0.3, 1),
+    transform 220ms cubic-bezier(0.34, 1.56, 0.64, 1),
     filter 140ms ease,
     box-shadow 180ms ease;
+  will-change: transform;
+}
+
+.ax-btn-primary::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  background: radial-gradient(
+    115px circle at var(--mx, 50%) var(--my, 50%),
+    rgba(255, 255, 255, 0.34),
+    transparent 65%
+  );
+  transition: opacity 180ms ease;
+}
+
+.ax-btn-primary::after {
+  content: "";
+  position: absolute;
+  top: -10%;
+  bottom: -10%;
+  left: 0;
+  width: 38%;
+  pointer-events: none;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.45), transparent);
+  transform: translate3d(-160%, 0, 0) skewX(-22deg);
+  opacity: 0;
 }
 
 .ax-btn-primary:hover {
   background-image: var(--btn-primary-bg-hover);
-  filter: brightness(1.03);
+  transform: translate3d(0, -1px, 0) scale(1.014);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.62),
+    inset 0 -1px 0 rgba(3, 84, 138, 0.32),
+    0 4px 12px rgba(14, 116, 178, 0.24),
+    0 12px 30px rgba(14, 165, 233, 0.36);
+}
+
+.ax-btn-primary:hover::before {
+  opacity: 1;
+}
+
+.ax-btn-primary:hover::after {
+  animation: axiom-glint-sweep 580ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
 .ax-btn-primary:active {
-  transform: translateY(1px) scale(0.982);
+  transform: translate3d(0, 1px, 0) scale(0.968);
+  transition-duration: 75ms;
   box-shadow:
-    inset 0 2px 4px rgba(0, 0, 0, 0.2),
+    inset 0 2px 5px rgba(2, 48, 86, 0.3),
     0 1px 2px rgba(0, 0, 0, 0.2);
 }
 
@@ -400,7 +511,7 @@ select:focus-visible,
   transition:
     background-color 140ms ease,
     color 140ms ease,
-    transform 110ms cubic-bezier(0.16, 1, 0.3, 1);
+    transform 180ms cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 
 .ax-btn-ghost:hover {
@@ -409,10 +520,14 @@ select:focus-visible,
 }
 
 .ax-btn-ghost:active {
-  transform: scale(0.975);
+  transform: scale(0.962);
+  transition-duration: 70ms;
 }
 
 .ax-btn-subtle {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
   background-color: var(--bg-surface);
   background-image: var(--btn-subtle-bg);
   color: var(--text-primary);
@@ -420,19 +535,75 @@ select:focus-visible,
   box-shadow: var(--btn-subtle-shadow);
   transition:
     background-color 140ms ease,
-    border-color 140ms ease,
-    transform 120ms cubic-bezier(0.16, 1, 0.3, 1),
-    box-shadow 140ms ease;
+    border-color 150ms ease,
+    transform 210ms cubic-bezier(0.34, 1.56, 0.64, 1),
+    box-shadow 160ms ease;
+  will-change: transform;
+}
+
+.ax-btn-subtle::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  background: radial-gradient(
+    110px circle at var(--mx, 50%) var(--my, 50%),
+    var(--accent-soft),
+    transparent 68%
+  );
+  transition: opacity 160ms ease;
 }
 
 .ax-btn-subtle:hover {
   background-color: var(--bg-elevated);
-  border-color: var(--border-strong);
+  border-color: var(--accent-border);
+  transform: translate3d(0, -1px, 0);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.2),
+    0 4px 12px rgba(14, 116, 178, 0.12);
+}
+
+.ax-btn-subtle:hover::before {
+  opacity: 1;
 }
 
 .ax-btn-subtle:active {
-  transform: translateY(0.5px) scale(0.982);
-  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.2);
+  transform: translate3d(0, 1px, 0) scale(0.972);
+  transition-duration: 70ms;
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.18);
+}
+
+/* Sidebar nav item cursor-following glow */
+.ax-nav-item {
+  position: relative;
+  overflow: hidden;
+  transition:
+    color 150ms ease,
+    transform 160ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.ax-nav-item::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: 0;
+  background: radial-gradient(
+    90px circle at var(--mx, 50%) var(--my, 50%),
+    var(--accent-soft),
+    transparent 70%
+  );
+  transition: opacity 150ms ease;
+}
+
+.ax-nav-item:hover::before {
+  opacity: 1;
+}
+
+.ax-nav-item:active {
+  transform: scale(0.978);
 }
 
 .ax-input {

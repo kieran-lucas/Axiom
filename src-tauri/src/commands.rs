@@ -687,11 +687,15 @@ pub fn save_settings(
 
     #[cfg(windows)]
     if let Some(win) = app.get_webview_window("main") {
+        let is_dark = settings.theme == "dark";
+        let bg = if is_dark {
+            tauri::window::Color(15, 23, 34, 255)
+        } else {
+            tauri::window::Color(242, 248, 253, 255)
+        };
+        let _ = win.set_background_color(Some(bg));
         if let Ok(hwnd) = win.hwnd() {
-            crate::win_system::apply_native_window_chrome(
-                hwnd.0 as isize,
-                settings.theme != "light",
-            );
+            crate::win_system::apply_native_window_chrome(hwnd.0 as isize, is_dark);
         }
     }
 

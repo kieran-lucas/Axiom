@@ -5,39 +5,46 @@ export interface LiveTimerValues {
   sessionStudyMs: number;
   todayStudyMs: number;
   todayRestMs: number;
-  /** 0..1 silky continuous sweep across the current 60-second minute (60fps when visible & running) */
-  minuteSweep: number;
+  /** Anchor info for pure-GPU 120Hz sub-second sweep without causing React re-renders */
+  sweepAnchorMs: number;
+  sweepAnchorPerf: number;
 }
 
 /**
- * Monotonic live clock anchored to Rust's `TimerSnapshot` using `performance.now()`.
- * - Uses 60fps `requestAnimationFrame` ONLY when actively studying AND window is visible
- *   so the Spring-Drive seconds filament glides seamlessly with 0% CPU when idle or hidden.
+ * Zero-hitch monotonic live clock anchored to Rust's `TimerSnapshot` via `performance.now()`.
+ * - React state updates ONLY once per whole second boundary (1Hz instead of 30Hz -> 30x less CPU/GC!).
+ * - Sub-second 120Hz Spring-Drive filament motion is driven directly on GPU via DOM refs in `ChronoDigits`.
  */
-export function useLiveClock(
-  snapshot: TimerSnapshot | null,
-  enableSmoothSweep = true
-): LiveTimerValues {
+export function useLiveClock(snapshot: TimerSnapshot | null): LiveTimerValues {
   const anchorPerfRef = useRef<number>(performance.now());
   const snapshotRef = useRef<TimerSnapshot | null>(snapshot);
 
   const computeAt = (s: TimerSnapshot | null, perfNow: number): LiveTimerValues => {
     if (!s) {
-      return { sessionStudyMs: 0, todayStudyMs: 0, todayRestMs: 0, minuteSweep: 0 };
+      return {
+        sessionStudyMs: 0,
+        todayStudyMs: 0,
+        todayRestMs: 0,
+        sweepAnchorMs: 0,
+        sweepAnchorPerf: perfNow,
+      };
     }
     const elapsed = s.status === "idle" ? 0 : Math.max(0, perfNow - anchorPerfRef.current);
-    const sessionStudyMs =
-      s.status === "running" ? s.liveSessionStudyMs + elapsed : s.liveSessionStudyMs;
-    const todayStudyMs =
-      s.status === "running" ? s.liveTodayStudyMs + elapsed : s.liveTodayStudyMs;
-    const todayRestMs =
-      s.status === "paused" ? s.liveTodayRestMs + elapsed : s.liveTodayRestMs;
-    const minuteSweep = ((sessionStudyMs % 60_000) / 60_000);
+    const sessionStudyMs = Math.floor(
+      s.status === "running" ? s.liveSessionStudyMs + elapsed : s.liveSessionStudyMs
+    );
+    const todayStudyMs = Math.floor(
+      s.status === "running" ? s.liveTodayStudyMs + elapsed : s.liveTodayStudyMs
+    );
+    const todayRestMs = Math.floor(
+      s.status === "paused" ? s.liveTodayRestMs + elapsed : s.liveTodayRestMs
+    );
     return {
-      sessionStudyMs: Math.floor(sessionStudyMs),
-      todayStudyMs: Math.floor(todayStudyMs),
-      todayRestMs: Math.floor(todayRestMs),
-      minuteSweep,
+      sessionStudyMs,
+      todayStudyMs,
+      todayRestMs,
+      sweepAnchorMs: s.liveSessionStudyMs,
+      sweepAnchorPerf: anchorPerfRef.current,
     };
   };
 
@@ -48,36 +55,50 @@ export function useLiveClock(
   useEffect(() => {
     snapshotRef.current = snapshot;
     anchorPerfRef.current = performance.now();
-    setValues(computeAt(snapshot, anchorPerfRef.current));
+    const initial = computeAt(snapshot, anchorPerfRef.current);
+    setValues(initial);
 
     if (!snapshot || snapshot.status === "idle") {
       return;
     }
 
-    if (snapshot.status === "running" && enableSmoothSweep) {
-      let rafId = 0;
-      let lastCommit = 0;
-      const tick = (now: number) => {
-        if (document.visibilityState === "visible") {
-          // 30-60fps silky sweep; only trigger React state when visible
-          if (now - lastCommit >= 33) {
-            lastCommit = now;
-            setValues(computeAt(snapshotRef.current, performance.now()));
-          }
-        }
-        rafId = window.requestAnimationFrame(tick);
-      };
-      rafId = window.requestAnimationFrame(tick);
-      return () => window.cancelAnimationFrame(rafId);
-    }
+    // Align cleanly to exact second boundaries — ZERO wasted intermediate React renders!
+    let timerId = 0;
+    let cancelled = false;
 
-    const id = window.setInterval(() => {
+    const scheduleNextSecond = () => {
+      if (cancelled) return;
+      const s = snapshotRef.current;
+      if (!s || s.status === "idle") return;
+      const perf = performance.now();
+      const nextVals = computeAt(s, perf);
+      const refMs = s.status === "running" ? nextVals.sessionStudyMs : nextVals.todayRestMs;
+      const msToNextSec = 1000 - (refMs % 1000) + 12;
+
+      timerId = window.setTimeout(() => {
+        if (cancelled) return;
+        if (document.visibilityState === "visible") {
+          setValues(computeAt(snapshotRef.current, performance.now()));
+        }
+        scheduleNextSecond();
+      }, Math.max(50, Math.min(1020, msToNextSec)));
+    };
+
+    scheduleNextSecond();
+
+    const onVisibility = () => {
       if (document.visibilityState === "visible") {
         setValues(computeAt(snapshotRef.current, performance.now()));
       }
-    }, 500);
-    return () => window.clearInterval(id);
-  }, [snapshot, enableSmoothSweep]);
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timerId);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [snapshot]);
 
   return values;
 }

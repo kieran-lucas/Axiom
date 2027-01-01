@@ -19,6 +19,7 @@ import {
 import { api } from "@/lib/api";
 import { useAxiom } from "@/context/AxiomContext";
 import { useLiveClock } from "@/hooks/useLiveClock";
+import { playUiSound } from "@/lib/aaaFx";
 import {
   daysUntilISO,
   endReasonLabel,
@@ -53,7 +54,7 @@ export const DashboardView: React.FC = () => {
     quickAddFocusTrigger,
   } = useAxiom();
 
-  const live = useLiveClock(timer, true);
+  const live = useLiveClock(timer);
   const [selectedSubjectId, setSelectedSubjectId] = useState<string | null>(null);
   const [subjectPickerOpen, setSubjectPickerOpen] = useState(false);
   const [quickTaskTitle, setQuickTaskTitle] = useState("");
@@ -183,6 +184,7 @@ export const DashboardView: React.FC = () => {
     : null;
 
   const handleStart = async () => {
+    playUiSound("start");
     try {
       await api.timerStart(selectedSubjectId, null);
     } catch (err) {
@@ -191,6 +193,7 @@ export const DashboardView: React.FC = () => {
   };
 
   const handlePause = async () => {
+    playUiSound("pause");
     try {
       await api.timerPause();
     } catch (err) {
@@ -199,6 +202,7 @@ export const DashboardView: React.FC = () => {
   };
 
   const handleResume = async () => {
+    playUiSound("start");
     try {
       await api.timerResume();
     } catch (err) {
@@ -207,6 +211,7 @@ export const DashboardView: React.FC = () => {
   };
 
   const handleStop = async () => {
+    playUiSound("stop");
     try {
       const [saved] = await api.timerStop(null, null);
       if (saved) {
@@ -291,6 +296,7 @@ export const DashboardView: React.FC = () => {
 
   // Instant optimistic task check with tactile pop
   const handleToggleTask = async (taskId: string) => {
+    playUiSound("check");
     setJustCheckedId(taskId);
     setDashboard((prev) =>
       prev
@@ -577,7 +583,8 @@ export const DashboardView: React.FC = () => {
             <ChronoDigits
               ms={heroMs}
               running={isRunning}
-              minuteSweep={live.minuteSweep}
+              sweepAnchorMs={live.sweepAnchorMs}
+              sweepAnchorPerf={live.sweepAnchorPerf}
               size={focusMode ? "zen" : "hero"}
               onClick={!isIdle ? toggleHeroClockMode : undefined}
               title={!isIdle ? "Nhấp để hoán đổi Tổng hôm nay / Phiên hiện tại" : undefined}
@@ -619,6 +626,7 @@ export const DashboardView: React.FC = () => {
                 <>
                   <button
                     type="button"
+                    data-sound-custom="true"
                     onClick={handleStart}
                     className="ax-btn-primary h-11 px-7 rounded-full flex items-center gap-2.5 text-[14px] cursor-pointer"
                   >
@@ -643,6 +651,7 @@ export const DashboardView: React.FC = () => {
                 <>
                   <button
                     type="button"
+                    data-sound-custom="true"
                     onClick={handlePause}
                     className="ax-btn-primary h-11 px-7 rounded-full flex items-center gap-2.5 text-[14px] cursor-pointer"
                   >
@@ -651,6 +660,7 @@ export const DashboardView: React.FC = () => {
                   </button>
                   <button
                     type="button"
+                    data-sound-custom="true"
                     onClick={handleStop}
                     className="ax-btn-subtle h-11 px-5 rounded-full flex items-center gap-2 text-[13px] cursor-pointer"
                   >
@@ -664,6 +674,7 @@ export const DashboardView: React.FC = () => {
                 <>
                   <button
                     type="button"
+                    data-sound-custom="true"
                     onClick={handleResume}
                     className="ax-btn-primary h-11 px-7 rounded-full flex items-center gap-2.5 text-[14px] cursor-pointer"
                   >
@@ -672,6 +683,7 @@ export const DashboardView: React.FC = () => {
                   </button>
                   <button
                     type="button"
+                    data-sound-custom="true"
                     onClick={handleStop}
                     className="ax-btn-subtle h-11 px-5 rounded-full flex items-center gap-2 text-[13px] cursor-pointer"
                   >

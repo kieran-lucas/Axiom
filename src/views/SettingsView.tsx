@@ -227,6 +227,13 @@ export const SettingsView: React.FC = () => {
             </select>
           </div>
 
+          <ToggleRow
+            title="Âm thanh phản hồi tương tác (tinh thể nước)"
+            subtitle="Âm chạm êm dịu khi bấm nút, hoàn thành nhiệm vụ và bắt đầu/kết thúc phiên học."
+            checked={draft.soundEffectsEnabled ?? true}
+            onChange={(v) => persistPatch({ soundEffectsEnabled: v })}
+          />
+
           <div className="flex items-center justify-between gap-4">
             <div>
               <div className="text-[13px]">Môn học mặc định khi bấm nhanh</div>

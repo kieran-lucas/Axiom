@@ -17,6 +17,8 @@ import {
   Shield,
   Maximize2,
   Keyboard,
+  Volume2,
+  VolumeX,
 } from "lucide-react";
 import { api } from "@/lib/api";
 import { useAxiom } from "@/context/AxiomContext";
@@ -243,6 +245,21 @@ export const CommandPalette: React.FC = () => {
         group: "Hệ thống",
         icon: <FolderKanban size={14} />,
         run: () => setSubjectModalOpen(true),
+      },
+      {
+        id: "util-sound",
+        label:
+          (settings.soundEffectsEnabled ?? true)
+            ? "Tắt âm thanh phản hồi tương tác"
+            : "Bật âm thanh phản hồi tương tác",
+        group: "Hệ thống",
+        icon:
+          (settings.soundEffectsEnabled ?? true) ? <VolumeX size={14} /> : <Volume2 size={14} />,
+        run: () =>
+          updateSettings({
+            ...settings,
+            soundEffectsEnabled: !(settings.soundEffectsEnabled ?? true),
+          }).then(() => {}),
       },
       {
         id: "util-shortcuts",

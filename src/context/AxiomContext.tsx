@@ -1,6 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { api } from "@/lib/api";
+import { installAaaInteractions, setUiSoundEnabled } from "@/lib/aaaFx";
 import type {
   AppSettings,
   DashboardBundle,
@@ -50,7 +51,7 @@ interface AxiomContextValue {
 }
 
 const DEFAULT_SETTINGS: AppSettings = {
-  theme: "dark",
+  theme: "light",
   heroClockMode: "today",
   minimizeToTray: true,
   autostartEnabled: false,
@@ -58,6 +59,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   idleDetectionEnabled: false,
   idleThresholdMinutes: 20,
   openMiniOnStart: false,
+  soundEffectsEnabled: true,
   hotkeyToggle: "Ctrl+Alt+Space",
   hotkeyStop: "Ctrl+Alt+S",
   hotkeyMini: "Ctrl+Alt+M",
@@ -128,8 +130,13 @@ export const AxiomProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   }, [notify]);
 
   useEffect(() => {
+    installAaaInteractions();
     refreshAll();
   }, [refreshAll]);
+
+  useEffect(() => {
+    setUiSoundEnabled(settings.soundEffectsEnabled ?? true);
+  }, [settings.soundEffectsEnabled]);
 
   useEffect(() => {
     let unlistenTimer: (() => void) | null = null;

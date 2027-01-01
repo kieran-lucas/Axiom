@@ -244,6 +244,10 @@ pub struct WeeklyReview {
     pub updated_at_ms: i64,
 }
 
+fn default_true() -> bool {
+    true
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AppSettings {
@@ -257,6 +261,8 @@ pub struct AppSettings {
     pub idle_detection_enabled: bool,
     pub idle_threshold_minutes: i64,
     pub open_mini_on_start: bool,
+    #[serde(default = "default_true")]
+    pub sound_effects_enabled: bool,
     pub hotkey_toggle: String,
     pub hotkey_stop: String,
     pub hotkey_mini: String,
@@ -267,7 +273,7 @@ pub struct AppSettings {
 impl Default for AppSettings {
     fn default() -> Self {
         Self {
-            theme: "dark".to_string(),
+            theme: "light".to_string(),
             hero_clock_mode: "today".to_string(),
             minimize_to_tray: true,
             autostart_enabled: false,
@@ -275,6 +281,7 @@ impl Default for AppSettings {
             idle_detection_enabled: false,
             idle_threshold_minutes: 20,
             open_mini_on_start: false,
+            sound_effects_enabled: true,
             hotkey_toggle: "Ctrl+Alt+Space".to_string(),
             hotkey_stop: "Ctrl+Alt+S".to_string(),
             hotkey_mini: "Ctrl+Alt+M".to_string(),

@@ -15,7 +15,7 @@ use std::time::Duration;
 use tauri::image::Image;
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::window::{ProgressBarState, ProgressBarStatus};
+use tauri::window::{Color, ProgressBarState, ProgressBarStatus};
 use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, WindowEvent};
 use tauri_plugin_autostart::MacosLauncher;
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
@@ -34,6 +34,8 @@ pub struct AppState {
     pub engine: Mutex<StudyEngine>,
     pub db: Mutex<Database>,
     pub tray_controls: Mutex<Option<TrayControls>>,
+    /// Buffered window bounds flushed periodically (zero disk I/O during drag/resize!)
+    pub pending_bounds: Mutex<std::collections::HashMap<String, WindowBounds>>,
 }
 
 /// Composes a crisp circular status badge (amber beacon for Running, silver dot for Paused)
@@ -419,6 +421,12 @@ fn spawn_background_services(app: AppHandle) {
             let (changed, snap_opt) = {
                 let mut engine = state.engine.lock();
                 let mut db = state.db.lock();
+                // Flush any buffered window geometry changes cleanly in background
+                let dirty_bounds: Vec<(String, WindowBounds)> =
+                    state.pending_bounds.lock().drain().collect();
+                for (lbl, b) in dirty_bounds {
+                    db.save_window_bounds(&lbl, &b);
+                }
                 let ch = engine.heartbeat_tick(&mut db).unwrap_or(false);
                 let sn = engine.snapshot(&db).ok();
                 (ch, sn)
@@ -456,6 +464,7 @@ pub fn run() {
         engine: Mutex::new(engine),
         db: Mutex::new(db),
         tray_controls: Mutex::new(None),
+        pending_bounds: Mutex::new(std::collections::HashMap::new()),
     };
 
     tauri::Builder::default()
@@ -483,24 +492,31 @@ pub fn run() {
             spawn_background_services(handle.clone());
 
             if let Some(win) = app.get_webview_window("main") {
+                let is_dark = initial_settings.theme == "dark";
+                let bg = if is_dark {
+                    Color(15, 23, 34, 255) // #0F1722
+                } else {
+                    Color(242, 248, 253, 255) // #F2F8FD
+                };
+                let _ = win.set_background_color(Some(bg));
+
                 if let Some(ref b) = main_bounds {
                     if is_position_on_any_monitor(&win, b.x, b.y) {
                         if b.width >= 900 && b.height >= 620 {
                             let _ = win.set_size(PhysicalSize::new(b.width, b.height));
                         }
                         let _ = win.set_position(PhysicalPosition::new(b.x, b.y));
-                        if b.maximized {
-                            let _ = win.maximize();
-                        }
                     }
                 }
                 #[cfg(windows)]
                 if let Ok(hwnd) = win.hwnd() {
-                    let is_dark = initial_settings.theme != "light";
                     win_system::apply_native_window_chrome(hwnd.0 as isize, is_dark);
                 }
-                if launched_minimized {
-                    let _ = win.hide();
+                if !launched_minimized {
+                    // Always open cleanly maximized on launch (zero small-window jump or wrong-theme flash!)
+                    let _ = win.maximize();
+                    let _ = win.show();
+                    let _ = win.set_focus();
                 }
             }
             if let Some(mini_win) = app.get_webview_window("mini") {
@@ -530,7 +546,7 @@ pub fn run() {
                                     maximized: window.is_maximized().unwrap_or(false),
                                 };
                                 let state = window.app_handle().state::<AppState>();
-                                state.db.lock().save_window_bounds(label, &bounds);
+                                state.pending_bounds.lock().insert(label.to_string(), bounds);
                             }
                         }
                     }

@@ -204,6 +204,7 @@ export interface AppSettings {
   idleDetectionEnabled: boolean;
   idleThresholdMinutes: number;
   openMiniOnStart: boolean;
+  soundEffectsEnabled: boolean;
   hotkeyToggle: string;
   hotkeyStop: string;
   hotkeyMini: string;

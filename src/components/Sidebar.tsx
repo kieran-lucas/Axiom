@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { useAxiom } from "@/context/AxiomContext";
 import { useLiveClock } from "@/hooks/useLiveClock";
+import { playUiSound } from "@/lib/aaaFx";
 import { formatClockHMS } from "@/lib/format";
 import type { NavTab } from "@/types/axiom";
 
@@ -41,7 +42,8 @@ export const Sidebar: React.FC = () => {
     setSubjectModalOpen,
   } = useAxiom();
   const [collapsed, setCollapsed] = useState(false);
-  const live = useLiveClock(timer, false);
+  const live = useLiveClock(timer);
+  const activeNavIndex = NAV_ITEMS.findIndex((n) => n.id === activeTab);
 
   const activeSubjects = subjects.filter((s) => !s.archived);
   const currentSubject = subjects.find((s) => s.id === timer?.subjectId);
@@ -64,49 +66,64 @@ export const Sidebar: React.FC = () => {
         borderRight: focusMode ? "none" : "1px solid var(--border-hairline)",
       }}
     >
-      {/* Top navigation */}
+      {/* Top navigation with GPU spring-gliding liquid indicator */}
       <div className="p-2.5 flex flex-col gap-1 min-w-[60px]">
-        {NAV_ITEMS.map((item) => {
-          const Icon = item.icon;
-          const active = activeTab === item.id;
-          return (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => setActiveTab(item.id)}
-              className="group relative h-[35px] px-2.5 rounded-lg flex items-center justify-between text-[13px] transition-all duration-150 cursor-pointer"
+        <div className="relative flex flex-col gap-1">
+          {activeNavIndex >= 0 && (
+            <div
+              className="pointer-events-none absolute left-0 right-0 h-[36px] rounded-lg"
               style={{
-                background: active ? "var(--nav-active-bg)" : "transparent",
-                color: active ? "var(--text-primary)" : "var(--text-secondary)",
-                fontWeight: active ? 500 : 400,
-                boxShadow: active ? "var(--nav-active-shadow)" : "none",
+                background: "var(--nav-active-bg)",
+                boxShadow: "var(--nav-active-shadow)",
+                transform: `translate3d(0, ${activeNavIndex * 40}px, 0)`,
+                transition: "transform 280ms cubic-bezier(0.22, 1.18, 0.36, 1)",
+                willChange: "transform",
               }}
-              title={collapsed ? `${item.label} (${item.shortcut})` : undefined}
             >
-              {active && (
-                <span
-                  className="absolute left-0 top-2 bottom-2 w-[2.5px] rounded-full"
-                  style={{
-                    background: "var(--accent)",
-                    boxShadow: "0 0 8px var(--accent)",
-                  }}
-                />
-              )}
-              <span className="flex items-center gap-2.5 min-w-0">
-                <Icon size={15.5} strokeWidth={active ? 2 : 1.7} />
-                {!collapsed && <span className="truncate">{item.label}</span>}
-              </span>
-              {!collapsed && (
-                <span
-                  className="text-[10.5px] font-mono-num opacity-0 group-hover:opacity-100 transition-opacity"
-                  style={{ color: "var(--text-tertiary)" }}
-                >
-                  {item.shortcut}
+              <span
+                className="absolute left-0 top-2 bottom-2 w-[3px] rounded-full"
+                style={{
+                  background: "var(--accent)",
+                  boxShadow: "0 0 10px var(--accent)",
+                }}
+              />
+            </div>
+          )}
+
+          {NAV_ITEMS.map((item) => {
+            const Icon = item.icon;
+            const active = activeTab === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => {
+                  if (!active) playUiSound("tap");
+                  setActiveTab(item.id);
+                }}
+                className="ax-nav-item group relative z-10 h-[36px] px-2.5 rounded-lg flex items-center justify-between text-[13px] cursor-pointer"
+                style={{
+                  color: active ? "var(--text-primary)" : "var(--text-secondary)",
+                  fontWeight: active ? 500 : 400,
+                }}
+                title={collapsed ? `${item.label} (${item.shortcut})` : undefined}
+              >
+                <span className="flex items-center gap-2.5 min-w-0">
+                  <Icon size={15.5} strokeWidth={active ? 2.1 : 1.7} />
+                  {!collapsed && <span className="truncate">{item.label}</span>}
                 </span>
-              )}
-            </button>
-          );
-        })}
+                {!collapsed && (
+                  <span
+                    className="text-[10.5px] font-mono-num opacity-0 group-hover:opacity-100 transition-opacity"
+                    style={{ color: "var(--text-tertiary)" }}
+                  >
+                    {item.shortcut}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
 
         <div className="my-2.5 border-t" style={{ borderColor: "var(--border-hairline)" }} />
 

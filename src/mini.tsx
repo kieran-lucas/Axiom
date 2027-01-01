@@ -12,6 +12,7 @@ import "@/styles/tokens.css";
 
 import { api } from "@/lib/api";
 import { useLiveClock } from "@/hooks/useLiveClock";
+import { installAaaInteractions, playUiSound, setUiSoundEnabled } from "@/lib/aaaFx";
 import { formatClockHMS } from "@/lib/format";
 import type { DashboardBundle, Subject, TimerSnapshot } from "@/types/axiom";
 
@@ -21,7 +22,11 @@ const MiniHudApp: React.FC = () => {
   const [subjects, setSubjects] = useState<Subject[]>([]);
   const [theme, setTheme] = useState<"dark" | "light">("dark");
   const [showToday, setShowToday] = useState(false);
-  const live = useLiveClock(timer, false);
+  const live = useLiveClock(timer);
+
+  useEffect(() => {
+    installAaaInteractions();
+  }, []);
 
   const load = useCallback(async () => {
     try {
@@ -36,6 +41,7 @@ const MiniHudApp: React.FC = () => {
       const sysDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
       const resolved = cfg.theme === "system" ? (sysDark ? "dark" : "light") : cfg.theme;
       setTheme(resolved);
+      setUiSoundEnabled(cfg.soundEffectsEnabled ?? true);
       document.documentElement.setAttribute("data-theme", resolved);
     } catch {
       // ignore
@@ -144,7 +150,11 @@ const MiniHudApp: React.FC = () => {
         <div className="flex items-center gap-1 shrink-0">
           <button
             type="button"
-            onClick={() => api.timerToggle().catch(() => {})}
+            data-sound-custom="true"
+            onClick={() => {
+              playUiSound(isRunning ? "pause" : "start");
+              api.timerToggle().catch(() => {});
+            }}
             className="w-7.5 h-7.5 rounded-full ax-btn-primary flex items-center justify-center cursor-pointer"
             title={isRunning ? "Tạm dừng" : "Bắt đầu / Tiếp tục"}
           >
@@ -158,7 +168,11 @@ const MiniHudApp: React.FC = () => {
           {!isIdle && (
             <button
               type="button"
-              onClick={() => api.timerStop().catch(() => {})}
+              data-sound-custom="true"
+              onClick={() => {
+                playUiSound("stop");
+                api.timerStop().catch(() => {});
+              }}
               className="w-7.5 h-7.5 rounded-full ax-btn-subtle flex items-center justify-center cursor-pointer"
               title="Kết thúc & lưu phiên"
             >
