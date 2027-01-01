@@ -693,3 +693,142 @@ export function drawCelestialMeteor(
 
   ctx.restore();
 }
+
+// ----------------------------------------------------------------------------
+// 7) DIEGETIC VITALITY ARC & 5-SECOND IMPERIAL RESURRECTION SPIRIT CORE
+// ----------------------------------------------------------------------------
+/**
+ * Ultra-sleek diegetic vitality arc floating unobtrusively near a dragon's crown
+ * ONLY when wounded or recently struck (zero HUD clutter over study timer!).
+ */
+export function drawDragonVitalityArc(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  hpFrac: number, // 0..1
+  visibility: number, // 0..1 fade
+  scale: number,
+  tone: "azure" | "jade",
+  isDark: boolean
+) {
+  if (visibility <= 0.02 || hpFrac <= 0) return;
+  const clamped = Math.max(0, Math.min(1, hpFrac));
+  const w = 52 * scale;
+  const h = 4.2 * scale;
+  const bx = x - w * 0.5;
+  const by = y - 42 * scale;
+  const isCritical = clamped <= 0.3;
+  const isWounded = clamped <= 0.6;
+
+  ctx.save();
+  ctx.globalAlpha = visibility * 0.92;
+
+  // Sleek recessed glass track
+  ctx.fillStyle = isDark ? "rgba(10, 22, 38, 0.72)" : "rgba(15, 23, 42, 0.18)";
+  ctx.beginPath();
+  ctx.roundRect(bx - 1, by - 1, w + 2, h + 2, 3);
+  ctx.fill();
+
+  // Dynamic elemental -> coral-wounded -> crimson-critical fill
+  const fillCol = isCritical
+    ? "#F43F5E"
+    : isWounded
+      ? "#FB7185"
+      : tone === "jade"
+        ? "#10B981"
+        : "#0EA5E9";
+  ctx.fillStyle = fillCol;
+  ctx.beginPath();
+  ctx.roundRect(bx, by, Math.max(2, w * clamped), h, 2.5);
+  ctx.fill();
+
+  // Tiny status tag when Trọng Thương (Critical)
+  if (isCritical) {
+    ctx.font = `600 ${Math.round(9.5 * scale)}px "Be Vietnam Pro", system-ui, sans-serif`;
+    ctx.textAlign = "center";
+    ctx.fillStyle = isDark ? "#FDA4AF" : "#BE123C";
+    ctx.fillText("TRỌNG THƯƠNG", x, by - 5 * scale);
+  }
+  ctx.restore();
+}
+
+/**
+ * Luminous Elemental Spirit Soul Core + 5-second clockwise Resurrection Rune Ring
+ * hovering while a defeated dragon regenerates to burst back into battle!
+ */
+export function drawRevivalSpiritCore(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  progress: number, // 0..1 over exact 5.0 seconds
+  remainingSec: number,
+  scale: number,
+  time: number,
+  tone: "azure" | "jade",
+  isDark: boolean
+) {
+  const isJade = tone === "jade";
+  const r = (24 + progress * 14 + Math.sin(time * 7) * 2.5) * scale;
+  const ringR = (38 + progress * 8) * scale;
+
+  ctx.save();
+  ctx.translate(x, y);
+
+  // Soft rising spirit halo
+  const halo = ctx.createRadialGradient(0, 0, 0, 0, 0, ringR * 1.9);
+  halo.addColorStop(0, "rgba(255, 255, 255, 0.96)");
+  halo.addColorStop(
+    0.35,
+    isJade
+      ? `rgba(52, 211, 153, ${(0.45 + progress * 0.4).toFixed(3)})`
+      : `rgba(56, 189, 248, ${(0.45 + progress * 0.4).toFixed(3)})`
+  );
+  halo.addColorStop(1, "rgba(14, 165, 233, 0)");
+  ctx.fillStyle = halo;
+  ctx.beginPath();
+  ctx.arc(0, 0, ringR * 1.9, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Faint full rune circle track
+  ctx.beginPath();
+  ctx.arc(0, 0, ringR, 0, Math.PI * 2);
+  ctx.strokeStyle = isDark ? "rgba(255, 255, 255, 0.16)" : "rgba(15, 23, 42, 0.14)";
+  ctx.lineWidth = 2.4 * scale;
+  ctx.stroke();
+
+  // Glowing clockwise 5-second regeneration arc
+  const startA = -Math.PI * 0.5;
+  ctx.beginPath();
+  ctx.arc(0, 0, ringR, startA, startA + Math.PI * 2 * Math.max(0.02, Math.min(1, progress)));
+  ctx.strokeStyle = isJade ? (isDark ? "#6EE7B7" : "#059669") : isDark ? "#7DD3FC" : "#0284C7";
+  ctx.lineWidth = 3.2 * scale;
+  ctx.lineCap = "round";
+  ctx.stroke();
+
+  // Rotating inner spirit diamond
+  ctx.save();
+  ctx.rotate(time * (1.8 + progress * 4.5));
+  ctx.fillStyle = "#FFFFFF";
+  ctx.beginPath();
+  ctx.moveTo(0, -r * 0.62);
+  ctx.lineTo(r * 0.36, 0);
+  ctx.lineTo(0, r * 0.62);
+  ctx.lineTo(-r * 0.36, 0);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+
+  // Crisp countdown whisper beneath spirit orb ("Hồi sinh 3.2s")
+  ctx.font = `600 ${Math.round(10.5 * scale)}px "JetBrains Mono", "Be Vietnam Pro", monospace`;
+  ctx.textAlign = "center";
+  ctx.fillStyle = isJade
+    ? isDark
+      ? "#A7F3D0"
+      : "#047857"
+    : isDark
+      ? "#BAE6FD"
+      : "#0369A1";
+  ctx.fillText(`HỒI SINH ${Math.max(0, remainingSec).toFixed(1)}s`, 0, ringR + 17 * scale);
+
+  ctx.restore();
+}

@@ -15,8 +15,10 @@ import {
   drawCalligraphicWindRibbon,
   drawCelestialMeteor,
   drawDimensionSlash,
+  drawDragonVitalityArc,
   drawFractalBolt,
   drawJawChargeOrb,
+  drawRevivalSpiritCore,
   populateFractalBolt,
   type FractalBolt,
 } from "@/lib/dragonVfx2d";
@@ -128,15 +130,18 @@ const HEAD_RIGID_SEGS = DRAGON_HEAD_RIGID_SEGS;
 const NECK_BLEND_SEGS = 5;
 const WHISKER_NODES = 12;
 
-const PARTICLE_POOL = 150;
-const SHOCKWAVE_POOL = 12;
-const BOLT_POOL = 16;
-const PROJECTILE_POOL = 20;
-const FLARE_POOL = 10;
-const WIND_ARC_POOL = 10;
-const WIND_RIBBON_POOL = 16;
-const METEOR_POOL = 10;
+const PARTICLE_POOL = 200;
+const SHOCKWAVE_POOL = 16;
+const BOLT_POOL = 22;
+const PROJECTILE_POOL = 24;
+const FLARE_POOL = 14;
+const WIND_ARC_POOL = 12;
+const WIND_RIBBON_POOL = 24;
+const METEOR_POOL = 12;
 const SLASH_POOL = 8;
+const ROAMING_CYCLONE_POOL = 4;
+const DRAGON_MAX_HP = 300;
+const REVIVE_DURATION = 5.0;
 
 const AZURE_SPINE_Y = 0.5738;
 const JADE_SPINE_Y = 0.5604;
@@ -192,10 +197,24 @@ interface DragonRig {
   loopTheta: number;
   breathActive: number;
   breathLen: number;
+  // Real Combat Vitality: Healthy -> Bị Thương -> Trọng Thương -> Tử Vong -> 5s Hồi Sinh!
+  hp: number;
+  maxHp: number;
+  hpShowTimer: number;
+  hurtCooldown: number;
+  woundSmokeAcc: number;
+  alive: boolean;
+  deadElapsed: number;
+  spiritX: number;
+  spiritY: number;
+  reviveGlow: number;
+  reviveSealAlpha: number;
+  reviveSealX: number;
+  reviveSealY: number;
   ghosts: GhostSnapshot[];
 }
 
-type ParticleKind = "cloud" | "spark" | "crystal" | "petal" | "shard";
+type ParticleKind = "cloud" | "spark" | "crystal" | "petal" | "shard" | "blood_spark" | "dark_smoke";
 
 interface FxParticle {
   active: boolean;
@@ -300,6 +319,19 @@ interface DimensionSlash {
   tone: VfxTone;
 }
 
+interface RoamingCyclone {
+  active: boolean;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  age: number;
+  life: number;
+  scale: number;
+  tilt: number;
+  tone: VfxTone;
+}
+
 function wrapAngle(a: number): number {
   while (a > Math.PI) a -= Math.PI * 2;
   while (a < -Math.PI) a += Math.PI * 2;
@@ -384,6 +416,19 @@ function createRig(
     loopTheta: 0,
     breathActive: 0,
     breathLen: 280,
+    hp: DRAGON_MAX_HP,
+    maxHp: DRAGON_MAX_HP,
+    hpShowTimer: 0,
+    hurtCooldown: 0,
+    woundSmokeAcc: 0,
+    alive: true,
+    deadElapsed: 0,
+    spiritX: startX,
+    spiritY: startY,
+    reviveGlow: 0,
+    reviveSealAlpha: 0,
+    reviveSealX: startX,
+    reviveSealY: startY,
     ghosts,
   };
 }
@@ -557,8 +602,11 @@ export const AzureDragonPet: React.FC = React.memo(() => {
     let particleAcc = 0;
     let clashCooldown = 0;
 
-    // Smooth atmospheric storm state (0 during calm flight — ZERO clutter!)
-    let stormCloudLevel = 0;
+    // Living atmospheric storm state (brooding storm clouds, wind gusts & crackling thunder!)
+    let stormCloudLevel = 0.62;
+    let ambientWindAcc = 0;
+    let ambientThunderTimer = 1.6;
+    let stormWindDir = -0.18;
     let skyFlash = 0;
     let skyFlashX = vw * 0.5;
     let skyFlashTone: VfxTone = "azure";
@@ -727,6 +775,18 @@ export const AzureDragonPet: React.FC = React.memo(() => {
       shattered: false,
       owner: "azure",
       tone: "azure",
+    }));
+    const roamingCyclones: RoamingCyclone[] = Array.from({ length: ROAMING_CYCLONE_POOL }, () => ({
+      active: false,
+      x: 0,
+      y: 0,
+      vx: 0,
+      vy: 0,
+      age: 0,
+      life: 3.2,
+      scale: 1,
+      tilt: 0,
+      tone: "jade",
     }));
 
     // ------------------------------------------------------------------------
@@ -1006,6 +1066,144 @@ export const AzureDragonPet: React.FC = React.memo(() => {
       return -1;
     };
 
+    const spawnRoamingCyclone = (
+      x: number,
+      y: number,
+      vx: number,
+      vy: number,
+      scale: number,
+      tone: VfxTone,
+      life = 3.2
+    ) => {
+      for (let i = 0; i < ROAMING_CYCLONE_POOL; i++) {
+        const cy = roamingCyclones[i];
+        if (!cy.active) {
+          cy.active = true;
+          cy.x = x;
+          cy.y = y;
+          cy.vx = vx;
+          cy.vy = vy;
+          cy.age = 0;
+          cy.life = life;
+          cy.scale = scale;
+          cy.tilt = Math.max(-0.2, Math.min(0.2, vx / 820));
+          cy.tone = tone;
+          return;
+        }
+      }
+    };
+
+    /** Real Combat Damage -> Bị Thương (<=60%) -> Trọng Thương (<=30%) -> Tử Vong (0%) -> 5s Hồi Sinh! */
+    const damageDragon = (
+      victim: DragonRig,
+      attacker: DragonRig,
+      amount: number,
+      hitX: number,
+      hitY: number,
+      scale: number
+    ) => {
+      if (!victim.alive || victim.reviveGlow > 0.35 || victim.hurtCooldown > 0 || amount <= 0) return;
+      const prevHp = victim.hp;
+      victim.hp = Math.max(0, victim.hp - amount);
+      victim.hurtCooldown = 0.45;
+      victim.hitFlash = Math.min(1, 0.65 + amount * 0.012);
+      victim.hpShowTimer = 3.4;
+
+      const sparkCount = Math.min(14, 4 + Math.round(amount * 0.35));
+      for (let k = 0; k < sparkCount; k++) {
+        const a = Math.random() * Math.PI * 2;
+        const spd = (110 + Math.random() * 220) * scale;
+        spawnParticle(
+          hitX,
+          hitY,
+          Math.cos(a) * spd,
+          Math.sin(a) * spd,
+          k < 3 ? (20 + Math.random() * 16) * scale : (3.2 + Math.random() * 3.8) * scale,
+          k < 3 ? 0.65 + Math.random() * 0.35 : 0.45 + Math.random() * 0.35,
+          k < 3 ? "dark_smoke" : "blood_spark",
+          victim.tone
+        );
+      }
+
+      const criticalHp = victim.maxHp * 0.3;
+      if (prevHp > criticalHp && victim.hp <= criticalHp && victim.hp > 0) {
+        spawnShockwave(victim.x, victim.y, 160 * scale, 0.58, victim.tone);
+        spawnFlare(victim.x, victim.y, 44 * scale, "clash");
+        if (currentPhase === "aerial_duel") {
+          assignDuelBehavior(victim, attacker, "flee");
+        }
+      }
+
+      if (victim.hp <= 0) {
+        victim.alive = false;
+        victim.deadElapsed = 0;
+        victim.breathActive = 0;
+        victim.jawCharge = 0;
+        victim.chargeGlow = 0;
+        victim.spiritX = Math.max(vw * 0.18, Math.min(vw * 0.82, victim.x));
+        victim.spiritY = Math.max(vh * 0.24, Math.min(vh * 0.62, victim.y));
+
+        spawnSkyThunderAt(victim.x, victim.y, scale * 1.25, attacker.tone, 1.25);
+        triggerCleanClash(victim.x, victim.y, scale, 1.5);
+        for (let k = 0; k < 22; k++) {
+          const a = Math.random() * Math.PI * 2;
+          const spd = (80 + Math.random() * 260) * scale;
+          spawnParticle(
+            victim.x,
+            victim.y,
+            Math.cos(a) * spd,
+            Math.sin(a) * spd - 35,
+            k < 6 ? (28 + Math.random() * 20) * scale : (4.0 + Math.random() * 4.2) * scale,
+            0.85 + Math.random() * 0.75,
+            k < 6 ? "dark_smoke" : k < 15 ? "blood_spark" : victim.tone === "jade" ? "petal" : "crystal",
+            victim.tone
+          );
+        }
+      }
+    };
+
+    /** Imperial Resurrection after exact 5.0 seconds: Sky-Thunder + Sacred Seal + Rebirth Tornado! */
+    const resurrectDragon = (rig: DragonRig, rival: DragonRig, scale: number, segLen: number) => {
+      rig.alive = true;
+      rig.hp = rig.maxHp;
+      rig.deadElapsed = 0;
+      rig.reviveGlow = 1.0;
+      rig.hitFlash = 1.0;
+      rig.hpShowTimer = 2.4;
+      rig.reviveSealAlpha = 1.0;
+      rig.reviveSealX = rig.spiritX;
+      rig.reviveSealY = rig.spiritY;
+
+      const aim = Math.atan2(rival.y - rig.spiritY, rival.x - rig.spiritX);
+      rig.x = rig.spiritX;
+      rig.y = rig.spiritY;
+      rig.angle = aim;
+      rig.speed = 680 * scale;
+      rig.bellyTarget = Math.cos(aim) >= 0 ? 1 : -1;
+      rig.bellySign = rig.bellyTarget;
+      for (let i = 0; i < SEGMENTS; i++) {
+        rig.spine[i].x = rig.x - Math.cos(aim) * segLen * i;
+        rig.spine[i].y = rig.y - Math.sin(aim) * segLen * i;
+        rig.spine[i].angle = aim;
+      }
+
+      spawnSkyThunderAt(rig.spiritX, rig.spiritY, scale * 1.2, rig.tone, 1.2);
+      spawnRoamingCyclone(
+        rig.spiritX,
+        rig.spiritY,
+        Math.cos(aim) * 110 * scale,
+        Math.sin(aim) * 60 * scale,
+        scale * 1.22,
+        rig.tone,
+        2.8
+      );
+      emitDragonSlipstream(rig.spiritX, rig.spiritY, aim, 6, scale, rig.tone);
+      assignDuelBehavior(rig, rival, "ambush");
+      if (currentPhase !== "aerial_duel") {
+        setPhase("aerial_duel", false);
+      }
+    };
+
     const captureGhost = (rig: DragonRig) => {
       for (let g = 0; g < rig.ghosts.length; g++) {
         const snap = rig.ghosts[g];
@@ -1073,7 +1271,7 @@ export const AzureDragonPet: React.FC = React.memo(() => {
 
       if (style === "arc") {
         spawnLightning(jaw.x, jaw.y, target.x, target.y, 2.3 * scale, shooter.tone, false);
-        target.hitFlash = 0.65;
+        damageDragon(target, shooter, 14, target.x, target.y, scale);
         spawnFlare(target.x, target.y, 34 * scale, shooter.tone);
         return;
       }
@@ -1508,11 +1706,27 @@ export const AzureDragonPet: React.FC = React.memo(() => {
         rig.jawCharge = rig.fireCooldown < 0.3 ? (0.3 - rig.fireCooldown) / 0.3 : 0;
         const leadX = rival.x + Math.cos(rival.angle) * 70;
         const leadY = rival.y + Math.sin(rival.angle) * 70;
-        steerDragon(rig, leadX, leadY, 700 * scale, 6.6, dt, segLen, scale);
+        const speedMul = rig.hp / rig.maxHp <= 0.3 ? 0.84 : 1.0;
+        steerDragon(rig, leadX, leadY, 700 * scale * speedMul, 6.6, dt, segLen, scale);
         if (rig.fireCooldown <= 0) {
-          rig.fireCooldown = 1.8;
+          rig.fireCooldown = 1.65;
           rig.jawCharge = 0;
-          fireFromJaw(rig, rival, scale, "spread");
+          if (Math.random() < 0.32) {
+            const aim = Math.atan2(rival.y - rig.y, rival.x - rig.x);
+            const jaw = getJaw(rig, scale);
+            spawnRoamingCyclone(
+              jaw.x,
+              jaw.y,
+              Math.cos(aim) * 210 * scale,
+              Math.sin(aim) * 140 * scale,
+              scale * 1.05,
+              rig.tone,
+              3.0
+            );
+            emitDragonSlipstream(jaw.x, jaw.y, aim, 3, scale, rig.tone);
+          } else {
+            fireFromJaw(rig, rival, scale, "spread");
+          }
         }
         if (rig.behaviorTimer <= 0) {
           assignDuelBehavior(rig, rival, Math.random() < 0.55 ? "loop_dance" : "strafe_breath");
@@ -1560,10 +1774,10 @@ export const AzureDragonPet: React.FC = React.memo(() => {
             const distR = Math.hypot(rival.x - rig.x, rival.y - rig.y);
             if (distR < rig.breathLen + 55 && diffAim < 0.45) {
               if (rival.hitFlash < 0.2) {
-                rival.hitFlash = 0.72;
+                damageDragon(rival, rig, 16, rival.x, rival.y, scale);
                 spawnFlare(rival.x, rival.y, 38 * scale, rig.tone);
               }
-              if (rival.behavior !== "flee" && rival.behavior !== "dodge") {
+              if (rival.alive && rival.behavior !== "flee" && rival.behavior !== "dodge") {
                 assignDuelBehavior(rival, rig, "flee");
               }
             }
@@ -1633,8 +1847,9 @@ export const AzureDragonPet: React.FC = React.memo(() => {
       const scale = dLen / 480;
       const segLen = dLen / (SEGMENTS - 1);
 
-      // Reset per-frame GPU overlay descriptors (rendered ONLY when causally active!)
-      let stormCloudTarget = 0;
+      // Reset per-frame GPU overlay descriptors & keep vibrant storm atmosphere alive!
+      let stormCloudTarget = 0.58;
+      let stormGaleRate = 6.5;
       let beamFirePower = 0;
       let beamReach = 0;
       let beamClashX = vw * 0.5;
@@ -1652,12 +1867,118 @@ export const AzureDragonPet: React.FC = React.memo(() => {
       let riftTone: VfxTone = "azure";
       let pearlVisible = 0;
 
+      // Update vitality timers, wound smoke/sparks, death dissolution & exact 5.0s revival countdown!
+      const updateVitality = (rig: DragonRig, rival: DragonRig) => {
+        rig.hpShowTimer = Math.max(0, rig.hpShowTimer - dt);
+        rig.hurtCooldown = Math.max(0, rig.hurtCooldown - dt);
+        rig.reviveGlow = Math.max(0, rig.reviveGlow - dt * 1.15);
+        rig.reviveSealAlpha = Math.max(0, rig.reviveSealAlpha - dt * 1.1);
+
+        if (!rig.alive) {
+          rig.deadElapsed += dt;
+          if (rig.deadElapsed < 1.5) {
+            rig.x += Math.cos(rig.angle) * 45 * dt;
+            rig.y += 42 * dt;
+            rig.spine[0].x = rig.x;
+            rig.spine[0].y = rig.y;
+            for (let i = 1; i < SEGMENTS; i++) {
+              const prev = rig.spine[i - 1];
+              const cur = rig.spine[i];
+              const ang = Math.atan2(prev.y - cur.y, prev.x - cur.x);
+              cur.x = prev.x - Math.cos(ang) * segLen;
+              cur.y = prev.y - Math.sin(ang) * segLen + 8 * dt;
+              cur.angle = ang;
+            }
+            if (Math.random() < dt * 24) {
+              const idx = Math.floor(Math.random() * SEGMENTS);
+              const sn = rig.spine[idx];
+              spawnParticle(
+                sn.x,
+                sn.y,
+                (Math.random() - 0.5) * 30,
+                -45 - Math.random() * 55,
+                (3.2 + Math.random() * 3.5) * scale,
+                0.75 + Math.random() * 0.45,
+                Math.random() < 0.5 ? "blood_spark" : "spark",
+                rig.tone
+              );
+            }
+          } else {
+            if (Math.random() < dt * 12) {
+              const ang = Math.random() * Math.PI * 2;
+              const rad = (52 + Math.random() * 48) * scale;
+              spawnParticle(
+                rig.spiritX + Math.cos(ang) * rad,
+                rig.spiritY + Math.sin(ang) * rad,
+                -Math.cos(ang) * 75 * scale,
+                -Math.sin(ang) * 75 * scale,
+                (2.4 + Math.random() * 2.4) * scale,
+                0.55,
+                "spark",
+                rig.tone
+              );
+            }
+          }
+          if (rig.deadElapsed >= REVIVE_DURATION) {
+            resurrectDragon(rig, rival, scale, segLen);
+          }
+          return;
+        }
+
+        const hpFrac = rig.hp / rig.maxHp;
+        if (hpFrac <= 0.6) {
+          const isCritical = hpFrac <= 0.3;
+          rig.woundSmokeAcc += dt * (isCritical ? 24 : 9);
+          while (rig.woundSmokeAcc >= 1) {
+            rig.woundSmokeAcc -= 1;
+            const idx = 8 + Math.floor(Math.random() * 24);
+            const n = rig.spine[idx];
+            const isSpark = Math.random() < (isCritical ? 0.58 : 0.45);
+            spawnParticle(
+              n.x + (Math.random() - 0.5) * 18 * scale,
+              n.y + (Math.random() - 0.5) * 18 * scale,
+              -Math.cos(n.angle) * 28 + (Math.random() - 0.5) * 45,
+              -Math.sin(n.angle) * 28 + (isSpark ? 35 : -24),
+              isSpark
+                ? (2.6 + Math.random() * 3.0) * scale
+                : (16 + Math.random() * 18) * scale,
+              isSpark ? 0.48 + Math.random() * 0.34 : 0.72 + Math.random() * 0.42,
+              isSpark ? "blood_spark" : "dark_smoke",
+              rig.tone
+            );
+          }
+        }
+      };
+      updateVitality(azure, jade);
+      updateVitality(jade, azure);
+
+      const bothAlive = azure.alive && jade.alive;
+
       // =====================================================================
-      // 1) EXECUTE ACTIVE CAUSAL AAA SKILL (3-BEAT CHOREOGRAPHY)
+      // 1) EXECUTE ACTIVE CAUSAL AAA SKILL (OR VICTORY STORM PATROL IF 1 FALLEN)
       // =====================================================================
-      if (currentPhase === "aerial_duel") {
-        // Chiêu I: Clean martial-arts duel (calm clear sky, zero ambient spam!)
-        stormCloudTarget = 0;
+      if (!bothAlive) {
+        stormCloudTarget = 0.88;
+        stormGaleRate = 12;
+        const victor = azure.alive ? azure : jade;
+        const fallen = azure.alive ? jade : azure;
+        if (victor.alive) {
+          victor.breathActive = 0;
+          victor.jawCharge = 0;
+          victor.chargeGlow = 0.42;
+          const orb = globalTime * 1.45;
+          const tx = vw * 0.52 + Math.cos(orb) * (vw * 0.32);
+          const ty = vh * 0.24 + Math.sin(orb * 1.6) * (vh * 0.08);
+          steerDragon(victor, tx, ty, 490 * scale, 5.2, dt, segLen, scale);
+        }
+        if (fallen.deadElapsed > 4.2 && Math.random() < dt * 3.5) {
+          skyFlash = 0.45;
+          skyFlashX = fallen.spiritX;
+          skyFlashTone = fallen.tone;
+        }
+      } else if (currentPhase === "aerial_duel") {
+        stormCloudTarget = 0.62;
+        stormGaleRate = 8.5;
         runDuelAgent(azure, jade, dt, segLen, scale);
         runDuelAgent(jade, azure, dt, segLen, scale);
       } else if (currentPhase === "beam_clash") {
@@ -1685,7 +2006,8 @@ export const AzureDragonPet: React.FC = React.memo(() => {
             jade.jawCharge = ch;
             azure.chargeGlow = ch * 0.85;
             jade.chargeGlow = ch * 0.85;
-            stormCloudTarget = ch * 0.35;
+            stormCloudTarget = 0.68 + ch * 0.2;
+            stormGaleRate = 10;
           } else if (ready && u >= 0.28) {
             // Beat 2: Causal Release — Beams visibly shoot OUTWARD from jaws until meeting!
             azure.jawCharge = 0.75;
@@ -1694,7 +2016,8 @@ export const AzureDragonPet: React.FC = React.memo(() => {
             beamFirePower = Math.sin(((u - 0.28) / 0.5) * Math.PI);
             azure.chargeGlow = 0.9;
             jade.chargeGlow = 0.9;
-            stormCloudTarget = 0.55;
+            stormCloudTarget = 0.88;
+            stormGaleRate = 14;
 
             const aJaw = getJaw(azure, scale);
             const jJaw = getJaw(jade, scale);
@@ -1733,10 +2056,10 @@ export const AzureDragonPet: React.FC = React.memo(() => {
             }
           }
         } else {
-          // Beat 3: Overpowering Climax Explosion -> Clean Recovery Glide!
+          // Beat 3: Overpowering Climax Explosion -> Real Damage to Loser!
           azure.jawCharge = 0;
           jade.jawCharge = 0;
-          stormCloudTarget = 0;
+          stormCloudTarget = 0.64;
           if (!beamEndBoomFired) {
             beamEndBoomFired = true;
             const aJaw = getJaw(azure, scale);
@@ -1745,13 +2068,18 @@ export const AzureDragonPet: React.FC = React.memo(() => {
             const winner = beamWinner === "azure" ? azure : jade;
             const ex = beamWinner === "azure" ? jJaw.x : aJaw.x;
             const ey = beamWinner === "azure" ? jJaw.y : aJaw.y;
-            loser.hitFlash = 1.0;
+            spawnSkyThunderAt(ex, ey, scale * 1.1, winner.tone, 1.05);
             triggerCleanClash(ex, ey, scale, 1.4);
-            assignDuelBehavior(loser, winner, "flee");
-            assignDuelBehavior(winner, loser, "loop_dance");
+            damageDragon(loser, winner, 28, ex, ey, scale);
+            if (loser.alive) {
+              assignDuelBehavior(loser, winner, "flee");
+              assignDuelBehavior(winner, loser, "loop_dance");
+            }
           }
-          runDuelAgent(azure, jade, dt, segLen, scale);
-          runDuelAgent(jade, azure, dt, segLen, scale);
+          if (azure.alive && jade.alive) {
+            runDuelAgent(azure, jade, dt, segLen, scale);
+            runDuelAgent(jade, azure, dt, segLen, scale);
+          }
         }
       } else if (currentPhase === "thunder_judgment") {
         // Chiêu III: Thiên Lôi Giáng Thế — Leader Bolt UP from Caster's Antlers -> 3 Telegraphed Targeted Strikes!
@@ -1823,8 +2151,11 @@ export const AzureDragonPet: React.FC = React.memo(() => {
             if (thunderTelegraphTimer <= 0) {
               thunderTelegraphActive = false;
               spawnSkyThunderAt(thunderTargetX, thunderTargetY, scale * 1.08, caster.tone, 1.05);
-              if (Math.hypot(target.x - thunderTargetX, target.y - thunderTargetY) < 110 * scale) {
-                target.hitFlash = 0.9;
+              const d = Math.hypot(target.x - thunderTargetX, target.y - thunderTargetY);
+              if (d < 130 * scale) {
+                damageDragon(target, caster, 22, target.x, target.y, scale);
+              } else if (d < 230 * scale) {
+                damageDragon(target, caster, 10, target.x, target.y, scale);
               }
             }
           }
@@ -1844,8 +2175,8 @@ export const AzureDragonPet: React.FC = React.memo(() => {
             );
           }
         } else {
-          // Beat 3: Clean recovery — clouds clear!
-          stormCloudTarget = 0;
+          // Beat 3: Clean recovery
+          stormCloudTarget = 0.62;
           caster.jawCharge = 0;
           caster.chargeGlow = 0.2;
           runDuelAgent(azure, jade, dt, segLen, scale);
@@ -1853,7 +2184,8 @@ export const AzureDragonPet: React.FC = React.memo(() => {
         }
       } else if (currentPhase === "dimension_slash") {
         // Chiêu IV: Thập Tự Đoạn Không — Dragon Flight Path PHYSICALLY Carves the Dimension Slash Scar!
-        stormCloudTarget = 0;
+        stormCloudTarget = 0.66;
+        stormGaleRate = 12;
         azure.breathActive = 0;
         jade.breathActive = 0;
 
@@ -1944,6 +2276,9 @@ export const AzureDragonPet: React.FC = React.memo(() => {
                 spawnShockwave(mx, my, 175 * scale, 0.58, sl.tone);
                 spawnLightning(sl.x0, sl.y0, sl.x1, sl.y1, 2.2 * scale, sl.tone, false);
                 camShake = Math.max(camShake, 4.0 * scale);
+                const victim = sl.owner === "azure" ? jade : azure;
+                const attacker = sl.owner === "azure" ? azure : jade;
+                damageDragon(victim, attacker, 9, victim.x, victim.y, scale);
               }
             }
           }
@@ -1958,7 +2293,8 @@ export const AzureDragonPet: React.FC = React.memo(() => {
         const trapped = skillCaster === "azure" ? jade : azure;
         caster.breathActive = 0;
         trapped.breathActive = 0;
-        stormCloudTarget = 0;
+        stormCloudTarget = 0.65;
+        stormGaleRate = 9;
 
         if (u < 0.76) {
           // Track trapped dragon smoothly while keeping seal cleanly centered on the trapped rival!
@@ -2011,12 +2347,14 @@ export const AzureDragonPet: React.FC = React.memo(() => {
           trapped.jawCharge = 0;
           if (!sealBroken) {
             sealBroken = true;
-            trapped.hitFlash = 0.7;
-            caster.hitFlash = 0.6;
+            spawnSkyThunderAt(trapped.x, trapped.y, scale * 1.05, trapped.tone, 1.0);
             triggerCleanClash(trapped.x, trapped.y, scale, 1.45);
+            damageDragon(caster, trapped, 20, caster.x, caster.y, scale);
             emitDragonSlipstream(trapped.x, trapped.y, trapped.angle, 4, scale, trapped.tone);
-            assignDuelBehavior(trapped, caster, "ambush");
-            assignDuelBehavior(caster, trapped, "flee");
+            if (caster.alive) {
+              assignDuelBehavior(trapped, caster, "ambush");
+              assignDuelBehavior(caster, trapped, "flee");
+            }
           }
           runDuelAgent(azure, jade, dt, segLen, scale);
           runDuelAgent(jade, azure, dt, segLen, scale);
@@ -2029,7 +2367,8 @@ export const AzureDragonPet: React.FC = React.memo(() => {
         if (u < 0.38) {
           // Beat 1: Both dragons whip into tight vertical coils -> tornadoes physically grow AROUND their bodies!
           const grow = Math.min(1, u / 0.34);
-          stormCloudTarget = grow * 0.62;
+          stormCloudTarget = 0.65 + grow * 0.25;
+          stormGaleRate = 13;
           const leftAnchorX = vw * 0.26;
           const rightAnchorX = vw * 0.76;
           const anchorY = vh * 0.44;
@@ -2119,6 +2458,12 @@ export const AzureDragonPet: React.FC = React.memo(() => {
             cycMerged = true;
             spawnSkyThunderAt(cycMergeX, cycMergeY, scale * 1.12, "clash", 1.1);
             triggerCleanClash(cycMergeX, cycMergeY, scale, 1.3);
+            const closer =
+              Math.hypot(azure.x - cycMergeX, azure.y - cycMergeY) <
+              Math.hypot(jade.x - cycMergeX, jade.y - cycMergeY)
+                ? azure
+                : jade;
+            damageDragon(closer, closer === azure ? jade : azure, 24, closer.x, closer.y, scale);
           }
           runDuelAgent(azure, jade, dt, segLen, scale);
           runDuelAgent(jade, azure, dt, segLen, scale);
@@ -2185,7 +2530,7 @@ export const AzureDragonPet: React.FC = React.memo(() => {
           }
         } else {
           // Beat 3: Clean Rift Closure & Recovery
-          stormCloudTarget = 0;
+          stormCloudTarget = 0.6;
           caster.jawCharge = 0;
           caster.chargeGlow = 0.2;
           runDuelAgent(azure, jade, dt, segLen, scale);
@@ -2195,7 +2540,8 @@ export const AzureDragonPet: React.FC = React.memo(() => {
         // Chiêu VIII: `pearl_convergence` — Song Long Tranh Châu (Midpoint Manifestation + Jaw-to-Pearl Channels!)
         azure.breathActive = 0;
         jade.breathActive = 0;
-        stormCloudTarget = 0;
+        stormCloudTarget = 0.64;
+        stormGaleRate = 9;
         pearlVisible = Math.sin(u * Math.PI);
         pearlX += (vw * 0.52 - pearlX) * dt * 0.35;
         pearlY += (vh * 0.38 - pearlY) * dt * 0.35;
@@ -2242,7 +2588,10 @@ export const AzureDragonPet: React.FC = React.memo(() => {
         } else {
           if (!pearlClimaxFired) {
             pearlClimaxFired = true;
+            spawnSkyThunderAt(pearlX, pearlY, scale * 1.05, "clash", 1.0);
             triggerCleanClash(pearlX, pearlY, scale, 1.25);
+            const victim = Math.random() < 0.5 ? azure : jade;
+            damageDragon(victim, victim === azure ? jade : azure, 18, victim.x, victim.y, scale);
           }
           runDuelAgent(azure, jade, dt, segLen, scale);
           runDuelAgent(jade, azure, dt, segLen, scale);
@@ -2254,22 +2603,26 @@ export const AzureDragonPet: React.FC = React.memo(() => {
       // =====================================================================
       const headDist = Math.hypot(azure.x - jade.x, azure.y - jade.y);
       if (
+        bothAlive &&
         headDist < 125 * scale &&
         clashCooldown <= 0 &&
         currentPhase !== "beam_clash" &&
         currentPhase !== "domain_seal"
       ) {
         clashCooldown = 1.2;
-        azure.hitFlash = 0.85;
-        jade.hitFlash = 0.85;
-        triggerCleanClash((azure.x + jade.x) * 0.5, (azure.y + jade.y) * 0.5, scale, 1.0);
-        if (currentPhase === "aerial_duel") {
-          if (Math.random() < 0.5) {
-            assignDuelBehavior(azure, jade, "flee");
-            assignDuelBehavior(jade, azure, "hunt");
-          } else {
+        const cx = (azure.x + jade.x) * 0.5;
+        const cy = (azure.y + jade.y) * 0.5;
+        triggerCleanClash(cx, cy, scale, 1.0);
+        const azWins = azure.speed >= jade.speed;
+        damageDragon(azWins ? jade : azure, azWins ? azure : jade, 14, cx, cy, scale);
+        damageDragon(azWins ? azure : jade, azWins ? jade : azure, 7, cx, cy, scale);
+        if (currentPhase === "aerial_duel" && azure.alive && jade.alive) {
+          if (azWins) {
             assignDuelBehavior(jade, azure, "flee");
             assignDuelBehavior(azure, jade, "hunt");
+          } else {
+            assignDuelBehavior(azure, jade, "flee");
+            assignDuelBehavior(jade, azure, "hunt");
           }
         }
       }
@@ -2322,13 +2675,16 @@ export const AzureDragonPet: React.FC = React.memo(() => {
         }
         if (intercepted) continue;
 
-        const hitDist = Math.min(
-          Math.hypot(pr.x - target.x, pr.y - target.y),
-          Math.hypot(pr.x - target.spine[14].x, pr.y - target.spine[14].y)
-        );
+        const hitDist = target.alive
+          ? Math.min(
+              Math.hypot(pr.x - target.x, pr.y - target.y),
+              Math.hypot(pr.x - target.spine[14].x, pr.y - target.spine[14].y)
+            )
+          : 9999;
         if (hitDist < 58 * scale) {
           pr.active = false;
-          target.hitFlash = 0.85;
+          const shooter = pr.owner === "azure" ? azure : jade;
+          damageDragon(target, shooter, 12, pr.x, pr.y, scale);
           spawnFlare(pr.x, pr.y, 38 * scale, pr.owner);
           spawnShockwave(pr.x, pr.y, 125 * scale, 0.54, pr.owner);
           for (let s = 0; s < 6; s++) {
@@ -2367,12 +2723,17 @@ export const AzureDragonPet: React.FC = React.memo(() => {
           );
         }
         const rival = m.owner === "azure" ? jade : azure;
-        const hitRival = Math.hypot(m.x - rival.x, m.y - rival.y) < 76 * scale;
+        const hitRival = rival.alive && Math.hypot(m.x - rival.x, m.y - rival.y) < 76 * scale;
         const outOfBounds = m.x < -120 || m.x > vw + 120 || m.y < -120 || m.y > vh + 80;
         if (outOfBounds || hitRival || (m.vy > 0 && m.y >= m.targetY)) {
           m.active = false;
           if (!outOfBounds) {
-            if (hitRival) rival.hitFlash = 0.92;
+            const shooter = m.owner === "azure" ? azure : jade;
+            if (hitRival) {
+              damageDragon(rival, shooter, 18, m.x, m.y, scale);
+            } else if (rival.alive && Math.hypot(m.x - rival.x, m.y - rival.y) < 160 * scale) {
+              damageDragon(rival, shooter, 8, rival.x, rival.y, scale);
+            }
             spawnFlare(m.x, m.y, 48 * scale, m.tone);
             spawnShockwave(m.x, m.y, 175 * scale, 0.62, m.tone);
             camShake = Math.max(camShake, 3.0 * scale);
@@ -2404,11 +2765,67 @@ export const AzureDragonPet: React.FC = React.memo(() => {
         }
       }
 
-      // Smooth storm cloud transitions (clears back to 0 when no storm skill is active!)
-      stormCloudLevel += (stormCloudTarget - stormCloudLevel) * Math.min(1, dt * 2.4);
+      // Living storm atmosphere: brooding clouds, sweeping calligraphic gale gusts & periodic distant thunder!
+      stormCloudLevel += (stormCloudTarget - stormCloudLevel) * Math.min(1, dt * 2.2);
       skyFlash = Math.max(0, skyFlash - dt * 3.0);
       camShake *= Math.pow(0.0005, dt);
       if (camShake < 0.15) camShake = 0;
+
+      stormWindDir = -0.18 + Math.sin(globalTime * 0.45) * 0.14;
+      ambientWindAcc += dt * stormGaleRate;
+      while (ambientWindAcc >= 1) {
+        ambientWindAcc -= 1;
+        spawnWindRibbon(
+          -40 + Math.random() * vw * 0.9,
+          vh * 0.08 + Math.random() * vh * 0.72,
+          stormWindDir + (Math.random() - 0.5) * 0.18,
+          (640 + Math.random() * 340) * scale,
+          (140 + Math.random() * 130) * scale,
+          (3.8 + Math.random() * 3.2) * scale,
+          Math.random() < 0.5 ? "azure" : "jade"
+        );
+      }
+
+      ambientThunderTimer -= dt;
+      if (ambientThunderTimer <= 0) {
+        ambientThunderTimer = 2.6 + Math.random() * 2.0;
+        if (currentPhase !== "thunder_judgment") {
+          const sx = vw * (0.16 + Math.random() * 0.68);
+          const sy = vh * (0.22 + Math.random() * 0.28);
+          const tone: VfxTone = Math.random() < 0.5 ? "azure" : "jade";
+          spawnLightning(sx, -14, sx + (Math.random() - 0.5) * 140, sy, 2.5 * scale, tone, true);
+          skyFlash = Math.max(skyFlash, 0.58);
+          skyFlashX = sx;
+          skyFlashTone = tone;
+        }
+      }
+
+      for (let i = 0; i < ROAMING_CYCLONE_POOL; i++) {
+        const cy = roamingCyclones[i];
+        if (!cy.active) continue;
+        cy.age += dt;
+        if (cy.age >= cy.life) {
+          cy.active = false;
+          continue;
+        }
+        cy.x += cy.vx * dt;
+        cy.y += cy.vy * dt;
+        cy.vx *= 0.985;
+        cy.vy *= 0.985;
+        if (Math.random() < dt * 12) {
+          const a = Math.random() * Math.PI * 2;
+          spawnParticle(
+            cy.x + Math.cos(a) * 32 * cy.scale,
+            cy.y + (Math.random() - 0.3) * 120 * cy.scale,
+            -Math.sin(a) * 110 * cy.scale,
+            -105 * cy.scale,
+            4.2 * cy.scale,
+            0.52,
+            cy.tone === "jade" ? "petal" : "crystal",
+            cy.tone
+          );
+        }
+      }
 
       for (let i = 0; i < WIND_RIBBON_POOL; i++) {
         const wr = windRibbons[i];
@@ -2422,11 +2839,12 @@ export const AzureDragonPet: React.FC = React.memo(() => {
         wr.y += wr.vy * dt;
       }
 
-      // Subtle, elegant dragon wake trail (20/s — zero clutter!)
+      // Subtle, elegant dragon wake trail (20/s — living dragons only!)
       particleAcc += dt * 20;
       while (particleAcc >= 1) {
         particleAcc -= 1;
         const rig = Math.random() < 0.5 ? azure : jade;
+        if (!rig.alive) continue;
         const idx = 10 + Math.floor(Math.random() * (SEGMENTS - 14));
         const n = rig.spine[idx];
         const spread = (Math.random() - 0.5) * 30 * scale;
@@ -2515,7 +2933,7 @@ export const AzureDragonPet: React.FC = React.memo(() => {
         );
       }
 
-      // A2) GPU Sacred Magic Seal (centered strictly on trapped rival's position!)
+      // A2) GPU Sacred Magic Seal (domain_seal OR Imperial Resurrection Burst Seal!)
       if (domainAlpha > 0.02) {
         glEngine.drawDomainSeal(
           vw,
@@ -2528,6 +2946,22 @@ export const AzureDragonPet: React.FC = React.memo(() => {
           skillCaster === "azure" ? "azure" : "jade",
           isDark
         );
+      }
+      for (const rig of [azure, jade]) {
+        if (rig.reviveSealAlpha > 0.02) {
+          const growR = (80 + (1 - rig.reviveSealAlpha) * 150) * scale;
+          glEngine.drawDomainSeal(
+            vw,
+            vh,
+            rig.reviveSealX + shakeX,
+            rig.reviveSealY + shakeY,
+            growR,
+            rig.reviveSealAlpha * 0.95,
+            globalTime * 1.8,
+            rig.tone,
+            isDark
+          );
+        }
       }
 
       // A3) GPU Volumetric Shockwaves
@@ -2548,7 +2982,25 @@ export const AzureDragonPet: React.FC = React.memo(() => {
         );
       }
 
-      // A4) GPU Dragon-Anchored Tornadoes (`dragon_cyclone`)
+      // A4) GPU Dragon-Anchored Tornadoes (`dragon_cyclone` + dragon-hurled & rebirth cyclones!)
+      for (let i = 0; i < ROAMING_CYCLONE_POOL; i++) {
+        const cy = roamingCyclones[i];
+        if (!cy.active) continue;
+        const fade = Math.sin((cy.age / cy.life) * Math.PI);
+        glEngine.drawTornado(
+          vw,
+          vh,
+          cy.x + shakeX,
+          cy.y + shakeY,
+          104 * cy.scale,
+          152 * cy.scale,
+          cy.tilt,
+          globalTime + i * 1.7,
+          fade * 0.94,
+          cy.tone,
+          isDark
+        );
+      }
       if (cycAzAlpha > 0.02) {
         glEngine.drawTornado(
           vw,
@@ -2711,31 +3163,48 @@ export const AzureDragonPet: React.FC = React.memo(() => {
         }
       }
 
-      // A8) WebGL2 Speed-Afterimage Ghosts + Both Painted Spine-Skinned Dragons
+      // A8) WebGL2 Speed-Afterimage Ghosts + Both Painted Spine-Skinned Dragons (with Wound Fissures & Ash Dissolve!)
       const renderRig = (rig: DragonRig) => {
-        for (let g = 0; g < rig.ghosts.length; g++) {
-          const sn = rig.ghosts[g];
-          if (!sn.active) continue;
-          const ga = (1 - sn.age / sn.life) * 0.34;
-          glEngine.drawDragonSpine(
-            vw,
-            vh,
-            sn.spine,
-            sn.angle,
-            sn.bellySign,
-            rig.spineYNorm,
-            rig.tone,
-            dLen,
-            globalTime,
-            isDark,
-            ga,
-            0,
-            0,
-            true,
-            0,
-            shakeX,
-            shakeY
-          );
+        if (!rig.alive && rig.deadElapsed >= 1.55) return;
+        const hpFrac = rig.hp / rig.maxHp;
+        const woundLevel = !rig.alive
+          ? 1.0
+          : hpFrac >= 0.65
+            ? 0.0
+            : Math.min(1.0, (0.65 - hpFrac) / 0.55);
+        const dissolveLevel = !rig.alive
+          ? Math.min(1.0, rig.deadElapsed / 1.48)
+          : rig.reviveGlow > 0.65
+            ? (rig.reviveGlow - 0.65) / 0.35
+            : 0.0;
+
+        if (rig.alive) {
+          for (let g = 0; g < rig.ghosts.length; g++) {
+            const sn = rig.ghosts[g];
+            if (!sn.active) continue;
+            const ga = (1 - sn.age / sn.life) * 0.34;
+            glEngine.drawDragonSpine(
+              vw,
+              vh,
+              sn.spine,
+              sn.angle,
+              sn.bellySign,
+              rig.spineYNorm,
+              rig.tone,
+              dLen,
+              globalTime,
+              isDark,
+              ga,
+              0,
+              0,
+              true,
+              0,
+              shakeX,
+              shakeY,
+              0,
+              0
+            );
+          }
         }
         glEngine.drawDragonSpine(
           vw,
@@ -2748,13 +3217,15 @@ export const AzureDragonPet: React.FC = React.memo(() => {
           dLen,
           globalTime,
           isDark,
-          0.97,
+          rig.alive ? 0.97 : Math.max(0, 1 - rig.deadElapsed / 1.55),
           rig.chargeGlow,
-          rig.hitFlash,
+          Math.max(rig.hitFlash, rig.reviveGlow * 0.65),
           false,
           strobeFlash,
           shakeX,
-          shakeY
+          shakeY,
+          woundLevel,
+          dissolveLevel
         );
       };
       renderRig(jade);
@@ -2813,8 +3284,24 @@ export const AzureDragonPet: React.FC = React.memo(() => {
         );
       }
 
-      // B2) Dragon Whiskers, Eye Bloom & Beat-1 Anticipation Jaw-Charge Orbs!
+      // B2) Dragon Whiskers, Eye Bloom, Jaw-Charge Orbs, Diegetic Vitality & 5s Spirit Core!
       const drawDragonOverlays = (rig: DragonRig) => {
+        if (!rig.alive) {
+          if (rig.deadElapsed >= 0.85) {
+            drawRevivalSpiritCore(
+              fxCtx,
+              rig.spiritX,
+              rig.spiritY,
+              Math.min(1, rig.deadElapsed / REVIVE_DURATION),
+              Math.max(0, REVIVE_DURATION - rig.deadElapsed),
+              scale,
+              globalTime,
+              rig.tone,
+              isDark
+            );
+          }
+          return;
+        }
         const isAz = rig.tone === "azure";
         const dH = dLen * 0.21;
 
@@ -2903,6 +3390,22 @@ export const AzureDragonPet: React.FC = React.memo(() => {
           const j = getJaw(rig, scale);
           drawJawChargeOrb(fxCtx, j.x, j.y, rig.jawCharge, scale, globalTime, rig.tone, isDark);
         }
+
+        // Ultra-sleek diegetic Vitality Arc (visible ONLY when wounded or recently struck!)
+        const hpFrac = rig.hp / rig.maxHp;
+        const hpVis = hpFrac <= 0.6 ? 1.0 : Math.min(1, rig.hpShowTimer / 0.8);
+        if (hpVis > 0.02) {
+          drawDragonVitalityArc(
+            fxCtx,
+            rig.spine[3].x,
+            rig.spine[3].y,
+            hpFrac,
+            hpVis,
+            scale,
+            rig.tone,
+            isDark
+          );
+        }
       };
       drawDragonOverlays(jade);
       drawDragonOverlays(azure);
@@ -2982,6 +3485,39 @@ export const AzureDragonPet: React.FC = React.memo(() => {
           fxCtx.lineTo(-p.size * 1.1, 0);
           fxCtx.lineTo(0, p.size * 0.34);
           fxCtx.closePath();
+          fxCtx.fill();
+          fxCtx.restore();
+        } else if (p.kind === "dark_smoke") {
+          const rad = p.size * (0.75 + lifeT * 0.9);
+          const sg = fxCtx.createRadialGradient(p.x, p.y, 0, p.x, p.y, rad);
+          sg.addColorStop(
+            0,
+            isDark
+              ? `rgba(30, 18, 28, ${(0.55 * fade).toFixed(3)})`
+              : `rgba(55, 32, 42, ${(0.38 * fade).toFixed(3)})`
+          );
+          sg.addColorStop(0.55, `rgba(190, 24, 60, ${(0.18 * fade).toFixed(3)})`);
+          sg.addColorStop(1, "rgba(15, 10, 18, 0)");
+          fxCtx.fillStyle = sg;
+          fxCtx.beginPath();
+          fxCtx.arc(p.x, p.y, rad, 0, Math.PI * 2);
+          fxCtx.fill();
+        } else if (p.kind === "blood_spark") {
+          fxCtx.save();
+          fxCtx.translate(p.x, p.y);
+          fxCtx.rotate(Math.atan2(p.vy, p.vx));
+          fxCtx.globalAlpha = fade * 0.96;
+          fxCtx.fillStyle = isDark ? "#FB7185" : "#E11D48";
+          fxCtx.beginPath();
+          fxCtx.moveTo(p.size * 1.9, 0);
+          fxCtx.lineTo(0, -p.size * 0.42);
+          fxCtx.lineTo(-p.size * 1.0, 0);
+          fxCtx.lineTo(0, p.size * 0.42);
+          fxCtx.closePath();
+          fxCtx.fill();
+          fxCtx.fillStyle = "#FFF1F2";
+          fxCtx.beginPath();
+          fxCtx.arc(0, 0, p.size * 0.35, 0, Math.PI * 2);
           fxCtx.fill();
           fxCtx.restore();
         } else {
@@ -3124,6 +3660,10 @@ export const AzureDragonPet: React.FC = React.memo(() => {
     const onSummon: SummonListener = (opts) => {
       if (!enabledRef.current || prefersReduced()) return;
       if (!glEngine || !glEngine.ready) return;
+      const s = dragonLen() / 480;
+      const seg = dragonLen() / (SEGMENTS - 1);
+      if (!azure.alive) resurrectDragon(azure, jade, s, seg);
+      if (!jade.alive) resurrectDragon(jade, azure, s, seg);
       const nextSkill =
         !opts?.skill || opts.skill === "random"
           ? PHASE_ORDER[(phaseIdx + 1) % PHASE_ORDER.length]

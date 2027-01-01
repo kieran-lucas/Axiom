@@ -93,7 +93,11 @@ uniform float u_chargeGlow;
 uniform float u_hitFlash;
 uniform float u_ghostMode;
 uniform float u_stormFlash;
+uniform float u_wound;    // 0 = healthy, 0.4 = wounded, 1.0 = critical wound
+uniform float u_dissolve; // 0 = solid, 0..1 = ash/spirit death dissolution
 out vec4 outColor;
+${GLSL_NOISE_LIB}
+
 void main() {
   vec4 c = texture(u_tex, v_uv);
   if (c.a < 0.004) discard;
@@ -104,17 +108,52 @@ void main() {
     return;
   }
 
+  // Death / Resurrection organic ash-fire dissolution!
+  float dissolveEdge = 0.0;
+  if (u_dissolve > 0.005) {
+    float dn = fbm3(v_uv * vec2(15.0, 6.5) + vec2(u_time * 0.35, 0.0));
+    float threshold = u_dissolve * 1.08;
+    if (dn < threshold) discard;
+    dissolveEdge = smoothstep(threshold + 0.14, threshold, dn);
+  }
+
   float wave = sin(v_uv.x * 16.0 + u_time * 7.2) * 0.5 + 0.5;
-  float shimmer = pow(wave, 4.5) * 0.14;
+  float shimmer = pow(max(0.0001, wave), 4.5) * 0.14 * (1.0 - u_wound * 0.7);
   float headCharge = smoothstep(0.70, 0.96, v_uv.x) * u_chargeGlow * 0.58;
-  // Ufotable atmospheric storm bounce-light when thunder flashes (preserves painted scale contrast!)
   float rimFlash = u_stormFlash * (0.14 + 0.12 * (1.0 - abs(v_uv.y - 0.5) * 2.0));
 
-  vec3 tint = u_elemColor * (shimmer + u_dark * 0.065 + headCharge);
-  vec3 impact = vec3(0.96, 1.0, 1.0) * (u_hitFlash * 0.42 + rimFlash);
+  // Unpremultiply base color cleanly for accurate wound bruising & crimson fissures
+  vec3 baseRgb = c.rgb / max(c.a, 0.004);
+  float luma = dot(baseRgb, vec3(0.299, 0.587, 0.114));
 
-  vec3 rgb = min(c.rgb + (tint + impact) * c.a, vec3(c.a));
-  outColor = vec4(rgb * u_alpha, c.a * u_alpha);
+  // Bruised/desaturated scale fatigue when wounded or dying
+  float paleFactor = clamp(u_wound * 0.38 + u_dissolve * 0.75, 0.0, 0.88);
+  vec3 agedRgb = mix(baseRgb, vec3(luma * 0.78), paleFactor);
+
+  // Glowing crimson elemental wound fissures across scales (Bị Thương -> Trọng Thương!)
+  vec3 woundGlow = vec3(0.0);
+  if (u_wound > 0.02) {
+    float crackField = fbm3(v_uv * vec2(22.0, 9.0) + vec2(3.1, 1.4));
+    float ridge = 1.0 - abs(crackField * 2.0 - 1.0); // sharp glowing vein ridges!
+    float pulse = 0.68 + 0.32 * sin(u_time * (5.5 + u_wound * 7.0));
+    float crackMask = smoothstep(0.84 - u_wound * 0.24, 0.97, ridge) * u_wound * pulse;
+    // Deep crimson blood-energy aura + incandescent coral-white fissure core
+    vec3 fissureCol = mix(vec3(0.95, 0.12, 0.26), vec3(1.0, 0.78, 0.68), smoothstep(0.55, 0.98, ridge));
+    woundGlow = fissureCol * crackMask * 1.45;
+    // Subtle crimson hurt rim on critical wounds
+    float hurtEdge = (1.0 - smoothstep(0.12, 0.45, abs(v_uv.y - 0.5))) * u_wound * u_wound * 0.22 * pulse;
+    woundGlow += vec3(0.92, 0.14, 0.25) * hurtEdge;
+  }
+
+  // Blazing ash-fire edge during death dissolution / resurrection rebirth
+  vec3 burnCol = mix(vec3(1.0, 0.32, 0.38), vec3(0.96, 1.0, 1.0), dissolveEdge) * (dissolveEdge * 1.4);
+
+  vec3 tint = u_elemColor * (shimmer + u_dark * 0.065 + headCharge);
+  vec3 impact = vec3(0.96, 1.0, 1.0) * (u_hitFlash * 0.44 + rimFlash);
+
+  vec3 litRgb = clamp(agedRgb + tint + impact + woundGlow + burnCol, vec3(0.0), vec3(1.0));
+  vec3 premul = litRgb * c.a;
+  outColor = vec4(premul * u_alpha, c.a * u_alpha);
 }
 `;
 
@@ -666,7 +705,9 @@ export interface DragonGlEngine {
     ghostMode: boolean,
     stormFlash: number,
     shakeX: number,
-    shakeY: number
+    shakeY: number,
+    wound?: number,
+    dissolve?: number
   ) => void;
   dispose: () => void;
 }
@@ -740,6 +781,8 @@ export function createDragonGlEngine(
     hitFlash: gl.getUniformLocation(dragonProg, "u_hitFlash"),
     ghostMode: gl.getUniformLocation(dragonProg, "u_ghostMode"),
     stormFlash: gl.getUniformLocation(dragonProg, "u_stormFlash"),
+    wound: gl.getUniformLocation(dragonProg, "u_wound"),
+    dissolve: gl.getUniformLocation(dragonProg, "u_dissolve"),
   };
 
   const getQuadLocs = (prog: WebGLProgram) => ({
@@ -932,7 +975,9 @@ export function createDragonGlEngine(
       ghostMode,
       stormFlash,
       shakeX,
-      shakeY
+      shakeY,
+      wound = 0,
+      dissolve = 0
     ) {
       const tex = tone === "azure" ? azureTex : jadeTex;
       const texW = tone === "azure" ? engine.azureW : engine.jadeW;
@@ -992,6 +1037,8 @@ export function createDragonGlEngine(
       gl.uniform1f(locDragon.hitFlash, hitFlash);
       gl.uniform1f(locDragon.ghostMode, ghostMode ? 1.0 : 0.0);
       gl.uniform1f(locDragon.stormFlash, stormFlash);
+      gl.uniform1f(locDragon.wound, wound);
+      gl.uniform1f(locDragon.dissolve, dissolve);
 
       gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D, tex);
