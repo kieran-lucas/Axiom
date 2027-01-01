@@ -478,7 +478,7 @@ export function drawAnimeImpactFlare(
 }
 
 // ----------------------------------------------------------------------------
-// 5) UFOTABLE ANIME DIMENSION-SLASH SCAR (THẬP TỰ ĐOẠN KHÔNG / JUDGEMENT CUT)
+// 5) UFOTABLE ANIME DIMENSION-SLASH SCAR (PHYSICALLY CARVED ALONG DRAGON PATH)
 // ----------------------------------------------------------------------------
 export function drawDimensionSlash(
   ctx: CanvasRenderingContext2D,
@@ -486,10 +486,11 @@ export function drawDimensionSlash(
   y0: number,
   x1: number,
   y1: number,
-  progress: number, // 0..1 lifespan
+  progress: number, // 0..1 lifespan (after carve completes)
   scale: number,
   tone: VfxTone,
-  isDark: boolean
+  isDark: boolean,
+  liveExtend = 1.0 // 0..1 physical unzip right behind dashing dragon!
 ) {
   const dx = x1 - x0;
   const dy = y1 - y0;
@@ -497,20 +498,18 @@ export function drawDimensionSlash(
   if (len < 12) return;
   const ang = Math.atan2(dy, dx);
 
-  // Instantaneous whip-out (0..0.14), glowing tension hold (0.14..0.72), razor collapse (0.72..1.0)
-  const extend = Math.min(1, progress / 0.14);
+  const extend = Math.max(0.05, Math.min(1, liveExtend));
   const fade = progress < 0.72 ? 1.0 : Math.max(0, 1.0 - (progress - 0.72) / 0.28);
-  const pulse = 1.0 + Math.sin(progress * Math.PI * 6) * 0.12;
+  const pulse = 1.0 + Math.sin(progress * Math.PI * 5) * 0.1;
   const curLen = len * extend;
-  const halfW = (13.5 * scale) * pulse * (0.45 + 0.55 * fade);
+  const halfW = 12.5 * scale * pulse * (0.45 + 0.55 * fade);
 
   ctx.save();
   ctx.translate(x0, y0);
   ctx.rotate(ang);
   ctx.globalAlpha = Math.min(1, fade * 1.15);
 
-  // 1) High-contrast deep outer energy slash bloom
-  const halo = ctx.createLinearGradient(0, -halfW * 2.2, 0, halfW * 2.2);
+  const halo = ctx.createLinearGradient(0, -halfW * 2.1, 0, halfW * 2.1);
   const isJade = tone === "jade";
   if (isJade) {
     halo.addColorStop(0, "rgba(16, 185, 129, 0)");
@@ -529,20 +528,86 @@ export function drawDimensionSlash(
   ctx.fillStyle = halo;
   ctx.beginPath();
   ctx.moveTo(0, 0);
-  ctx.quadraticCurveTo(curLen * 0.5, -halfW * 2.1, curLen, 0);
-  ctx.quadraticCurveTo(curLen * 0.5, halfW * 2.1, 0, 0);
+  ctx.quadraticCurveTo(curLen * 0.5, -halfW * 2.0, curLen, 0);
+  ctx.quadraticCurveTo(curLen * 0.5, halfW * 2.0, 0, 0);
   ctx.closePath();
   ctx.fill();
 
-  // 2) Razor-sharp incandescent white slit down the dimension tear
   ctx.fillStyle = "#FFFFFF";
   ctx.beginPath();
-  ctx.moveTo(curLen * 0.04, 0);
-  ctx.quadraticCurveTo(curLen * 0.5, -halfW * 0.42, curLen * 0.96, 0);
-  ctx.quadraticCurveTo(curLen * 0.5, halfW * 0.42, curLen * 0.04, 0);
+  ctx.moveTo(curLen * 0.03, 0);
+  ctx.quadraticCurveTo(curLen * 0.5, -halfW * 0.38, curLen * 0.97, 0);
+  ctx.quadraticCurveTo(curLen * 0.5, halfW * 0.38, curLen * 0.03, 0);
   ctx.closePath();
   ctx.fill();
 
+  ctx.restore();
+}
+
+// ----------------------------------------------------------------------------
+// 5.5) ANTICIPATION JAW-CHARGE ORB (INWARD SUCTION ARCS INTO DRAGON MOUTH)
+// ----------------------------------------------------------------------------
+export function drawJawChargeOrb(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  power: number, // 0..1
+  scale: number,
+  time: number,
+  tone: "azure" | "jade",
+  isDark: boolean
+) {
+  if (power <= 0.02) return;
+  const r = (9 + power * 18) * scale;
+  const isJade = tone === "jade";
+
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.globalAlpha = Math.min(1, power * 1.15);
+
+  // Soft outer suction glow
+  const g = ctx.createRadialGradient(0, 0, 0, 0, 0, r * 2.3);
+  g.addColorStop(0, "rgba(255, 255, 255, 0.98)");
+  g.addColorStop(0.35, isJade ? "rgba(110, 231, 183, 0.85)" : "rgba(125, 211, 252, 0.85)");
+  g.addColorStop(
+    0.7,
+    isJade
+      ? isDark
+        ? "rgba(16, 185, 129, 0.32)"
+        : "rgba(4, 120, 87, 0.32)"
+      : isDark
+        ? "rgba(14, 165, 233, 0.32)"
+        : "rgba(3, 105, 161, 0.32)"
+  );
+  g.addColorStop(1, "rgba(14, 165, 233, 0)");
+  ctx.fillStyle = g;
+  ctx.beginPath();
+  ctx.arc(0, 0, r * 2.3, 0, Math.PI * 2);
+  ctx.fill();
+
+  // 4 inward-pulling energy arcs converging into the dragon's jaw!
+  for (let k = 0; k < 4; k++) {
+    const a = time * 4.8 + (k * Math.PI) / 2;
+    const outerR = r * (2.6 - ((time * 2.2 + k * 0.25) % 1) * 1.8);
+    ctx.beginPath();
+    ctx.arc(0, 0, outerR, a, a + 0.85);
+    ctx.strokeStyle = isJade
+      ? isDark
+        ? "rgba(167, 243, 208, 0.82)"
+        : "rgba(4, 120, 87, 0.72)"
+      : isDark
+        ? "rgba(186, 230, 253, 0.82)"
+        : "rgba(3, 105, 161, 0.72)";
+    ctx.lineWidth = (1.6 + power * 1.2) * scale;
+    ctx.lineCap = "round";
+    ctx.stroke();
+  }
+
+  // Crisp bright white-hot core
+  ctx.fillStyle = "#FFFFFF";
+  ctx.beginPath();
+  ctx.arc(0, 0, r * 0.55, 0, Math.PI * 2);
+  ctx.fill();
   ctx.restore();
 }
 

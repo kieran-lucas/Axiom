@@ -217,7 +217,7 @@ export const Titlebar: React.FC = React.memo(() => {
                       className="text-[11px] font-semibold uppercase tracking-[0.06em]"
                       style={{ color: "var(--accent)" }}
                     >
-                      Thập Đại Long Kỹ
+                      Bát Đại Long Kỹ
                     </span>
                     <span
                       className="text-[10.5px] font-mono-num px-1.5 py-0.5 rounded"

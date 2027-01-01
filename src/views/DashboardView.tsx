@@ -674,7 +674,7 @@ export const DashboardView: React.FC = React.memo(() => {
       );
       if (completing) {
         summonAzureDragon({
-          skill: Math.random() < 0.5 ? "chase_counter" : "storm_barrage",
+          skill: Math.random() < 0.5 ? "dimension_slash" : "thunder_judgment",
           energized: true,
           withSound: false,
         });
@@ -767,7 +767,7 @@ export const DashboardView: React.FC = React.memo(() => {
       if (saved) {
         setLastSavedSession(saved);
         if (saved.totalActiveMs >= 60_000) {
-          summonAzureDragon({ skill: "pearl_clash", energized: true, withSound: false });
+          summonAzureDragon({ skill: "pearl_convergence", energized: true, withSound: false });
         }
       }
     });
