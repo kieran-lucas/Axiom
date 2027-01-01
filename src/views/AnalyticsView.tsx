@@ -653,10 +653,10 @@ export const AnalyticsView: React.FC = () => {
                 <path
                   d={avgSmoothPath}
                   fill="none"
-                  stroke="var(--text-primary)"
-                  strokeWidth="1.75"
+                  stroke="var(--chart-trend)"
+                  strokeWidth="1.8"
                   strokeLinecap="round"
-                  strokeOpacity="0.68"
+                  strokeOpacity="0.82"
                   pointerEvents="none"
                 />
               )}

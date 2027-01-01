@@ -115,13 +115,13 @@ export function endReasonLabel(reason: string): string {
 export function priorityMeta(p: number): { label: string; color: string } {
   switch (p) {
     case 4:
-      return { label: "Khẩn cấp", color: "#F43F5E" };
+      return { label: "Khẩn cấp", color: "#E11D48" };
     case 3:
-      return { label: "Cao", color: "#0EA5E9" };
+      return { label: "Cao", color: "#0284C7" };
     case 2:
       return { label: "Trung bình", color: "#38BDF8" };
     default:
-      return { label: "Thấp", color: "#7C93AC" };
+      return { label: "Thấp", color: "#7E98B3" };
   }
 }
 
@@ -147,13 +147,13 @@ export function formatBytes(bytes: number): string {
 }
 
 export const MINERAL_PALETTE = [
-  "#38BDF8", // Thủy Lam (Sky Water Blue)
-  "#0EA5E9", // Thâm Thủy (Cerulean)
+  "#38BDF8", // Thủy Lam (Sky Water)
+  "#0EA5E9", // Hải Lam (Cerulean Wave)
+  "#0284C7", // Thâm Thủy (Deep Sapphire)
+  "#22D3EE", // Băng Thanh (Crystal Cyan)
   "#2DD4BF", // Hà Vụ (Mist Teal)
-  "#60A5FA", // Băng Lam (Ice Periwinkle)
+  "#60A5FA", // Thiên Thanh (Glacial Sky)
   "#818CF8", // Tử Đằng (Wisteria Indigo)
-  "#0284C7", // Hải Lam (Deep Wave)
-  "#34D399", // Trúc Diệp (Bamboo Jade)
-  "#F472B6", // Anh Đào (Sakura Mist)
-  "#94A3B8", // Sương Bạc (Silver Fog)
+  "#A78BFA", // Mộng Lam (Soft Wisteria)
+  "#94A8BE", // Sương Bạc (Cool Mist Slate)
 ];

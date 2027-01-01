@@ -71,7 +71,7 @@ function emptyDraft(): StandardDraft {
     dailyRestTargetMinutes: "60",
     minQualityForTopTier: "",
     tiers: [
-      { id: null, name: "Dưới mục tiêu", hours: "0", minutes: "0", color: "#94A3B8", isTargetMet: false },
+      { id: null, name: "Dưới mục tiêu", hours: "0", minutes: "0", color: "#94A8BE", isTargetMet: false },
       { id: null, name: "Tạm chấp nhận", hours: "4", minutes: "0", color: "#7DD3FC", isTargetMet: true },
       { id: null, name: "Ổn", hours: "6", minutes: "0", color: "#38BDF8", isTargetMet: true },
       { id: null, name: "Tốt", hours: "8", minutes: "0", color: "#0EA5E9", isTargetMet: true },

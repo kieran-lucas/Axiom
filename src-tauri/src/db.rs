@@ -260,28 +260,50 @@ impl Database {
             .conn
             .execute("ALTER TABLE active_timer_state ADD COLUMN note TEXT NOT NULL DEFAULT ''", []);
 
-        // One-time palette refresh for untouched default seeded tiers -> KNY Light-Blue Water spectrum
+        // One-time cosmetic palette sync -> cohesive KNY Light-Blue Water spectrum
+        // (updates ONLY color hexes, never modifying thresholds, tier names, or historical evaluations)
         let migrated_kny: Option<String> = self
             .conn
-            .query_row("SELECT value FROM meta WHERE key = 'palette_kny_blue_v1'", [], |r| r.get(0))
+            .query_row("SELECT value FROM meta WHERE key = 'palette_kny_blue_v2'", [], |r| r.get(0))
             .optional()
             .unwrap_or(None);
         if migrated_kny.is_none() {
             let swaps = [
-                ("#717580", "#94A3B8"),
+                ("#717580", "#94A8BE"),
+                ("#94A3B8", "#94A8BE"),
                 ("#D49B4B", "#7DD3FC"),
                 ("#5B9E87", "#38BDF8"),
                 ("#5A94D6", "#0EA5E9"),
                 ("#E5A94C", "#0284C7"),
+                ("#F0B452", "#38BDF8"),
+                ("#F2B857", "#38BDF8"),
+                ("#B87314", "#0EA5E9"),
+                ("#D47D59", "#60A5FA"),
+                ("#8EA86B", "#2DD4BF"),
+                ("#B87E9C", "#818CF8"),
             ];
             for (old_c, new_c) in swaps {
                 let _ = self.conn.execute(
-                    "UPDATE evaluation_tiers SET color = ?1 WHERE color = ?2 AND (id LIKE 'tier-sem-%' OR id LIKE 'tier-sp-%')",
+                    "UPDATE evaluation_tiers SET color = ?1 WHERE UPPER(color) = UPPER(?2)",
                     params![new_c, old_c],
+                );
+                let _ = self.conn.execute(
+                    "UPDATE subjects SET color = ?1 WHERE UPPER(color) = UPPER(?2)",
+                    params![new_c, old_c],
+                );
+                let _ = self.conn.execute(
+                    "UPDATE countdowns SET color = ?1 WHERE UPPER(color) = UPPER(?2)",
+                    params![new_c, old_c],
+                );
+                // Also sync cosmetic tier color hexes inside frozen daily snapshots so past 7-day / heatmap bars match seamlessly
+                let _ = self.conn.execute(
+                    "UPDATE daily_records SET locked_standard_snapshot_json = REPLACE(locked_standard_snapshot_json, ?1, ?2)
+                     WHERE locked_standard_snapshot_json IS NOT NULL AND locked_standard_snapshot_json LIKE '%' || ?1 || '%'",
+                    params![old_c, new_c],
                 );
             }
             let _ = self.conn.execute(
-                "INSERT OR REPLACE INTO meta (key, value) VALUES ('palette_kny_blue_v1', '1')",
+                "INSERT OR REPLACE INTO meta (key, value) VALUES ('palette_kny_blue_v2', '1')",
                 [],
             );
         }
@@ -347,7 +369,7 @@ impl Database {
             .map_err(|e| e.to_string())?;
 
         let sem_tiers = [
-            ("tier-sem-0", "Dưới mục tiêu", 0i64, "#94A3B8", 0i64, 0i32),
+            ("tier-sem-0", "Dưới mục tiêu", 0i64, "#94A8BE", 0i64, 0i32),
             ("tier-sem-1", "Khởi động", 180i64, "#7DD3FC", 1i64, 0i32),
             ("tier-sem-2", "Ổn định", 360i64, "#38BDF8", 2i64, 1i32),
             ("tier-sem-3", "Tốt", 480i64, "#0EA5E9", 3i64, 1i32),
@@ -380,7 +402,7 @@ impl Database {
             .map_err(|e| e.to_string())?;
 
         let sprint_tiers = [
-            ("tier-sp-0", "Dưới mục tiêu", 0i64, "#94A3B8", 0i64, 0i32),
+            ("tier-sp-0", "Dưới mục tiêu", 0i64, "#94A8BE", 0i64, 0i32),
             ("tier-sp-1", "Tạm chấp nhận", 480i64, "#7DD3FC", 1i64, 1i32),
             ("tier-sp-2", "Ổn", 720i64, "#38BDF8", 2i64, 1i32),
             ("tier-sp-3", "Tốt", 840i64, "#0EA5E9", 3i64, 1i32),
@@ -1268,7 +1290,7 @@ impl Database {
                     standard_id: standard_id.clone(),
                     name: "Dưới ngưỡng".to_string(),
                     min_minutes: 0,
-                    color: "#717580".to_string(),
+                    color: "#94A8BE".to_string(),
                     sort_order: -1,
                     is_target_met: false,
                 },

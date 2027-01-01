@@ -204,7 +204,7 @@ pub fn compute_analytics_report(
         .map(|(sid, (ms, sset))| {
             let (name, color, goal) = match sid.as_ref().and_then(|id| subject_map.get(id)) {
                 Some(s) => (s.name.clone(), s.color.clone(), s.weekly_goal_minutes),
-                None => ("Không phân môn".to_string(), "#717580".to_string(), None),
+                None => ("Không phân môn".to_string(), "#94A8BE".to_string(), None),
             };
             SubjectBreakdownItem {
                 subject_id: sid,

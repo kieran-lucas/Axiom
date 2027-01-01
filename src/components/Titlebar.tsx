@@ -158,7 +158,7 @@ export const Titlebar: React.FC = () => {
         <button
           type="button"
           onClick={() => appWin.close()}
-          className="w-8 h-[28px] rounded-md flex items-center justify-center transition-colors cursor-pointer hover:bg-[#c8473e] hover:text-white"
+          className="w-8 h-[28px] rounded-md flex items-center justify-center transition-colors cursor-pointer hover:bg-[#e11d48] hover:text-white"
           style={{ color: "var(--text-secondary)" }}
           aria-label="Đóng xuống khay hệ thống"
           title="Đóng (ẩn xuống khay hệ thống)"
