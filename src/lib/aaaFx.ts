@@ -8,7 +8,8 @@ export type UiSoundKind =
   | "dragon_breath"
   | "dragon_lightning"
   | "dragon_vortex"
-  | "dragon_blossom";
+  | "dragon_blossom"
+  | "dragon_clash";
 
 let soundEnabled = true;
 let audioCtx: AudioContext | null = null;
@@ -134,6 +135,12 @@ export function playUiSound(kind: UiSoundKind) {
         playTone(ctx, 1318.5, 1324.0, 0.07, 0.24, 0.016, "sine");
         playTone(ctx, 1567.98, 1575.0, 0.14, 0.28, 0.015, "triangle");
         playTone(ctx, 2093.0, 2100.0, 0.21, 0.34, 0.012, "sine");
+        break;
+      case "dragon_clash":
+        // Resonant twin-dragon elemental clash chime (Azure + Jade harmonic impact)
+        playTone(ctx, 220.0, 146.83, 0, 0.34, 0.03, "sine");
+        playTone(ctx, 659.25, 987.77, 0.03, 0.22, 0.022, "triangle");
+        playTone(ctx, 1318.5, 1760.0, 0.07, 0.28, 0.016, "sine");
         break;
     }
   } catch {

@@ -200,14 +200,14 @@ export const Titlebar: React.FC = React.memo(() => {
                   ? { color: "var(--accent)", background: "var(--accent-soft)" }
                   : undefined
               }
-              title="Thi triển chiêu thức Thủy Long"
+              title="Chọn chiêu thức Song Long Đại Chiến"
             >
               <Sparkles size={13} style={{ color: "var(--accent)" }} />
-              <span className="hidden xl:inline">Thủy Long</span>
+              <span className="hidden xl:inline">Song Long</span>
             </button>
 
             {skillMenuOpen && (
-              <div className="ax-popover absolute right-0 mt-2 w-[296px] rounded-xl p-1.5 z-50 animate-axiom-in">
+              <div className="ax-popover absolute right-0 mt-2 w-[316px] rounded-xl p-1.5 z-50 animate-axiom-in">
                 <div
                   className="px-2.5 py-1.5 flex items-center justify-between border-b mb-1"
                   style={{ borderColor: "var(--border-hairline)" }}
@@ -216,14 +216,14 @@ export const Titlebar: React.FC = React.memo(() => {
                     className="text-[11px] font-semibold uppercase tracking-[0.06em]"
                     style={{ color: "var(--accent)" }}
                   >
-                    Ngũ Thức Thủy Long
+                    Song Long Đại Chiến
                   </span>
                   <button
                     type="button"
                     onClick={() => castSkill("random")}
                     className="ax-btn-ghost h-6 px-2 rounded-md text-[11px] flex items-center gap-1 cursor-pointer"
                   >
-                    <Shuffle size={11} /> Ngẫu nhiên
+                    <Shuffle size={11} /> Đổi chiêu
                   </button>
                 </div>
 

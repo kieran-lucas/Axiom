@@ -287,8 +287,8 @@ export const CommandPalette: React.FC = React.memo(() => {
       },
       ...DRAGON_SKILLS.map((sk) => ({
         id: `dragon-skill-${sk.id}`,
-        label: `Thủy Long · ${sk.numeral}: ${sk.name}`,
-        group: "Thủy Long",
+        label: `Song Long · ${sk.numeral}: ${sk.name}`,
+        group: "Song Long",
         icon: <Sparkles size={14} style={{ color: sk.accent }} />,
         run: async () => {
           if (!(settings.dragonCompanionEnabled ?? true)) {
@@ -304,8 +304,8 @@ export const CommandPalette: React.FC = React.memo(() => {
       })),
       {
         id: "util-dragon-summon",
-        label: "Triệu hồi Thủy Long (Chiêu ngẫu nhiên)",
-        group: "Thủy Long",
+        label: "Song Long: Chuyển sang chiêu giao chiến kế tiếp",
+        group: "Song Long",
         icon: <Sparkles size={14} style={{ color: "var(--accent)" }} />,
         run: async () => {
           if (!(settings.dragonCompanionEnabled ?? true)) {
@@ -323,9 +323,9 @@ export const CommandPalette: React.FC = React.memo(() => {
         id: "util-dragon-toggle",
         label:
           (settings.dragonCompanionEnabled ?? true)
-            ? "Cho Thủy Long đồng hành tạm nghỉ (Tắt)"
-            : "Bật Thủy Long đồng hành (Rồng xanh lam)",
-        group: "Thủy Long",
+            ? "Cho Song Long tạm nghỉ (Tắt giao chiến)"
+            : "Bật Song Long Đại Chiến (Thủy Long ⚔️ Bích Long)",
+        group: "Song Long",
         icon: <Sparkles size={14} />,
         run: () =>
           updateSettings({

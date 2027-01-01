@@ -242,13 +242,13 @@ export const SettingsView: React.FC<{ isActive?: boolean }> = React.memo(({ isAc
           />
 
           <ToggleRow
-            title="Thủy Long đồng hành (Rồng phương Đông xanh lam)"
-            subtitle="Rồng nước phương Đông uy lực thỉnh thoảng lượn qua màn hình (tự nghỉ khi bật chế độ Zen; không cản thao tác chuột)."
+            title="Song Long Đại Chiến (Thủy Long xanh lam & Bích Long xanh lục)"
+            subtitle="Hai con rồng phương Đông giao chiến liên tục trên bầu trời giao diện (tự nghỉ khi bật chế độ Zen Z; không cản thao tác chuột)."
             checked={draft.dragonCompanionEnabled ?? true}
             onChange={(v) =>
               persistPatch(
                 { dragonCompanionEnabled: v },
-                v ? "Đã triệu hồi Thủy Long đồng hành" : "Đã cho Thủy Long nghỉ ngơi"
+                v ? "Đã triệu hồi Song Long Đại Chiến" : "Đã cho Song Long nghỉ ngơi"
               )
             }
           />
