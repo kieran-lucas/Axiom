@@ -241,6 +241,18 @@ export const SettingsView: React.FC<{ isActive?: boolean }> = React.memo(({ isAc
             onChange={(v) => persistPatch({ soundEffectsEnabled: v })}
           />
 
+          <ToggleRow
+            title="Thủy Long đồng hành (Rồng phương Đông xanh lam)"
+            subtitle="Rồng nước phương Đông uy lực thỉnh thoảng lượn qua màn hình (tự nghỉ khi bật chế độ Zen; không cản thao tác chuột)."
+            checked={draft.dragonCompanionEnabled ?? true}
+            onChange={(v) =>
+              persistPatch(
+                { dragonCompanionEnabled: v },
+                v ? "Đã triệu hồi Thủy Long đồng hành" : "Đã cho Thủy Long nghỉ ngơi"
+              )
+            }
+          />
+
           <div className="flex items-center justify-between gap-4">
             <div>
               <div className="text-[13px]">Môn học mặc định khi bấm nhanh</div>

@@ -263,6 +263,8 @@ pub struct AppSettings {
     pub open_mini_on_start: bool,
     #[serde(default = "default_true")]
     pub sound_effects_enabled: bool,
+    #[serde(default = "default_true")]
+    pub dragon_companion_enabled: bool,
     pub hotkey_toggle: String,
     pub hotkey_stop: String,
     pub hotkey_mini: String,
@@ -282,6 +284,7 @@ impl Default for AppSettings {
             idle_threshold_minutes: 20,
             open_mini_on_start: false,
             sound_effects_enabled: true,
+            dragon_companion_enabled: true,
             hotkey_toggle: "Ctrl+Alt+Space".to_string(),
             hotkey_stop: "Ctrl+Alt+S".to_string(),
             hotkey_mini: "Ctrl+Alt+M".to_string(),

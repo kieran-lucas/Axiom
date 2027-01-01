@@ -6,6 +6,7 @@ import { Sidebar } from "@/components/Sidebar";
 import { CommandPalette } from "@/components/CommandPalette";
 import { SubjectManagerModal } from "@/components/SubjectManagerModal";
 import { ShortcutsModal } from "@/components/ShortcutsModal";
+import { AzureDragonPet } from "@/components/AzureDragonPet";
 import { DashboardView } from "@/views/DashboardView";
 import { PlannerView } from "@/views/PlannerView";
 import { AnalyticsView } from "@/views/AnalyticsView";
@@ -96,6 +97,7 @@ const WorkspaceShell: React.FC = () => {
           )}
         </main>
       </div>
+      <AzureDragonPet />
       <CommandPalette />
       <SubjectManagerModal />
       <ShortcutsModal open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />

@@ -205,6 +205,7 @@ export interface AppSettings {
   idleThresholdMinutes: number;
   openMiniOnStart: boolean;
   soundEffectsEnabled: boolean;
+  dragonCompanionEnabled: boolean;
   hotkeyToggle: string;
   hotkeyStop: string;
   hotkeyMini: string;

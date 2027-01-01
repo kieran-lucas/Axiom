@@ -182,6 +182,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   idleThresholdMinutes: 20,
   openMiniOnStart: false,
   soundEffectsEnabled: true,
+  dragonCompanionEnabled: true,
   hotkeyToggle: "Ctrl+Alt+Space",
   hotkeyStop: "Ctrl+Alt+S",
   hotkeyMini: "Ctrl+Alt+M",

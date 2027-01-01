@@ -20,9 +20,11 @@ import {
   Keyboard,
   Volume2,
   VolumeX,
+  Sparkles,
 } from "lucide-react";
 import { api } from "@/lib/api";
 import { useAppData, useTimer, useUiShell } from "@/context/AxiomContext";
+import { summonAzureDragon } from "@/components/AzureDragonPet";
 import { playUiSound } from "@/lib/aaaFx";
 import { parseSmartTaskInput } from "@/lib/smartParse";
 import { todayISO } from "@/lib/format";
@@ -282,6 +284,34 @@ export const CommandPalette: React.FC = React.memo(() => {
         group: "Hệ thống",
         icon: <FolderKanban size={14} />,
         run: () => setSubjectModalOpen(true),
+      },
+      {
+        id: "util-dragon-summon",
+        label: "Triệu hồi Thủy Long lượn qua ngay",
+        group: "Hệ thống",
+        icon: <Sparkles size={14} style={{ color: "var(--accent)" }} />,
+        run: async () => {
+          if (!(settings.dragonCompanionEnabled ?? true)) {
+            await updateSettings({ ...settings, dragonCompanionEnabled: true });
+            window.setTimeout(() => summonAzureDragon({ energized: true }), 120);
+          } else {
+            summonAzureDragon({ energized: true });
+          }
+        },
+      },
+      {
+        id: "util-dragon-toggle",
+        label:
+          (settings.dragonCompanionEnabled ?? true)
+            ? "Cho Thủy Long đồng hành tạm nghỉ (Tắt)"
+            : "Bật Thủy Long đồng hành (Rồng xanh lam)",
+        group: "Hệ thống",
+        icon: <Sparkles size={14} />,
+        run: () =>
+          updateSettings({
+            ...settings,
+            dragonCompanionEnabled: !(settings.dragonCompanionEnabled ?? true),
+          }).then(() => {}),
       },
       {
         id: "util-sound",
