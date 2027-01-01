@@ -1,4 +1,6 @@
 import React, { useEffect, useRef } from "react";
+import knyWaveLightUrl from "@/assets/kny-wave-light.webp";
+import knyWaveDarkUrl from "@/assets/kny-wave-dark.webp";
 
 interface FlowingWaterCanvasProps {
   running: boolean;
@@ -6,282 +8,237 @@ interface FlowingWaterCanvasProps {
   pulseTrigger?: number;
 }
 
-interface WaveLayerSpec {
-  depthT: number;       // 0 = far horizon, 1 = foreground
-  baseYRatio: number;   // 0 = top, 1 = bottom
-  freq: number;         // spatial cycles across width
-  speed: number;        // flow speed multiplier
-  ampRatio: number;     // wave amplitude relative to canvas height
-  steep: number;        // Gerstner trochoidal asymmetry
-  seed: number;
-  hasCurls: boolean;
-  curlSpacing: number;
+const VERT_SRC = `#version 300 es
+precision highp float;
+const vec2 POS[3] = vec2[3](
+  vec2(-1.0, -1.0),
+  vec2( 3.0, -1.0),
+  vec2(-1.0,  3.0)
+);
+out vec2 vUv;
+void main() {
+  vec2 p = POS[gl_VertexID];
+  vUv = p * 0.5 + 0.5;
+  gl_Position = vec4(p, 0.0, 1.0);
 }
-
-const WAVE_LAYERS: WaveLayerSpec[] = [
-  { depthT: 0.00, baseYRatio: 0.42, freq: 0.0044, speed: 0.34, ampRatio: 0.044, steep: 0.42, seed: 0.6, hasCurls: false, curlSpacing: 460 },
-  { depthT: 0.25, baseYRatio: 0.52, freq: 0.0052, speed: 0.52, ampRatio: 0.056, steep: 0.62, seed: 2.3, hasCurls: true,  curlSpacing: 420 },
-  { depthT: 0.52, baseYRatio: 0.63, freq: 0.0048, speed: 0.74, ampRatio: 0.068, steep: 0.78, seed: 4.1, hasCurls: true,  curlSpacing: 360 },
-  { depthT: 0.78, baseYRatio: 0.75, freq: 0.0042, speed: 0.98, ampRatio: 0.076, steep: 0.92, seed: 6.4, hasCurls: true,  curlSpacing: 320 },
-  { depthT: 1.00, baseYRatio: 0.87, freq: 0.0036, speed: 1.24, ampRatio: 0.074, steep: 1.04, seed: 8.9, hasCurls: false, curlSpacing: 340 },
-];
-
-interface Palette {
-  bodyTop: string;
-  bodyMid: string;
-  bodyBot: string;
-  celBand: string;
-  inkLine: string;
-  innerFlowLight: string;
-  innerFlowDark: string;
-  foamFill: string;
-  foamEdge: string;
-  curlStroke: string;
-  curlFoam: string;
-  alpha: number;
-}
-
-function getLayerPalette(depthT: number, light: boolean, energy: number): Palette {
-  const boost = 0.86 + energy * 0.14;
-  if (light) {
-    // Iconic Ufotable Kimetsu no Yaiba Ukiyo-e Blue Palette (Light Sky Canvas #F2F8FD)
-    const alphas = [0.22, 0.34, 0.48, 0.64, 0.74];
-    const idx = Math.min(4, Math.round(depthT * 4));
-    const topColors = ["#BAE6FD", "#7DD3FC", "#38BDF8", "#0EA5E9", "#0284C7"];
-    const midColors = ["#93C5FD", "#38BDF8", "#0EA5E9", "#0284C7", "#0369A1"];
-    const botColors = ["#60A5FA", "#0284C7", "#0369A1", "#075985", "#0C4A6E"];
-    return {
-      bodyTop: topColors[idx],
-      bodyMid: midColors[idx],
-      bodyBot: botColors[idx],
-      celBand: idx <= 1 ? "rgba(224, 242, 254, 0.65)" : "rgba(186, 230, 253, 0.72)",
-      inkLine: idx <= 1 ? "rgba(14, 116, 178, 0.24)" : "rgba(12, 74, 110, 0.42)",
-      innerFlowLight: "rgba(240, 249, 255, 0.56)",
-      innerFlowDark: "rgba(7, 89, 133, 0.26)",
-      foamFill: idx <= 1 ? "rgba(248, 252, 255, 0.82)" : "rgba(255, 255, 255, 0.94)",
-      foamEdge: "rgba(14, 116, 178, 0.30)",
-      curlStroke: "rgba(2, 132, 199, 0.56)",
-      curlFoam: "rgba(255, 255, 255, 0.92)",
-      alpha: alphas[idx] * boost,
-    };
-  } else {
-    // Moonlit Ufotable KnY Prussian-Cobalt & Electric Glacial Cyan Palette (Dark Canvas #0F1722)
-    const alphas = [0.24, 0.38, 0.54, 0.72, 0.84];
-    const idx = Math.min(4, Math.round(depthT * 4));
-    const topColors = ["#1D4ED8", "#0284C7", "#0EA5E9", "#0284C7", "#0369A1"];
-    const midColors = ["#1E3A8A", "#0369A1", "#075985", "#0C4A6E", "#0B3256"];
-    const botColors = ["#0F172A", "#0C2545", "#09213C", "#081C33", "#0B1624"];
-    return {
-      bodyTop: topColors[idx],
-      bodyMid: midColors[idx],
-      bodyBot: botColors[idx],
-      celBand: idx <= 1 ? "rgba(125, 211, 252, 0.36)" : "rgba(125, 211, 252, 0.54)",
-      inkLine: idx <= 1 ? "rgba(56, 189, 248, 0.32)" : "rgba(186, 230, 253, 0.45)",
-      innerFlowLight: "rgba(186, 230, 253, 0.42)",
-      innerFlowDark: "rgba(8, 28, 56, 0.48)",
-      foamFill: idx <= 1 ? "rgba(186, 230, 253, 0.58)" : "rgba(224, 242, 254, 0.84)",
-      foamEdge: "rgba(56, 189, 248, 0.42)",
-      curlStroke: "rgba(56, 189, 248, 0.62)",
-      curlFoam: "rgba(224, 242, 254, 0.88)",
-      alpha: alphas[idx] * boost,
-    };
-  }
-}
+`;
 
 /**
- * Gerstner-inspired asymmetric anime ocean wave height:
- * Smooth sweeping troughs + crisp forward-leaning rolling crests.
+ * AAA Ufotable Kimetsu no Yaiba (Mizu no Kokyū) Live2D + WebGL2 Flow-Map Water Engine
+ * - Drives bespoke hand-painted Hokusai/KnY transparent RGBA wave scrolls (Light & Dark)
+ * - 1:1 aspect-locked infinite horizontal stream via zero-seam staggered alpha-over blending
+ * - Real-time Gerstner fluid UV heaving & elastic forward crest-curl deformation
+ * - Dual-phase Valve micro-flow advection inside the painted wave currents
+ * - 2-layer parallax ocean depth (distant misty blue swell + crisp foreground KnY wave)
+ * - Subtle luminance-masked sunlight/moonlight silk sheen (zero blinking, zero floating dots)
  */
-function sampleWaveY(
-  x: number,
-  h: number,
-  flowTime: number,
-  layer: WaveLayerSpec,
-  energy: number,
-  surgeAge: number,
-  w: number
-): number {
-  const baseY = layer.baseYRatio * h;
-  const amp = layer.ampRatio * h * (0.82 + energy * 0.26);
-  const p1 = x * layer.freq - flowTime * layer.speed + layer.seed;
-  const p2 = x * layer.freq * 1.72 - flowTime * layer.speed * 1.38 + layer.seed * 2.13;
-  const p3 = x * layer.freq * 3.05 - flowTime * layer.speed * 1.95 + layer.seed * 3.71;
+const FRAG_SRC = `#version 300 es
+precision highp float;
 
-  // Trochoidal forward curl bias
-  const curl = Math.cos(p1) * layer.steep * 0.30 + Math.cos(p2) * layer.steep * 0.14;
-  const raw =
-    Math.sin(p1 + curl) * 0.62 +
-    Math.sin(p2 + curl * 0.5) * 0.26 +
-    Math.sin(p3) * 0.12;
+in vec2 vUv;
+out vec4 fragColor;
 
-  // Organic rolling swell envelope
-  const swell = 0.78 + 0.22 * Math.sin(x * layer.freq * 0.33 - flowTime * layer.speed * 0.34 + layer.seed);
+uniform sampler2D uTexLight;
+uniform sampler2D uTexDark;
+uniform vec2 uRes;
+uniform float uTime;         // Real elapsed time for organic wave breathing
+uniform float uScroll;       // Smoothly integrated downstream travel distance
+uniform float uEnergy;       // 0.0 = calm tranquil drift, 1.0 = active steady current
+uniform float uThemeLight;   // 1.0 = light mode, 0.0 = dark mode (smoothly cross-faded)
+uniform float uSurgeAge;     // Seconds since start/resume wave surge (> 5.0 = inactive)
+uniform float uReady;        // 0.0 -> 1.0 smooth fade-in once textures upload
 
-  // Smooth passing tidal surge on Start/Resume
-  let surge = 0;
-  if (surgeAge < 4.5) {
-    const frontX = -0.15 * w + surgeAge * (w * 0.44);
-    const dx = (x - frontX) / (w * 0.16);
-    const env = Math.exp(-dx * dx) * Math.exp(-surgeAge * 0.65);
-    surge = -env * h * 0.055 * (0.5 + 0.5 * layer.depthT);
-  }
-
-  return baseY + raw * amp * swell + surge;
+// Smooth premultiplied-safe alpha-over compositing
+vec4 blendOver(vec4 dst, vec4 src) {
+  float outA = src.a + dst.a * (1.0 - src.a);
+  if (outA < 0.0001) return vec4(0.0);
+  vec3 outCol = (src.rgb * src.a + dst.rgb * dst.a * (1.0 - src.a)) / outA;
+  return vec4(outCol, outA);
 }
 
-/**
- * Draws a crisp, hand-inked Ukiyo-e / Kimetsu no Yaiba curling wave spiral (uzumaki curl)
- * riding gracefully on the crest of a blue wave.
- */
-function drawUkiyoCurl(
-  ctx: CanvasRenderingContext2D,
-  cx: number,
-  cy: number,
-  scale: number,
-  angle: number,
-  pal: Palette,
-  alphaScale: number
+// Sample both theme textures smoothly so Light <-> Dark transitions glide like silk
+vec4 sampleArt(vec2 uv) {
+  if (uv.y <= 0.001 || uv.y >= 0.999) return vec4(0.0);
+  vec2 clamped = vec2(clamp(uv.x, 0.001, 0.999), clamp(uv.y, 0.001, 0.999));
+  if (uThemeLight >= 0.995) {
+    return texture(uTexLight, clamped);
+  }
+  if (uThemeLight <= 0.005) {
+    return texture(uTexDark, clamped);
+  }
+  vec4 cL = texture(uTexLight, clamped);
+  vec4 cD = texture(uTexDark, clamped);
+  return mix(cD, cL, uThemeLight);
+}
+
+// Razor-sharp single-sample Live2D fluid ripple deformation (zero double-image ink ghosting!)
+vec4 sampleFluidArt(vec2 uv, float timeVal, float energy) {
+  float amp = mix(0.0022, 0.0044, energy);
+  // Subtle organic liquid ripple flowing smoothly along the painted ink striations
+  vec2 ripple = vec2(
+    sin(uv.y * 13.0 - timeVal * 1.85 + uv.x * 6.0) * amp,
+    cos(uv.x * 16.0 - timeVal * 1.55 - uv.y * 4.5) * amp * 0.85
+  );
+  return sampleArt(uv + ripple);
+}
+
+// Zero-seam infinite horizontal stream using staggered smooth edge-feathered alpha-over
+vec4 sampleSeamlessWave(
+  float xWorld,
+  float yLocal,
+  float scrollPos,
+  float timeVal,
+  float energy,
+  float layerSeed,
+  float screenX
 ) {
-  ctx.save();
-  ctx.translate(cx, cy);
-  ctx.rotate(angle);
-  ctx.scale(scale, scale);
-  ctx.globalAlpha *= alphaScale;
+  // Live2D Gerstner organic wave heaving + forward crest curl
+  float swellAmp = mix(0.020, 0.036, energy);
+  float phaseA = xWorld * 5.2 - timeVal * 1.15 + layerSeed;
+  float phaseB = xWorld * 8.6 - timeVal * 1.65 + layerSeed * 1.9;
 
-  // Outer sweeping ukiyo-e water hook (cobalt-azure body)
-  ctx.beginPath();
-  ctx.moveTo(-30, 10);
-  ctx.bezierCurveTo(-14, -10, 14, -16, 25, -2);
-  ctx.bezierCurveTo(32, 6, 24, 16, 14, 13);
-  ctx.bezierCurveTo(7, 11, 8, 3, 14, 2);
-  ctx.strokeStyle = pal.curlStroke;
-  ctx.lineWidth = 4.6;
-  ctx.lineCap = "round";
-  ctx.stroke();
+  // Passing smooth tidal surge on Start/Resume
+  float surgeDy = 0.0;
+  float surgeDx = 0.0;
+  if (uSurgeAge < 4.6) {
+    float frontX = -0.15 + uSurgeAge * 0.48;
+    float dx = (screenX - frontX) / 0.16;
+    float env = exp(-dx * dx) * exp(-uSurgeAge * 0.72);
+    surgeDy = -env * 0.075;
+    surgeDx = -env * 0.028 * clamp(yLocal, 0.0, 1.0);
+  }
 
-  // Inner crisp luminous white-blue foam highlight tracing the spiral curl
-  ctx.beginPath();
-  ctx.moveTo(-26, 8);
-  ctx.bezierCurveTo(-11, -9, 12, -14, 23, -1);
-  ctx.bezierCurveTo(28, 5, 22, 13, 14, 11);
-  ctx.bezierCurveTo(9, 10, 9.5, 4, 14.5, 3);
-  ctx.strokeStyle = pal.curlFoam;
-  ctx.lineWidth = 2.1;
-  ctx.lineCap = "round";
-  ctx.stroke();
+  float dy = (sin(phaseA) * 0.68 + sin(phaseB) * 0.32) * swellAmp + surgeDy;
+  // Upper wave crests flex & lean gracefully forward with the tide
+  float crestFlex = smoothstep(0.08, 0.92, yLocal);
+  float dx = (cos(phaseA) * 0.015 + cos(phaseB) * 0.007) * crestFlex * mix(0.75, 1.25, energy) + surgeDx;
 
-  // Iconic Hokusai / KnY twin curling seafoam tendrils breaking off the crest lip
-  ctx.beginPath();
-  ctx.moveTo(-10, -4);
-  ctx.quadraticCurveTo(8, -19, 24, -12);
-  ctx.moveTo(4, -10);
-  ctx.quadraticCurveTo(18, -19, 31, -8);
-  ctx.strokeStyle = pal.curlFoam;
-  ctx.lineWidth = 1.4;
-  ctx.stroke();
+  float yDef = yLocal + dy;
+  float xDef = xWorld + dx;
 
-  ctx.restore();
+  // Two staggered tiles (A and B offset by 0.5) so wrap edges always have alpha = 0.000!
+  float uA = fract(xDef - scrollPos);
+  float uB = fract(xDef - scrollPos + 0.5);
+
+  float fadeA = smoothstep(0.0, 0.22, uA) * smoothstep(1.0, 0.78, uA);
+  float fadeB = smoothstep(0.0, 0.22, uB) * smoothstep(1.0, 0.78, uB);
+
+  // Slight organic height offset between overlapping wave crests so transitions look like depth layering
+  float yA = yDef + 0.012 * sin(uA * 6.2831 + layerSeed);
+  float yB = yDef - 0.012 * sin(uB * 6.2831 + layerSeed + 1.4);
+
+  vec4 colB = sampleFluidArt(vec2(uB, yB), timeVal + layerSeed, energy);
+  colB.a *= fadeB;
+
+  vec4 colA = sampleFluidArt(vec2(uA, yA), timeVal + layerSeed + 1.7, energy);
+  colA.a *= fadeA;
+
+  return blendOver(colB, colA);
 }
 
-/**
- * Draws a long, sweeping, tapered Kimetsu no Yaiba Water-Breathing calligraphic ribbon
- * weaving smoothly through the water currents (pure vector curves, zero dots/blinking).
- */
-function drawKnyWaterRibbon(
-  ctx: CanvasRenderingContext2D,
-  w: number,
-  h: number,
-  flowTime: number,
-  ribbonIdx: number,
-  light: boolean,
-  energy: number
-) {
-  const yBase = (0.34 + ribbonIdx * 0.17) * h;
-  const speed = 0.65 + ribbonIdx * 0.24;
-  const freq = 0.0046 - ribbonIdx * 0.00045;
-  const amp = (0.045 + ribbonIdx * 0.012) * h * (0.85 + energy * 0.25);
-  const seed = ribbonIdx * 2.7 + 1.1;
-
-  // Ribbon spans a smooth gliding window across the viewport and wraps seamlessly
-  const span = w * 1.45;
-  const headX = (((flowTime * (88 + ribbonIdx * 34) + ribbonIdx * w * 0.42) % (w + span)) - span * 0.45);
-  const tailX = headX - w * (0.58 + ribbonIdx * 0.08);
-  const steps = 42;
-
-  const pts: Array<{ x: number; y: number; nx: number; ny: number }> = [];
-  for (let i = 0; i <= steps; i++) {
-    const t = i / steps;
-    const x = tailX + (headX - tailX) * t;
-    const p = x * freq - flowTime * speed + seed;
-    const y =
-      yBase +
-      Math.sin(p) * amp +
-      Math.sin(p * 1.85 + seed) * amp * 0.32;
-    const dy =
-      Math.cos(p) * amp * freq +
-      Math.cos(p * 1.85 + seed) * amp * 0.32 * freq * 1.85;
-    const inv = 1 / Math.hypot(1, dy);
-    pts.push({ x, y, nx: -dy * inv, ny: inv });
+void main() {
+  if (uReady <= 0.001) {
+    fragColor = vec4(0.0);
+    return;
   }
 
-  // Build tapered calligraphic brush polygon (tapers smoothly to 0 at both ends)
-  const maxHalfW = (5.2 + ribbonIdx * 1.8) * (0.88 + energy * 0.2);
-  ctx.save();
-  ctx.beginPath();
-  for (let i = 0; i <= steps; i++) {
-    const t = i / steps;
-    const taper = Math.sin(t * Math.PI);
-    const hw = maxHalfW * Math.pow(taper, 0.72);
-    const p = pts[i];
-    const px = p.x + p.nx * hw;
-    const py = p.y + p.ny * hw;
-    if (i === 0) ctx.moveTo(px, py);
-    else ctx.lineTo(px, py);
-  }
-  for (let i = steps; i >= 0; i--) {
-    const t = i / steps;
-    const taper = Math.sin(t * Math.PI);
-    const hw = maxHalfW * Math.pow(taper, 0.72);
-    const p = pts[i];
-    ctx.lineTo(p.x - p.nx * hw, p.y - p.ny * hw);
-  }
-  ctx.closePath();
+  vec2 uv = vUv;
+  float screenAspect = uRes.x / max(uRes.y, 1.0);
+  float texAspect = 2.615; // 1344 / 514 natural artwork aspect ratio
 
-  const grad = ctx.createLinearGradient(tailX, yBase, headX, yBase);
-  if (light) {
-    grad.addColorStop(0.0, "rgba(56, 189, 248, 0)");
-    grad.addColorStop(0.25, "rgba(14, 165, 233, 0.28)");
-    grad.addColorStop(0.65, "rgba(56, 189, 248, 0.42)");
-    grad.addColorStop(0.88, "rgba(186, 230, 253, 0.55)");
-    grad.addColorStop(1.0, "rgba(255, 255, 255, 0)");
-  } else {
-    grad.addColorStop(0.0, "rgba(14, 165, 233, 0)");
-    grad.addColorStop(0.28, "rgba(14, 165, 233, 0.30)");
-    grad.addColorStop(0.68, "rgba(56, 189, 248, 0.46)");
-    grad.addColorStop(0.90, "rgba(186, 230, 253, 0.62)");
-    grad.addColorStop(1.0, "rgba(224, 242, 254, 0)");
-  }
-  ctx.fillStyle = grad;
-  ctx.fill();
+  // ---- LAYER 1: Distant Parallax Ocean Swell (higher, slower, misty atmospheric blue) ----
+  float backBandH = 0.76;
+  float backY = (uv.y - 0.14) / backBandH;
+  float backXScale = (screenAspect / (texAspect * backBandH)) * 0.88;
+  float backX = uv.x * backXScale + 0.37;
 
-  // Delicate luminous white-cyan calligraphic inner ink vein along the ribbon center
-  ctx.beginPath();
-  for (let i = 2; i <= steps - 2; i++) {
-    const p = pts[i];
-    if (i === 2) ctx.moveTo(p.x, p.y - p.ny * 1.1);
-    else ctx.lineTo(p.x, p.y - p.ny * 1.1);
+  vec4 backWave = vec4(0.0);
+  if (backY > -0.08 && backY < 1.08) {
+    backWave = sampleSeamlessWave(backX, backY, uScroll * 0.44, uTime * 0.72, uEnergy, 2.4, uv.x);
+    // Atmospheric aerial perspective tint (softer, dreamier distant wave)
+    vec3 mistTint = mix(vec3(0.09, 0.24, 0.42), vec3(0.70, 0.89, 0.99), uThemeLight);
+    backWave.rgb = mix(backWave.rgb, mistTint, mix(0.46, 0.52, uThemeLight));
+    backWave.a *= mix(0.42, 0.36, uThemeLight) * mix(0.86, 1.05, uEnergy);
   }
-  const coreGrad = ctx.createLinearGradient(tailX, yBase, headX, yBase);
-  coreGrad.addColorStop(0.0, "rgba(255, 255, 255, 0)");
-  coreGrad.addColorStop(0.45, light ? "rgba(255, 255, 255, 0.62)" : "rgba(224, 242, 254, 0.52)");
-  coreGrad.addColorStop(0.85, light ? "rgba(255, 255, 255, 0.85)" : "rgba(240, 249, 255, 0.72)");
-  coreGrad.addColorStop(1.0, "rgba(255, 255, 255, 0)");
-  ctx.strokeStyle = coreGrad;
-  ctx.lineWidth = 1.45;
-  ctx.lineCap = "round";
-  ctx.stroke();
 
-  ctx.restore();
+  // ---- LAYER 2: Primary Hero Ufotable KnY Wave Scroll (crisp, rich, flowing foreground) ----
+  float frontBandH = 0.86;
+  float frontY = (uv.y + 0.02) / frontBandH;
+  float frontXScale = (screenAspect / (texAspect * frontBandH)) * 0.96;
+  float frontX = uv.x * frontXScale;
+
+  vec4 frontWave = vec4(0.0);
+  if (frontY > -0.08 && frontY < 1.08) {
+    frontWave = sampleSeamlessWave(frontX, frontY, uScroll, uTime, uEnergy, 0.0, uv.x);
+    frontWave.a *= mix(0.84, 0.96, uEnergy);
+  }
+
+  vec4 combined = blendOver(backWave, frontWave);
+
+  // ---- Subtle Optical Sunlight / Moonlight Sheen gliding strictly along painted wave crests ----
+  float luma = dot(combined.rgb, vec3(0.299, 0.587, 0.114));
+  float ridgeMask = smoothstep(0.48, 0.92, luma) * combined.a;
+  float glintWave = pow(0.5 + 0.5 * sin(uv.x * 9.5 + uv.y * 4.0 - uTime * 1.35), 4.0);
+  vec3 sheenCol = mix(vec3(0.52, 0.88, 1.0), vec3(1.0, 1.0, 1.0), uThemeLight);
+  combined.rgb += sheenCol * ridgeMask * glintWave * mix(0.09, 0.18, uEnergy);
+
+  // ---- Seamless Canvas Edge Feathering & Gentle Central Digit Legibility Clarity ----
+  float edgeX = smoothstep(0.0, 0.055, uv.x) * smoothstep(1.0, 0.945, uv.x);
+  float edgeBottom = smoothstep(0.0, 0.14, uv.y);
+  float edgeTop = smoothstep(1.0, 0.88, uv.y);
+
+  // Softly cushion behind the central clock digits & buttons while preserving bold dramatic waves on both flanks & base
+  vec2 digitDist = (uv - vec2(0.5, 0.52)) * vec2(1.55, 2.15);
+  float centerClarity = mix(
+    mix(0.46, 0.38, uThemeLight), // dark / light clarity softness right behind numerals
+    1.0,
+    smoothstep(0.22, 0.82, length(digitDist))
+  );
+
+  // Overall opacity tuned for luxurious all-day study comfort without overpowering UI controls
+  float masterAlpha = mix(
+    mix(0.76, 0.90, uEnergy),   // dark mode
+    mix(0.68, 0.84, uEnergy),   // light mode
+    uThemeLight
+  );
+
+  float finalAlpha = clamp(combined.a * edgeX * edgeBottom * edgeTop * centerClarity * masterAlpha * uReady, 0.0, 0.96);
+  fragColor = vec4(combined.rgb, finalAlpha);
+}
+`;
+
+function compileShader(gl: WebGL2RenderingContext, type: number, src: string): WebGLShader | null {
+  const sh = gl.createShader(type);
+  if (!sh) return null;
+  gl.shaderSource(sh, src);
+  gl.compileShader(sh);
+  if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) {
+    gl.deleteShader(sh);
+    return null;
+  }
+  return sh;
+}
+
+function createPlaceholderTexture(gl: WebGL2RenderingContext): WebGLTexture | null {
+  const tex = gl.createTexture();
+  if (!tex) return null;
+  gl.bindTexture(gl.TEXTURE_2D, tex);
+  gl.texImage2D(
+    gl.TEXTURE_2D,
+    0,
+    gl.RGBA,
+    1,
+    1,
+    0,
+    gl.RGBA,
+    gl.UNSIGNED_BYTE,
+    new Uint8Array([0, 0, 0, 0])
+  );
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  return tex;
 }
 
 export const FlowingWaterCanvas: React.FC<FlowingWaterCanvasProps> = React.memo(
@@ -305,24 +262,108 @@ export const FlowingWaterCanvas: React.FC<FlowingWaterCanvasProps> = React.memo(
     useEffect(() => {
       const canvas = canvasRef.current;
       if (!canvas) return;
-      const ctx = canvas.getContext("2d", { alpha: true });
-      if (!ctx) return;
 
       const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-      let cssW = 1;
-      let cssH = 1;
-      let dpr = 1;
+      const gl = canvas.getContext("webgl2", {
+        alpha: true,
+        antialias: false,
+        depth: false,
+        stencil: false,
+        powerPreference: "low-power",
+        premultipliedAlpha: false,
+      });
+      if (!gl) return;
+
+      const vs = compileShader(gl, gl.VERTEX_SHADER, VERT_SRC);
+      const fs = compileShader(gl, gl.FRAGMENT_SHADER, FRAG_SRC);
+      if (!vs || !fs) {
+        if (vs) gl.deleteShader(vs);
+        if (fs) gl.deleteShader(fs);
+        return;
+      }
+
+      const prog = gl.createProgram();
+      if (!prog) {
+        gl.deleteShader(vs);
+        gl.deleteShader(fs);
+        return;
+      }
+      gl.attachShader(prog, vs);
+      gl.attachShader(prog, fs);
+      gl.linkProgram(prog);
+      gl.deleteShader(vs);
+      gl.deleteShader(fs);
+
+      if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) {
+        gl.deleteProgram(prog);
+        return;
+      }
+
+      const vao = gl.createVertexArray();
+      gl.bindVertexArray(vao);
+      gl.useProgram(prog);
+      gl.enable(gl.BLEND);
+      gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+
+      const texLight = createPlaceholderTexture(gl);
+      const texDark = createPlaceholderTexture(gl);
+      let lightReady = false;
+      let darkReady = false;
+      let disposed = false;
+
+      const uploadImage = (
+        tex: WebGLTexture | null,
+        img: HTMLImageElement,
+        isLight: boolean
+      ) => {
+        if (disposed || !tex) return;
+        gl.bindTexture(gl.TEXTURE_2D, tex);
+        gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, 1);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
+        gl.generateMipmap(gl.TEXTURE_2D);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+        if (isLight) lightReady = true;
+        else darkReady = true;
+      };
+
+      const imgLight = new Image();
+      imgLight.decoding = "async";
+      imgLight.onload = () => uploadImage(texLight, imgLight, true);
+      imgLight.src = knyWaveLightUrl;
+
+      const imgDark = new Image();
+      imgDark.decoding = "async";
+      imgDark.onload = () => uploadImage(texDark, imgDark, false);
+      imgDark.src = knyWaveDarkUrl;
+
+      const locTexLight = gl.getUniformLocation(prog, "uTexLight");
+      const locTexDark = gl.getUniformLocation(prog, "uTexDark");
+      const locRes = gl.getUniformLocation(prog, "uRes");
+      const locTime = gl.getUniformLocation(prog, "uTime");
+      const locScroll = gl.getUniformLocation(prog, "uScroll");
+      const locEnergy = gl.getUniformLocation(prog, "uEnergy");
+      const locThemeLight = gl.getUniformLocation(prog, "uThemeLight");
+      const locSurgeAge = gl.getUniformLocation(prog, "uSurgeAge");
+      const locReady = gl.getUniformLocation(prog, "uReady");
+
+      gl.uniform1i(locTexLight, 0);
+      gl.uniform1i(locTexDark, 1);
+
+      let width = 1;
+      let height = 1;
 
       const resize = () => {
         const rect = canvas.getBoundingClientRect();
-        dpr = Math.min(window.devicePixelRatio || 1, 1.75);
-        cssW = Math.max(1, rect.width);
-        cssH = Math.max(1, rect.height);
-        const pw = Math.max(1, Math.round(cssW * dpr));
-        const ph = Math.max(1, Math.round(cssH * dpr));
-        if (canvas.width !== pw || canvas.height !== ph) {
-          canvas.width = pw;
-          canvas.height = ph;
+        const dpr = Math.min(window.devicePixelRatio || 1, 1.75);
+        width = Math.max(1, Math.round(rect.width * dpr));
+        height = Math.max(1, Math.round(rect.height * dpr));
+        if (canvas.width !== width || canvas.height !== height) {
+          canvas.width = width;
+          canvas.height = height;
+          gl.viewport(0, 0, width, height);
         }
       };
 
@@ -332,258 +373,52 @@ export const FlowingWaterCanvas: React.FC<FlowingWaterCanvasProps> = React.memo(
 
       let rafId = 0;
       let lastTs = performance.now();
-      let flowTime = 16.0;
+      let animTime = 4.0;
+      let scroll = 0.08;
       let energy = runningRef.current ? 1.0 : 0.0;
-
-      // Pre-allocated point arrays to avoid per-frame GC churn
-      const STEP_PX = 14;
-      let xs: number[] = [];
-      let ys: number[] = [];
+      let themeLight = themeRef.current === "light" ? 1.0 : 0.0;
+      let readyAlpha = 0.0;
 
       const renderFrame = (now: number) => {
         const dt = Math.min(0.05, Math.max(0.001, (now - lastTs) / 1000));
         lastTs = now;
 
         const targetEnergy = runningRef.current ? 1.0 : 0.0;
-        energy += (targetEnergy - energy) * (1.0 - Math.exp(-dt * 2.4));
+        const targetTheme = themeRef.current === "light" ? 1.0 : 0.0;
+        const targetReady = (themeRef.current === "light" ? lightReady : darkReady) ? 1.0 : 0.0;
 
-        const speed = reducedMotion ? 0.0 : 0.48 + energy * 0.62;
-        flowTime += dt * speed;
+        energy += (targetEnergy - energy) * (1.0 - Math.exp(-dt * 2.2));
+        themeLight += (targetTheme - themeLight) * (1.0 - Math.exp(-dt * 6.5));
+        readyAlpha += (targetReady - readyAlpha) * (1.0 - Math.exp(-dt * 5.0));
+
+        if (!reducedMotion) {
+          animTime += dt * (0.75 + energy * 0.55);
+          // Calm, hypnotic downstream drift (slower when resting, livelier while studying)
+          scroll += dt * (0.022 + energy * 0.036);
+        }
         if (surgeAgeRef.current < 10) {
           surgeAgeRef.current += dt;
         }
 
-        if (document.visibilityState === "visible" && cssW > 4 && cssH > 4) {
-          const light = themeRef.current === "light";
-          const w = cssW;
-          const h = cssH;
+        if (document.visibilityState === "visible" && readyAlpha > 0.002) {
+          gl.clearColor(0, 0, 0, 0);
+          gl.clear(gl.COLOR_BUFFER_BIT);
+          gl.activeTexture(gl.TEXTURE0);
+          gl.bindTexture(gl.TEXTURE_2D, texLight);
+          gl.activeTexture(gl.TEXTURE1);
+          gl.bindTexture(gl.TEXTURE_2D, texDark);
 
-          ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-          ctx.clearRect(0, 0, w, h);
-
-          // Soft atmospheric coastal blue horizon mist behind the waves
-          const mist = ctx.createLinearGradient(0, h * 0.12, 0, h);
-          if (light) {
-            mist.addColorStop(0.0, "rgba(186, 230, 253, 0)");
-            mist.addColorStop(0.45, "rgba(125, 211, 252, 0.16)");
-            mist.addColorStop(1.0, "rgba(56, 189, 248, 0.12)");
-          } else {
-            mist.addColorStop(0.0, "rgba(14, 165, 233, 0)");
-            mist.addColorStop(0.48, "rgba(14, 165, 233, 0.14)");
-            mist.addColorStop(1.0, "rgba(3, 105, 161, 0.18)");
-          }
-          ctx.fillStyle = mist;
-          ctx.fillRect(0, 0, w, h);
-
-          // Rear calligraphic Water-Breathing ribbon
-          drawKnyWaterRibbon(ctx, w, h, flowTime, 0, light, energy);
-
-          const count = Math.ceil((w + 40) / STEP_PX) + 1;
-          if (xs.length !== count) {
-            xs = new Array(count);
-            ys = new Array(count);
-          }
-
-          // Render 5 Depth-Sorted Kimetsu no Yaiba Ukiyo-e Blue Wave Layers
-          for (let li = 0; li < WAVE_LAYERS.length; li++) {
-            const layer = WAVE_LAYERS[li];
-            const pal = getLayerPalette(layer.depthT, light, energy);
-
-            // Sample wave crest curve across screen
-            for (let i = 0; i < count; i++) {
-              const x = -20 + i * STEP_PX;
-              xs[i] = x;
-              ys[i] = sampleWaveY(x, h, flowTime, layer, energy, surgeAgeRef.current, w);
-            }
-
-            ctx.save();
-            ctx.globalAlpha = pal.alpha;
-
-            // 1) Main cel-shaded blue ocean wave volume
-            ctx.beginPath();
-            ctx.moveTo(xs[0], ys[0]);
-            for (let i = 1; i < count - 1; i++) {
-              const xc = (xs[i] + xs[i + 1]) * 0.5;
-              const yc = (ys[i] + ys[i + 1]) * 0.5;
-              ctx.quadraticCurveTo(xs[i], ys[i], xc, yc);
-            }
-            ctx.lineTo(xs[count - 1], ys[count - 1]);
-            ctx.lineTo(w + 24, h + 12);
-            ctx.lineTo(-24, h + 12);
-            ctx.closePath();
-
-            const bodyGrad = ctx.createLinearGradient(0, layer.baseYRatio * h - h * 0.08, 0, h);
-            bodyGrad.addColorStop(0.0, pal.bodyTop);
-            bodyGrad.addColorStop(0.36, pal.bodyMid);
-            bodyGrad.addColorStop(1.0, pal.bodyBot);
-            ctx.fillStyle = bodyGrad;
-            ctx.fill();
-
-            // Clip internal anime cel-band & ukiyo-e water striations strictly inside this wave body
-            ctx.save();
-            ctx.clip();
-
-            // 2) Stepped Ufotable translucent upper cyan-blue cel band beneath the crest
-            const celThick = 11 + layer.depthT * 14;
-            ctx.beginPath();
-            ctx.moveTo(xs[0], ys[0]);
-            for (let i = 1; i < count; i++) ctx.lineTo(xs[i], ys[i]);
-            for (let i = count - 1; i >= 0; i--) {
-              const pinch =
-                0.65 +
-                0.35 * Math.sin(xs[i] * layer.freq * 1.4 - flowTime * layer.speed * 1.1 + layer.seed);
-              ctx.lineTo(xs[i], ys[i] + celThick * pinch);
-            }
-            ctx.closePath();
-            ctx.fillStyle = pal.celBand;
-            ctx.fill();
-
-            // 3) Signature Hokusai / KnY parallel curved internal current ink-lines inside the wave
-            const striations = layer.depthT >= 0.5 ? 3 : 2;
-            for (let s = 0; s < striations; s++) {
-              const offsetBase = 14 + s * (16 + layer.depthT * 8);
-              ctx.beginPath();
-              for (let i = 0; i < count; i++) {
-                const ripple =
-                  Math.sin(
-                    xs[i] * layer.freq * 1.9 -
-                      flowTime * layer.speed * 1.28 +
-                      s * 1.9 +
-                      layer.seed
-                  ) *
-                  (3.2 + layer.depthT * 2.5);
-                const sy = ys[i] + offsetBase + ripple;
-                if (i === 0) ctx.moveTo(xs[i], sy);
-                else ctx.lineTo(xs[i], sy);
-              }
-              ctx.strokeStyle = s % 2 === 0 ? pal.innerFlowLight : pal.innerFlowDark;
-              ctx.lineWidth = s === 0 ? 1.8 : 1.25;
-              ctx.stroke();
-            }
-
-            ctx.restore(); // end wave body clip
-
-            // 4) Scalloped Hokusai white-cyan seafoam crest ribbon (thickens organically on peaks!)
-            ctx.beginPath();
-            ctx.moveTo(xs[0], ys[0]);
-            for (let i = 1; i < count; i++) {
-              ctx.lineTo(xs[i], ys[i]);
-            }
-            for (let i = count - 1; i >= 0; i--) {
-              // Peak elevation boosts scalloped white foam thickness naturally
-              const peakNorm = Math.max(0, Math.min(1, (layer.baseYRatio * h - ys[i]) / (h * 0.065) + 0.45));
-              const scallop =
-                0.55 +
-                0.45 *
-                  Math.abs(
-                    Math.sin(xs[i] * 0.048 - flowTime * layer.speed * 2.1 + layer.seed * 3.1)
-                  );
-              const foamH = (1.6 + peakNorm * (4.4 + layer.depthT * 3.8)) * scallop;
-              ctx.lineTo(xs[i], ys[i] + foamH);
-            }
-            ctx.closePath();
-            ctx.fillStyle = pal.foamFill;
-            ctx.fill();
-
-            // 5) Razor-crisp Ukiyo-e calligraphic crest contour ink line
-            ctx.beginPath();
-            ctx.moveTo(xs[0], ys[0]);
-            for (let i = 1; i < count - 1; i++) {
-              const xc = (xs[i] + xs[i + 1]) * 0.5;
-              const yc = (ys[i] + ys[i + 1]) * 0.5;
-              ctx.quadraticCurveTo(xs[i], ys[i], xc, yc);
-            }
-            ctx.strokeStyle = pal.inkLine;
-            ctx.lineWidth = 1.05 + layer.depthT * 0.65;
-            ctx.stroke();
-
-            // 6) Hand-inked Hokusai curling eddies (uzumaki) phase-locked to the exact rolling wave crests!
-            if (layer.hasCurls) {
-              const wavelength = (Math.PI * 2) / layer.freq;
-              // Exact crest phase (sin = -1 is visual peak since y grows downward) moving left -> right
-              const crestBaseX = (flowTime * layer.speed - layer.seed - Math.PI * 0.5 + 0.16) / layer.freq;
-              const kStart = Math.floor((-80 - crestBaseX) / wavelength);
-              const kEnd = Math.ceil((w + 80 - crestBaseX) / wavelength);
-              for (let k = kStart; k <= kEnd; k++) {
-                const cx = crestBaseX + k * wavelength;
-                if (cx < -70 || cx > w + 70) continue;
-                const cy = sampleWaveY(cx, h, flowTime, layer, energy, surgeAgeRef.current, w);
-                const cyL = sampleWaveY(cx - 12, h, flowTime, layer, energy, surgeAgeRef.current, w);
-                const cyR = sampleWaveY(cx + 12, h, flowTime, layer, energy, surgeAgeRef.current, w);
-                const slopeAngle = Math.atan2(cyR - cyL, 24);
-                // Smoothly modulate curl presence with the rolling swell height
-                const crestFactor = Math.max(
-                  0,
-                  Math.min(1, (layer.baseYRatio * h - cy) / (h * 0.055) + 0.25)
-                );
-                if (crestFactor > 0.22) {
-                  const curlScale = (0.54 + layer.depthT * 0.36) * (0.76 + crestFactor * 0.34);
-                  drawUkiyoCurl(
-                    ctx,
-                    cx,
-                    cy - 1,
-                    curlScale,
-                    slopeAngle * 0.45 - 0.12,
-                    pal,
-                    Math.min(1, Math.pow((crestFactor - 0.2) * 1.3, 1.15))
-                  );
-                }
-              }
-            }
-
-            ctx.restore();
-
-            // Weave a sweeping KnY Water-Breathing ribbon right between mid waves
-            if (li === 1) {
-              drawKnyWaterRibbon(ctx, w, h, flowTime, 1, light, energy);
-            } else if (li === 3) {
-              drawKnyWaterRibbon(ctx, w, h, flowTime, 2, light, energy);
-            }
-          }
-
-          // Seamless edge & bottom fade-out mask using destination-in (zero rectangular border!)
-          ctx.save();
-          ctx.globalCompositeOperation = "destination-in";
-
-          // Vertical melt: transparent top sky -> full wave richness -> smooth bottom melt above hairline
-          const vMask = ctx.createLinearGradient(0, 0, 0, h);
-          vMask.addColorStop(0.0, "rgba(0,0,0,0)");
-          vMask.addColorStop(0.18, "rgba(0,0,0,0.88)");
-          vMask.addColorStop(0.84, "rgba(0,0,0,1)");
-          vMask.addColorStop(1.0, "rgba(0,0,0,0)");
-          ctx.fillStyle = vMask;
-          ctx.fillRect(0, 0, w, h);
-
-          // Gentle horizontal side feathering
-          const hMask = ctx.createLinearGradient(0, 0, w, 0);
-          hMask.addColorStop(0.0, "rgba(0,0,0,0)");
-          hMask.addColorStop(0.05, "rgba(0,0,0,1)");
-          hMask.addColorStop(0.95, "rgba(0,0,0,1)");
-          hMask.addColorStop(1.0, "rgba(0,0,0,0)");
-          ctx.fillStyle = hMask;
-          ctx.fillRect(0, 0, w, h);
-          ctx.restore();
-
-          // Subtle editorial legibility halo right behind the central clock digits so numerals stay razor-sharp
-          ctx.save();
-          ctx.globalCompositeOperation = "destination-out";
-          const haloX = w * 0.5;
-          const haloY = h * 0.43;
-          const haloR = Math.min(w * 0.34, 340);
-          ctx.translate(haloX, haloY);
-          ctx.scale(1.35, 0.72);
-          const digitHalo = ctx.createRadialGradient(0, 0, haloR * 0.1, 0, 0, haloR);
-          digitHalo.addColorStop(0.0, light ? "rgba(0,0,0,0.34)" : "rgba(0,0,0,0.28)");
-          digitHalo.addColorStop(0.65, light ? "rgba(0,0,0,0.14)" : "rgba(0,0,0,0.10)");
-          digitHalo.addColorStop(1.0, "rgba(0,0,0,0)");
-          ctx.fillStyle = digitHalo;
-          ctx.beginPath();
-          ctx.arc(0, 0, haloR, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.restore();
+          gl.uniform2f(locRes, width, height);
+          gl.uniform1f(locTime, animTime);
+          gl.uniform1f(locScroll, scroll);
+          gl.uniform1f(locEnergy, energy);
+          gl.uniform1f(locThemeLight, themeLight);
+          gl.uniform1f(locSurgeAge, surgeAgeRef.current);
+          gl.uniform1f(locReady, readyAlpha);
+          gl.drawArrays(gl.TRIANGLES, 0, 3);
         }
 
-        if (!reducedMotion) {
+        if (!reducedMotion || readyAlpha < 0.99) {
           rafId = window.requestAnimationFrame(renderFrame);
         }
       };
@@ -591,8 +426,13 @@ export const FlowingWaterCanvas: React.FC<FlowingWaterCanvasProps> = React.memo(
       rafId = window.requestAnimationFrame(renderFrame);
 
       return () => {
+        disposed = true;
         window.cancelAnimationFrame(rafId);
         ro.disconnect();
+        if (texLight) gl.deleteTexture(texLight);
+        if (texDark) gl.deleteTexture(texDark);
+        gl.deleteVertexArray(vao);
+        gl.deleteProgram(prog);
       };
     }, []);
 
