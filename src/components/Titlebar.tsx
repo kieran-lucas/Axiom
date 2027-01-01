@@ -70,8 +70,6 @@ export const Titlebar: React.FC = React.memo(() => {
       className="h-[40px] shrink-0 flex items-center justify-between px-3 select-none border-b relative z-20"
       style={{
         background: "var(--bg-titlebar)",
-        backdropFilter: "blur(14px) saturate(135%)",
-        WebkitBackdropFilter: "blur(14px) saturate(135%)",
         borderColor: "var(--border-hairline)",
         boxShadow: "var(--bevel-top)",
       }}

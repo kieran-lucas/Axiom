@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Play,
   Pause,
@@ -20,6 +20,7 @@ import {
 import { api } from "@/lib/api";
 import { useAppData, useTimer, useUiShell } from "@/context/AxiomContext";
 import { useLiveClock } from "@/hooks/useLiveClock";
+import { useSmoothWheel } from "@/hooks/useSmoothWheel";
 import { playUiSound } from "@/lib/aaaFx";
 import {
   endReasonLabel,
@@ -43,6 +44,307 @@ import type {
 } from "@/types/axiom";
 
 type StatsRange = 7 | 14 | 30;
+
+// In-memory LRU report cache -> 0ms instant switching between 7/14/30 days & periods
+const reportCache = new Map<string, AnalyticsReport>();
+function cacheReport(key: string, val: AnalyticsReport) {
+  if (reportCache.size >= 16) {
+    const firstKey = reportCache.keys().next().value;
+    if (firstKey !== undefined) reportCache.delete(firstKey);
+  }
+  reportCache.set(key, val);
+}
+
+// ============================================================================
+// ISOLATED INTERACTIVE BAR CHART (Hovering bars never re-renders KPIs or lists!)
+// ============================================================================
+interface DailyBarChartProps {
+  dailyPoints: DailyAnalyticsPoint[];
+  todayDate: string;
+  showMilestoneLines: boolean;
+  topTierMinutes: number;
+  visibleMilestoneTiers: EvaluationTier[];
+  onInspectDate: (date: string) => void;
+}
+
+const DailyBarChart: React.FC<DailyBarChartProps> = React.memo(
+  ({
+    dailyPoints,
+    todayDate,
+    showMilestoneLines,
+    topTierMinutes,
+    visibleMilestoneTiers,
+    onInspectDate,
+  }) => {
+    const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
+
+    const chartW = 960;
+    const chartH = 246;
+    const padL = 42;
+    const padR = 54;
+    const padT = 18;
+    const padB = 28;
+    const innerW = chartW - padL - padR;
+    const innerH = chartH - padT - padB;
+
+    const { yMaxHours, yMaxMs, avgPoints, avgSmoothPath } = useMemo(() => {
+      const maxBarMs = Math.max(...dailyPoints.map((d) => d.studyMs), 3_600_000);
+      const refTierMs = showMilestoneLines ? topTierMinutes * 60_000 : 0;
+      const ceilingMs = Math.max(maxBarMs, refTierMs, 3_600_000);
+      const maxH = Math.max(1, Math.ceil(ceilingMs / 3_600_000));
+      const maxMs = maxH * 3_600_000;
+      const step = innerW / Math.max(1, dailyPoints.length);
+
+      const pts = dailyPoints.map((_, idx) => {
+        const wStart = Math.max(0, idx - 2);
+        let sum = 0;
+        for (let k = wStart; k <= idx; k++) sum += dailyPoints[k].studyMs;
+        const avg = sum / (idx - wStart + 1);
+        return {
+          x: padL + idx * step + step / 2,
+          y: padT + innerH - (avg / maxMs) * innerH,
+        };
+      });
+
+      let d = "";
+      if (pts.length >= 2) {
+        d = `M ${pts[0].x.toFixed(1)} ${pts[0].y.toFixed(1)}`;
+        for (let i = 0; i < pts.length - 1; i++) {
+          const p0 = pts[Math.max(0, i - 1)];
+          const p1 = pts[i];
+          const p2 = pts[i + 1];
+          const p3 = pts[Math.min(pts.length - 1, i + 2)];
+          const cp1x = p1.x + (p2.x - p0.x) / 6;
+          const cp1y = Math.min(padT + innerH, Math.max(padT, p1.y + (p2.y - p0.y) / 6));
+          const cp2x = p2.x - (p3.x - p1.x) / 6;
+          const cp2y = Math.min(padT + innerH, Math.max(padT, p2.y - (p3.y - p1.y) / 6));
+          d += ` C ${cp1x.toFixed(1)} ${cp1y.toFixed(1)}, ${cp2x.toFixed(1)} ${cp2y.toFixed(1)}, ${p2.x.toFixed(1)} ${p2.y.toFixed(1)}`;
+        }
+      }
+
+      return { yMaxHours: maxH, yMaxMs: maxMs, avgPoints: pts, avgSmoothPath: d };
+    }, [dailyPoints, showMilestoneLines, topTierMinutes, innerW, innerH]);
+
+    const hoveredPoint = hoveredIdx !== null ? dailyPoints[hoveredIdx] : null;
+
+    return (
+      <div className="w-full rounded-2xl p-5 ax-surface relative">
+        <div className="flex items-center justify-between gap-4 mb-2 min-h-[20px] text-[12px]">
+          <span className="text-[11.5px]" style={{ color: "var(--text-tertiary)" }}>
+            Đường cong mảnh: trung bình trượt 3 ngày
+          </span>
+          <div className="font-mono-num text-right">
+            {hoveredPoint ? (
+              <span>
+                <span style={{ color: "var(--text-secondary)" }}>
+                  {formatDateVietnamese(hoveredPoint.date, "full")}
+                </span>
+                {" · "}
+                <strong style={{ color: hoveredPoint.tierColor }}>
+                  {formatDurationCompact(hoveredPoint.studyMs)}
+                </strong>
+                {" · "}
+                <span style={{ color: "var(--text-primary)" }}>{hoveredPoint.tierName}</span>
+              </span>
+            ) : (
+              <span style={{ color: "var(--text-tertiary)" }}>
+                Rê chuột vào cột để xem chi tiết từng ngày
+              </span>
+            )}
+          </div>
+        </div>
+
+        <svg
+          viewBox={`0 0 ${chartW} ${chartH}`}
+          className="w-full h-auto overflow-visible"
+          onMouseLeave={() => setHoveredIdx(null)}
+        >
+          <defs>
+            <linearGradient id="axDailyBarGloss" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="#ffffff" stopOpacity="0.24" />
+              <stop offset="45%" stopColor="#ffffff" stopOpacity="0.03" />
+              <stop offset="100%" stopColor="#000000" stopOpacity="0.14" />
+            </linearGradient>
+          </defs>
+
+          {[0, 0.25, 0.5, 0.75, 1].map((t) => {
+            const y = padT + innerH * (1 - t);
+            const hrs = +(yMaxHours * t).toFixed(1);
+            return (
+              <g key={t}>
+                <line
+                  x1={padL}
+                  x2={chartW - padR}
+                  y1={y}
+                  y2={y}
+                  stroke="var(--border-hairline)"
+                  strokeDasharray={t === 0 ? undefined : "2 4"}
+                />
+                <text
+                  x={padL - 8}
+                  y={y + 3.5}
+                  textAnchor="end"
+                  fill="var(--text-tertiary)"
+                  fontSize="10"
+                  className="font-mono-num"
+                >
+                  {hrs}g
+                </text>
+              </g>
+            );
+          })}
+
+          {showMilestoneLines &&
+            visibleMilestoneTiers.map((tier) => {
+              const ratio = (tier.minMinutes * 60_000) / yMaxMs;
+              if (ratio <= 0 || ratio > 1.01) return null;
+              const y = padT + innerH * (1 - Math.min(1, ratio));
+              return (
+                <g key={tier.id} pointerEvents="none">
+                  <line
+                    x1={padL}
+                    x2={chartW - padR}
+                    y1={y}
+                    y2={y}
+                    stroke={tier.color}
+                    strokeWidth="1.15"
+                    strokeDasharray="4 4"
+                    opacity="0.58"
+                  />
+                  <text
+                    x={chartW - padR + 7}
+                    y={y + 3.5}
+                    fill={tier.color}
+                    fontSize="10"
+                    fontWeight="600"
+                    className="font-mono-num"
+                  >
+                    {formatMinutesCompact(tier.minMinutes)}
+                  </text>
+                </g>
+              );
+            })}
+
+          {dailyPoints.map((pt, idx) => {
+            const step = innerW / Math.max(1, dailyPoints.length);
+            const barW = Math.max(6, Math.min(34, step * 0.56));
+            const x = padL + idx * step + (step - barW) / 2;
+            const h = Math.max(pt.studyMs > 0 ? 4 : 0, (pt.studyMs / yMaxMs) * innerH);
+            const y = padT + innerH - h;
+            const hovered = hoveredIdx === idx;
+            const isToday = pt.date === todayDate;
+            const showTick =
+              dailyPoints.length <= 14 ||
+              idx === 0 ||
+              idx === dailyPoints.length - 1 ||
+              idx % Math.ceil(dailyPoints.length / 10) === 0;
+
+            return (
+              <g
+                key={pt.date}
+                onMouseEnter={() => setHoveredIdx(idx)}
+                onClick={() => onInspectDate(pt.date)}
+                className="cursor-pointer"
+              >
+                <rect
+                  x={padL + idx * step}
+                  y={padT}
+                  width={step}
+                  height={innerH}
+                  fill={hovered ? "var(--bg-hover)" : "transparent"}
+                  rx={4}
+                />
+                {hovered && (
+                  <line
+                    x1={padL + idx * step + step / 2}
+                    x2={padL + idx * step + step / 2}
+                    y1={padT}
+                    y2={padT + innerH}
+                    stroke="var(--border-subtle)"
+                    strokeDasharray="2 3"
+                    pointerEvents="none"
+                  />
+                )}
+                <rect
+                  x={x}
+                  y={y}
+                  width={barW}
+                  height={h}
+                  rx={3.5}
+                  fill={pt.studyMs > 0 ? pt.tierColor : "var(--border-subtle)"}
+                  opacity={hoveredIdx === null || hovered ? (isToday ? 1 : 0.92) : 0.34}
+                />
+                {pt.studyMs > 0 && (
+                  <rect
+                    x={x}
+                    y={y}
+                    width={barW}
+                    height={h}
+                    rx={3.5}
+                    fill="url(#axDailyBarGloss)"
+                    pointerEvents="none"
+                    opacity={hoveredIdx === null || hovered ? 1 : 0.3}
+                  />
+                )}
+                {isToday && pt.studyMs > 0 && (
+                  <rect
+                    x={x}
+                    y={y}
+                    width={barW}
+                    height={h}
+                    rx={3.5}
+                    fill="none"
+                    stroke="var(--accent-strong)"
+                    strokeWidth="1.2"
+                    pointerEvents="none"
+                  />
+                )}
+                {showTick && (
+                  <text
+                    x={padL + idx * step + step / 2}
+                    y={chartH - 7}
+                    textAnchor="middle"
+                    fill={hovered || isToday ? "var(--text-primary)" : "var(--text-tertiary)"}
+                    fontWeight={isToday ? "600" : "400"}
+                    fontSize="10"
+                    className="font-mono-num"
+                  >
+                    {dailyPoints.length <= 7
+                      ? `${formatDateVietnamese(pt.date, "weekday")} ${pt.date.slice(8)}`
+                      : formatDateVietnamese(pt.date, "short")}
+                  </text>
+                )}
+              </g>
+            );
+          })}
+
+          {avgSmoothPath && (
+            <path
+              d={avgSmoothPath}
+              fill="none"
+              stroke="var(--chart-trend)"
+              strokeWidth="1.75"
+              strokeLinecap="round"
+              strokeOpacity="0.82"
+              pointerEvents="none"
+            />
+          )}
+          {hoveredIdx !== null && avgPoints[hoveredIdx] && (
+            <circle
+              cx={avgPoints[hoveredIdx].x}
+              cy={avgPoints[hoveredIdx].y}
+              r={3.5}
+              fill="var(--accent)"
+              stroke="var(--bg-surface)"
+              strokeWidth="1.8"
+              pointerEvents="none"
+            />
+          )}
+        </svg>
+      </div>
+    );
+  }
+);
 
 // ============================================================================
 // ISOLATED DAILY HOURS & MILESTONES ANALYTICS (Zero 1Hz clock re-renders!)
@@ -82,7 +384,6 @@ const DailyHoursSection: React.FC<DailyHoursSectionProps> = React.memo(
     const [rangeDays, setRangeDays] = useState<StatsRange>(14);
     const [offsetPeriods, setOffsetPeriods] = useState(0);
     const [showMilestoneLines, setShowMilestoneLines] = useState(true);
-    const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
     const [report, setReport] = useState<AnalyticsReport | null>(null);
 
     const { startDate, endDate } = useMemo(() => {
@@ -92,10 +393,17 @@ const DailyHoursSection: React.FC<DailyHoursSectionProps> = React.memo(
     }, [todayDate, rangeDays, offsetPeriods]);
 
     useEffect(() => {
+      const cacheKey = `${startDate}:${endDate}:${dataVersion}`;
+      const cached = reportCache.get(cacheKey);
+      if (cached) {
+        setReport(cached);
+        return;
+      }
       let alive = true;
       api
         .getAnalyticsReport(startDate, endDate, null)
         .then((res) => {
+          cacheReport(cacheKey, res);
           if (alive) setReport(res);
         })
         .catch(() => {});
@@ -104,7 +412,6 @@ const DailyHoursSection: React.FC<DailyHoursSectionProps> = React.memo(
       };
     }, [startDate, endDate, dataVersion]);
 
-    // Merge live today's running duration seamlessly into the active period
     const dailyPoints: DailyAnalyticsPoint[] = useMemo(() => {
       if (!report) return [];
       return report.dailyPoints.map((pt) => {
@@ -139,7 +446,6 @@ const DailyHoursSection: React.FC<DailyHoursSectionProps> = React.memo(
         bestMs: best?.studyMs ?? 0,
         metDays,
         totalDays,
-        hitPct: totalDays > 0 ? Math.round((metDays / totalDays) * 100) : 0,
         streak: effectiveStreak,
       };
     }, [dailyPoints, rangeDays, report?.currentStreakDays, todayTargetMet, offsetPeriods]);
@@ -162,56 +468,6 @@ const DailyHoursSection: React.FC<DailyHoursSectionProps> = React.memo(
       [activeTiers]
     );
 
-    // Chart geometry
-    const chartW = 960;
-    const chartH = 246;
-    const padL = 42;
-    const padR = 54;
-    const padT = 18;
-    const padB = 28;
-    const innerW = chartW - padL - padR;
-    const innerH = chartH - padT - padB;
-
-    const { yMaxHours, yMaxMs, avgPoints, avgSmoothPath } = useMemo(() => {
-      const maxBarMs = Math.max(...dailyPoints.map((d) => d.studyMs), 3_600_000);
-      const refTierMs = showMilestoneLines ? topTierMinutes * 60_000 : 0;
-      const ceilingMs = Math.max(maxBarMs, refTierMs, 3_600_000);
-      const maxH = Math.max(1, Math.ceil(ceilingMs / 3_600_000));
-      const maxMs = maxH * 3_600_000;
-      const step = innerW / Math.max(1, dailyPoints.length);
-
-      // 3-day trailing average curve for clean trend readability
-      const pts = dailyPoints.map((_, idx) => {
-        const wStart = Math.max(0, idx - 2);
-        let sum = 0;
-        for (let k = wStart; k <= idx; k++) sum += dailyPoints[k].studyMs;
-        const avg = sum / (idx - wStart + 1);
-        return {
-          x: padL + idx * step + step / 2,
-          y: padT + innerH - (avg / maxMs) * innerH,
-        };
-      });
-
-      let d = "";
-      if (pts.length >= 2) {
-        d = `M ${pts[0].x.toFixed(1)} ${pts[0].y.toFixed(1)}`;
-        for (let i = 0; i < pts.length - 1; i++) {
-          const p0 = pts[Math.max(0, i - 1)];
-          const p1 = pts[i];
-          const p2 = pts[i + 1];
-          const p3 = pts[Math.min(pts.length - 1, i + 2)];
-          const cp1x = p1.x + (p2.x - p0.x) / 6;
-          const cp1y = Math.min(padT + innerH, Math.max(padT, p1.y + (p2.y - p0.y) / 6));
-          const cp2x = p2.x - (p3.x - p1.x) / 6;
-          const cp2y = Math.min(padT + innerH, Math.max(padT, p2.y - (p3.y - p1.y) / 6));
-          d += ` C ${cp1x.toFixed(1)} ${cp1y.toFixed(1)}, ${cp2x.toFixed(1)} ${cp2y.toFixed(1)}, ${p2.x.toFixed(1)} ${p2.y.toFixed(1)}`;
-        }
-      }
-
-      return { yMaxHours: maxH, yMaxMs: maxMs, avgPoints: pts, avgSmoothPath: d };
-    }, [dailyPoints, showMilestoneLines, topTierMinutes, innerW, innerH]);
-
-    const hoveredPoint = hoveredIdx !== null ? dailyPoints[hoveredIdx] : null;
     const yesterdayISO = useMemo(() => shiftDateISO(todayDate, -1), [todayDate]);
     const reversedDays = useMemo(() => [...dailyPoints].reverse(), [dailyPoints]);
 
@@ -221,7 +477,7 @@ const DailyHoursSection: React.FC<DailyHoursSectionProps> = React.memo(
 
     return (
       <div className="flex flex-col gap-7 pb-10 relative z-10">
-        {/* 4-Column Frosted Crystal-Glass Summary Ribbon bridging the ocean tide & analytics */}
+        {/* 4-Column Glazed Summary Ribbon */}
         <div
           className="ax-water-glass rounded-2xl px-6 py-4 grid grid-cols-2 lg:grid-cols-4 gap-5 lg:gap-0 lg:divide-x"
           style={{ borderColor: "var(--border-hairline)" }}
@@ -261,7 +517,10 @@ const DailyHoursSection: React.FC<DailyHoursSectionProps> = React.memo(
               <span className="text-[20px] font-semibold font-mono-num">
                 {formatDurationCompact(summary.avgMs)}
               </span>
-              <span className="text-[12px] font-mono-num" style={{ color: "var(--text-tertiary)" }}>
+              <span
+                className="text-[12px] font-mono-num"
+                style={{ color: "var(--text-tertiary)" }}
+              >
                 tổng {formatDurationCompact(summary.totalMs)}
               </span>
             </div>
@@ -279,7 +538,10 @@ const DailyHoursSection: React.FC<DailyHoursSectionProps> = React.memo(
                 {summary.bestMs > 0 ? formatDurationCompact(summary.bestMs) : "—"}
               </span>
               {summary.bestDate && (
-                <span className="text-[12px] font-mono-num" style={{ color: "var(--text-tertiary)" }}>
+                <span
+                  className="text-[12px] font-mono-num"
+                  style={{ color: "var(--text-tertiary)" }}
+                >
                   {formatDateVietnamese(summary.bestDate, "short")}
                 </span>
               )}
@@ -296,7 +558,10 @@ const DailyHoursSection: React.FC<DailyHoursSectionProps> = React.memo(
             <div className="mt-1.5 flex items-baseline gap-2.5">
               <span className="text-[20px] font-semibold font-mono-num">
                 {summary.metDays}
-                <span className="text-[13.5px] font-normal" style={{ color: "var(--text-tertiary)" }}>
+                <span
+                  className="text-[13.5px] font-normal"
+                  style={{ color: "var(--text-tertiary)" }}
+                >
                   /{summary.totalDays} ngày
                 </span>
               </span>
@@ -320,8 +585,9 @@ const DailyHoursSection: React.FC<DailyHoursSectionProps> = React.memo(
                 Thống kê số giờ học mỗi ngày
               </h2>
               <p className="text-[12px]" style={{ color: "var(--text-tertiary)" }}>
-                {formatDateVietnamese(startDate, "short")} – {formatDateVietnamese(endDate, "short")} ·
-                Nhấp vào từng cột để xem hoặc chỉnh sửa phiên học
+                {formatDateVietnamese(startDate, "short")} –{" "}
+                {formatDateVietnamese(endDate, "short")} · Nhấp vào từng cột để xem hoặc chỉnh sửa
+                phiên học
               </p>
             </div>
 
@@ -422,235 +688,26 @@ const DailyHoursSection: React.FC<DailyHoursSectionProps> = React.memo(
             </div>
           </div>
 
-          <div className="w-full rounded-2xl p-5 ax-surface relative">
-            {/* Hover Readout Strip */}
-            <div className="flex items-center justify-between gap-4 mb-2 min-h-[20px] text-[12px]">
-              <span className="text-[11.5px]" style={{ color: "var(--text-tertiary)" }}>
-                Đường cong mảnh: trung bình trượt 3 ngày
-              </span>
-              <div className="font-mono-num text-right">
-                {hoveredPoint ? (
-                  <span>
-                    <span style={{ color: "var(--text-secondary)" }}>
-                      {formatDateVietnamese(hoveredPoint.date, "full")}
-                    </span>
-                    {" · "}
-                    <strong style={{ color: hoveredPoint.tierColor }}>
-                      {formatDurationCompact(hoveredPoint.studyMs)}
-                    </strong>
-                    {" · "}
-                    <span style={{ color: "var(--text-primary)" }}>{hoveredPoint.tierName}</span>
-                  </span>
-                ) : (
-                  <span style={{ color: "var(--text-tertiary)" }}>
-                    Rê chuột vào cột để xem chi tiết từng ngày
-                  </span>
-                )}
-              </div>
-            </div>
-
-            <svg viewBox={`0 0 ${chartW} ${chartH}`} className="w-full h-auto overflow-visible">
-              <defs>
-                <linearGradient id="axDailyBarGloss" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor="#ffffff" stopOpacity="0.24" />
-                  <stop offset="45%" stopColor="#ffffff" stopOpacity="0.03" />
-                  <stop offset="100%" stopColor="#000000" stopOpacity="0.14" />
-                </linearGradient>
-              </defs>
-
-              {/* Base Y-Axis Gridlines */}
-              {[0, 0.25, 0.5, 0.75, 1].map((t) => {
-                const y = padT + innerH * (1 - t);
-                const hrs = +(yMaxHours * t).toFixed(1);
-                return (
-                  <g key={t}>
-                    <line
-                      x1={padL}
-                      x2={chartW - padR}
-                      y1={y}
-                      y2={y}
-                      stroke="var(--border-hairline)"
-                      strokeDasharray={t === 0 ? undefined : "2 4"}
-                    />
-                    <text
-                      x={padL - 8}
-                      y={y + 3.5}
-                      textAnchor="end"
-                      fill="var(--text-tertiary)"
-                      fontSize="10"
-                      className="font-mono-num"
-                    >
-                      {hrs}g
-                    </text>
-                  </g>
-                );
-              })}
-
-              {/* Horizontal Milestone Threshold Reference Lines */}
-              {showMilestoneLines &&
-                visibleMilestoneTiers.map((tier) => {
-                  const ratio = (tier.minMinutes * 60_000) / yMaxMs;
-                  if (ratio <= 0 || ratio > 1.01) return null;
-                  const y = padT + innerH * (1 - Math.min(1, ratio));
-                  return (
-                    <g key={tier.id} pointerEvents="none">
-                      <line
-                        x1={padL}
-                        x2={chartW - padR}
-                        y1={y}
-                        y2={y}
-                        stroke={tier.color}
-                        strokeWidth="1.15"
-                        strokeDasharray="4 4"
-                        opacity="0.58"
-                      />
-                      <text
-                        x={chartW - padR + 7}
-                        y={y + 3.5}
-                        fill={tier.color}
-                        fontSize="10"
-                        fontWeight="600"
-                        className="font-mono-num"
-                      >
-                        {formatMinutesCompact(tier.minMinutes)}
-                      </text>
-                    </g>
-                  );
-                })}
-
-              {/* Daily Study Bars */}
-              {dailyPoints.map((pt, idx) => {
-                const step = innerW / Math.max(1, dailyPoints.length);
-                const barW = Math.max(6, Math.min(34, step * 0.56));
-                const x = padL + idx * step + (step - barW) / 2;
-                const h = Math.max(pt.studyMs > 0 ? 4 : 0, (pt.studyMs / yMaxMs) * innerH);
-                const y = padT + innerH - h;
-                const hovered = hoveredIdx === idx;
-                const isToday = pt.date === todayDate;
-                const showTick =
-                  dailyPoints.length <= 14 ||
-                  idx === 0 ||
-                  idx === dailyPoints.length - 1 ||
-                  idx % Math.ceil(dailyPoints.length / 10) === 0;
-
-                return (
-                  <g
-                    key={pt.date}
-                    onMouseEnter={() => setHoveredIdx(idx)}
-                    onMouseLeave={() => setHoveredIdx(null)}
-                    onClick={() => onInspectDate(pt.date)}
-                    className="cursor-pointer"
-                  >
-                    <rect
-                      x={padL + idx * step}
-                      y={padT}
-                      width={step}
-                      height={innerH}
-                      fill={hovered ? "var(--bg-hover)" : "transparent"}
-                      rx={4}
-                    />
-                    {hovered && (
-                      <line
-                        x1={padL + idx * step + step / 2}
-                        x2={padL + idx * step + step / 2}
-                        y1={padT}
-                        y2={padT + innerH}
-                        stroke="var(--border-subtle)"
-                        strokeDasharray="2 3"
-                        pointerEvents="none"
-                      />
-                    )}
-                    <rect
-                      x={x}
-                      y={y}
-                      width={barW}
-                      height={h}
-                      rx={3.5}
-                      fill={pt.studyMs > 0 ? pt.tierColor : "var(--border-subtle)"}
-                      opacity={hoveredIdx === null || hovered ? (isToday ? 1 : 0.92) : 0.34}
-                    />
-                    {pt.studyMs > 0 && (
-                      <rect
-                        x={x}
-                        y={y}
-                        width={barW}
-                        height={h}
-                        rx={3.5}
-                        fill="url(#axDailyBarGloss)"
-                        pointerEvents="none"
-                        opacity={hoveredIdx === null || hovered ? 1 : 0.3}
-                      />
-                    )}
-                    {isToday && pt.studyMs > 0 && (
-                      <rect
-                        x={x}
-                        y={y}
-                        width={barW}
-                        height={h}
-                        rx={3.5}
-                        fill="none"
-                        stroke="var(--accent-strong)"
-                        strokeWidth="1.2"
-                        pointerEvents="none"
-                      />
-                    )}
-                    {showTick && (
-                      <text
-                        x={padL + idx * step + step / 2}
-                        y={chartH - 7}
-                        textAnchor="middle"
-                        fill={
-                          hovered || isToday ? "var(--text-primary)" : "var(--text-tertiary)"
-                        }
-                        fontWeight={isToday ? "600" : "400"}
-                        fontSize="10"
-                        className="font-mono-num"
-                      >
-                        {dailyPoints.length <= 7
-                          ? `${formatDateVietnamese(pt.date, "weekday")} ${pt.date.slice(8)}`
-                          : formatDateVietnamese(pt.date, "short")}
-                      </text>
-                    )}
-                  </g>
-                );
-              })}
-
-              {/* Moving Average Curve */}
-              {avgSmoothPath && (
-                <path
-                  d={avgSmoothPath}
-                  fill="none"
-                  stroke="var(--chart-trend)"
-                  strokeWidth="1.75"
-                  strokeLinecap="round"
-                  strokeOpacity="0.82"
-                  pointerEvents="none"
-                />
-              )}
-              {hoveredIdx !== null && avgPoints[hoveredIdx] && (
-                <circle
-                  cx={avgPoints[hoveredIdx].x}
-                  cy={avgPoints[hoveredIdx].y}
-                  r={3.5}
-                  fill="var(--accent)"
-                  stroke="var(--bg-surface)"
-                  strokeWidth="1.8"
-                  pointerEvents="none"
-                />
-              )}
-            </svg>
-          </div>
+          <DailyBarChart
+            dailyPoints={dailyPoints}
+            todayDate={todayDate}
+            showMilestoneLines={showMilestoneLines}
+            topTierMinutes={topTierMinutes}
+            visibleMilestoneTiers={visibleMilestoneTiers}
+            onInspectDate={onInspectDate}
+          />
         </section>
 
-        {/* Bottom 2-Column Editorial Detail: Daily Hours Log + Today's Sessions & Active Milestones */}
-        <section className="grid grid-cols-1 lg:grid-cols-12 gap-8 xl:gap-10">
+        {/* Bottom 2-Column Editorial Detail (content-visibility isolated for effortless scrolling) */}
+        <section className="ax-scroll-section grid grid-cols-1 lg:grid-cols-12 gap-8 xl:gap-10">
           {/* Left 7 cols: Per-Day Breakdown */}
           <div className="lg:col-span-7 flex flex-col">
             <div className="flex items-center justify-between mb-3">
-              <h2 className="text-[13px] font-semibold tracking-[0.01em]">
-                Chi tiết từng ngày
-              </h2>
-              <span className="text-[11.5px] font-mono-num" style={{ color: "var(--text-tertiary)" }}>
+              <h2 className="text-[13px] font-semibold tracking-[0.01em]">Chi tiết từng ngày</h2>
+              <span
+                className="text-[11.5px] font-mono-num"
+                style={{ color: "var(--text-tertiary)" }}
+              >
                 {reversedDays.length} ngày
               </span>
             </div>
@@ -672,13 +729,12 @@ const DailyHoursSection: React.FC<DailyHoursSectionProps> = React.memo(
                     key={day.date}
                     type="button"
                     onClick={() => onInspectDate(day.date)}
-                    className="w-full py-2.5 px-2.5 -mx-0 rounded-lg hover:bg-[var(--bg-hover)] transition-colors flex items-center gap-4 text-left cursor-pointer"
+                    className="w-full py-2.5 px-2.5 rounded-lg hover:bg-[var(--bg-hover)] active:scale-[0.994] transition-all flex items-center gap-4 text-left cursor-pointer"
                   >
                     <span
                       className="w-[96px] shrink-0 text-[12.5px] font-medium"
                       style={{
-                        color:
-                          day.date === todayDate ? "var(--accent)" : "var(--text-primary)",
+                        color: day.date === todayDate ? "var(--accent)" : "var(--text-primary)",
                       }}
                     >
                       {dayLabel}
@@ -689,7 +745,7 @@ const DailyHoursSection: React.FC<DailyHoursSectionProps> = React.memo(
                       style={{ background: "var(--bg-hover)" }}
                     >
                       <div
-                        className="h-full rounded-full transition-all duration-300"
+                        className="h-full rounded-full"
                         style={{
                           width: `${day.studyMs > 0 ? Math.max(2, pct) : 0}%`,
                           background: day.tierColor,
@@ -728,7 +784,6 @@ const DailyHoursSection: React.FC<DailyHoursSectionProps> = React.memo(
             className="lg:col-span-5 lg:pl-8 lg:border-l flex flex-col gap-6"
             style={{ borderColor: "var(--border-hairline)" }}
           >
-            {/* Today's Recorded Sessions */}
             <div>
               <div className="flex items-center justify-between mb-3">
                 <h2 className="text-[13px] font-semibold tracking-[0.01em] flex items-center gap-2">
@@ -776,7 +831,7 @@ const DailyHoursSection: React.FC<DailyHoursSectionProps> = React.memo(
                       <div
                         key={sess.id}
                         onClick={() => onOpenSessionModal(sess)}
-                        className="group py-2.5 px-2 -mx-2 rounded-lg hover:bg-[var(--bg-hover)] transition-colors flex items-center justify-between gap-2 cursor-pointer"
+                        className="group py-2.5 px-2 -mx-2 rounded-lg hover:bg-[var(--bg-hover)] active:scale-[0.992] transition-all flex items-center justify-between gap-2 cursor-pointer"
                       >
                         <div className="min-w-0">
                           <div className="flex items-center gap-2">
@@ -831,7 +886,6 @@ const DailyHoursSection: React.FC<DailyHoursSectionProps> = React.memo(
               )}
             </div>
 
-            {/* Active Goal Milestones Reference Table */}
             <div className="pt-5 border-t" style={{ borderColor: "var(--border-hairline)" }}>
               <div className="flex items-center justify-between mb-3">
                 <h2 className="text-[13px] font-semibold tracking-[0.01em] truncate">
@@ -909,19 +963,35 @@ const DailyHoursSection: React.FC<DailyHoursSectionProps> = React.memo(
 );
 
 // ============================================================================
-// MAIN STREAMLINED WORKSPACE: STUDY TIMER + MILESTONES + DAILY HOURS
+// MAIN STREAMLINED WORKSPACE: 0ms OPTIMISTIC TIMER + SMOOTH WHEEL + MILESTONES
 // ============================================================================
 export const DashboardView: React.FC = React.memo(() => {
   const { dashboard, settings, resolvedTheme, updateSettings, dataVersion } = useAppData();
-  const { timer } = useTimer();
+  const { timer, setTimerOptimistic, reconcileTimer } = useTimer();
   const { focusMode, setFocusMode, setMilestonesOpen, notify } = useUiShell();
 
   const live = useLiveClock(timer);
   const [editingSession, setEditingSession] = useState<StudySession | null>(null);
   const [sessionModalOpen, setSessionModalOpen] = useState(false);
   const [inspectDate, setInspectDate] = useState<string | null>(null);
-  const [timerBusy, setTimerBusy] = useState(false);
   const [waterPulse, setWaterPulse] = useState(0);
+
+  const actionBusyRef = useRef(false);
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  const waterOffscreenRef = useRef(false);
+
+  const handleScrollTop = useCallback((st: number) => {
+    waterOffscreenRef.current = st > 630;
+  }, []);
+
+  useEffect(() => {
+    if (focusMode) {
+      waterOffscreenRef.current = false;
+      if (scrollRef.current) scrollRef.current.scrollTop = 0;
+    }
+  }, [focusMode]);
+
+  useSmoothWheel(scrollRef, handleScrollTop);
 
   const liveEval = useMemo(() => {
     const base = dashboard?.todayEval;
@@ -988,44 +1058,69 @@ export const DashboardView: React.FC = React.memo(() => {
   const clockMode = settings.heroClockMode;
   const heroMs = clockMode === "session" && !isIdle ? live.sessionStudyMs : live.todayStudyMs;
 
-  // Quantize to 15s buckets while running so the Daily Hours chart stays fresh without 1Hz SVG churn
   const todayStudyQuantizedMs = isRunning
     ? Math.floor(live.todayStudyMs / 15_000) * 15_000
     : live.todayStudyMs;
 
-  const runTimerAction = async (sound: "start" | "pause" | "stop", fn: () => Promise<void>) => {
-    if (timerBusy) return;
-    setTimerBusy(true);
-    playUiSound(sound);
+  // 0ms Next-Frame Optimistic Timer Actuators (zero IPC hesitation!)
+  const handleStart = async () => {
+    if (actionBusyRef.current) return;
+    actionBusyRef.current = true;
+    playUiSound("start");
+    setWaterPulse((p) => p + 1);
+    const prev = setTimerOptimistic("running", 0, live.todayStudyMs);
     try {
-      await fn();
+      const snap = await api.timerStart(null, null);
+      reconcileTimer(snap);
     } catch (err) {
+      reconcileTimer(prev);
       notify(String(err), "error");
     } finally {
-      setTimerBusy(false);
+      actionBusyRef.current = false;
     }
   };
 
-  const handleStart = () =>
-    runTimerAction("start", async () => {
-      setWaterPulse((p) => p + 1);
-      await api.timerStart(null, null);
-    });
+  const handlePause = async () => {
+    if (actionBusyRef.current) return;
+    actionBusyRef.current = true;
+    playUiSound("pause");
+    const prev = setTimerOptimistic("paused", live.sessionStudyMs, live.todayStudyMs);
+    try {
+      const snap = await api.timerPause();
+      reconcileTimer(snap);
+    } catch (err) {
+      reconcileTimer(prev);
+      notify(String(err), "error");
+    } finally {
+      actionBusyRef.current = false;
+    }
+  };
 
-  const handlePause = () =>
-    runTimerAction("pause", async () => {
-      await api.timerPause();
-    });
+  const handleResume = async () => {
+    if (actionBusyRef.current) return;
+    actionBusyRef.current = true;
+    playUiSound("start");
+    setWaterPulse((p) => p + 1);
+    const prev = setTimerOptimistic("running", live.sessionStudyMs, live.todayStudyMs);
+    try {
+      const snap = await api.timerResume();
+      reconcileTimer(snap);
+    } catch (err) {
+      reconcileTimer(prev);
+      notify(String(err), "error");
+    } finally {
+      actionBusyRef.current = false;
+    }
+  };
 
-  const handleResume = () =>
-    runTimerAction("start", async () => {
-      setWaterPulse((p) => p + 1);
-      await api.timerResume();
-    });
-
-  const handleStop = () =>
-    runTimerAction("stop", async () => {
-      const [saved] = await api.timerStop(null, null);
+  const handleStop = async () => {
+    if (actionBusyRef.current) return;
+    actionBusyRef.current = true;
+    playUiSound("stop");
+    const prev = setTimerOptimistic("idle", 0, live.todayStudyMs);
+    try {
+      const [saved, snap] = await api.timerStop(null, null);
+      reconcileTimer(snap);
       if (saved) {
         notify(`Đã lưu phiên học ${formatDurationCompact(saved.totalActiveMs)}`, "accent", {
           label: "Hoàn tác",
@@ -1035,7 +1130,13 @@ export const DashboardView: React.FC = React.memo(() => {
           },
         });
       }
-    });
+    } catch (err) {
+      reconcileTimer(prev);
+      notify(String(err), "error");
+    } finally {
+      actionBusyRef.current = false;
+    }
+  };
 
   const toggleHeroClockMode = () => {
     playUiSound("tap");
@@ -1047,26 +1148,29 @@ export const DashboardView: React.FC = React.memo(() => {
 
   return (
     <div
+      ref={scrollRef}
       className="h-full overflow-y-auto overflow-x-hidden relative"
       style={{ backgroundImage: "var(--bg-canvas-glow)" }}
     >
-      {/* Unified Edge-to-Edge Living KnY Water Atmosphere spanning Hero -> Frosted KPI Strip */}
+      {/* Unified Edge-to-Edge Living KnY Water Atmosphere (auto-pauses when scrolled past!) */}
       <div
         className="pointer-events-none select-none absolute inset-x-0 top-0 overflow-hidden"
         style={{
           height: focusMode ? "100%" : "610px",
           zIndex: 0,
+          contain: "strict",
         }}
       >
         <FlowingWaterCanvas
           running={isRunning}
           theme={resolvedTheme}
           pulseTrigger={waterPulse}
+          pausedByScrollRef={waterOffscreenRef}
         />
       </div>
 
       <div
-        className={`relative z-10 max-w-[1260px] mx-auto px-8 xl:px-10 transition-all duration-300 flex flex-col ${
+        className={`relative z-10 max-w-[1260px] mx-auto px-8 xl:px-10 flex flex-col ${
           focusMode ? "min-h-full justify-center py-10" : "pt-5 pb-6 gap-6"
         }`}
       >
@@ -1138,7 +1242,6 @@ export const DashboardView: React.FC = React.memo(() => {
             HERO CHRONOGRAPH STAGE FLOATING SEAMLESSLY OVER LIVING WATER
             ================================================================ */}
         <section className={`relative ${focusMode ? "py-4" : "pt-1 pb-2"}`}>
-          {/* Minimal Top Context Bar */}
           <div className="relative z-10 flex items-center justify-between gap-4 mb-5">
             <div
               className="flex items-center gap-2.5 text-[12.5px]"
@@ -1162,7 +1265,10 @@ export const DashboardView: React.FC = React.memo(() => {
             <button
               type="button"
               aria-pressed={focusMode}
-              onClick={() => setFocusMode((f) => !f)}
+              onClick={() => {
+                playUiSound("tap");
+                setFocusMode((f) => !f);
+              }}
               className="h-8 w-8 rounded-full ax-btn-subtle flex items-center justify-center cursor-pointer"
               title={
                 focusMode
@@ -1174,7 +1280,6 @@ export const DashboardView: React.FC = React.memo(() => {
             </button>
           </div>
 
-          {/* Centerpiece Rolling Horological Chronograph */}
           <div className="relative z-10 flex flex-col items-center text-center my-3">
             <div className="flex items-center gap-2 mb-3 text-[12.5px]">
               <span
@@ -1228,13 +1333,12 @@ export const DashboardView: React.FC = React.memo(() => {
               title={!isIdle ? "Nhấp để hoán đổi Tổng hôm nay / Phiên hiện tại" : undefined}
             />
 
-            {/* Weighted Machined Primary Actuator Bar */}
+            {/* Instant 0ms Optimistic Primary Actuators */}
             <div className="mt-7 flex items-center justify-center gap-3">
               {isIdle && (
                 <>
                   <button
                     type="button"
-                    disabled={timerBusy}
                     data-sound-custom="true"
                     onClick={handleStart}
                     className="ax-btn-primary h-11 px-7 rounded-full flex items-center gap-2.5 text-[14px] cursor-pointer"
@@ -1257,7 +1361,6 @@ export const DashboardView: React.FC = React.memo(() => {
                 <>
                   <button
                     type="button"
-                    disabled={timerBusy}
                     data-sound-custom="true"
                     onClick={handlePause}
                     className="ax-btn-primary h-11 px-7 rounded-full flex items-center gap-2.5 text-[14px] cursor-pointer"
@@ -1267,7 +1370,6 @@ export const DashboardView: React.FC = React.memo(() => {
                   </button>
                   <button
                     type="button"
-                    disabled={timerBusy}
                     data-sound-custom="true"
                     onClick={handleStop}
                     className="ax-btn-subtle h-11 px-5 rounded-full flex items-center gap-2 text-[13px] cursor-pointer"
@@ -1282,7 +1384,6 @@ export const DashboardView: React.FC = React.memo(() => {
                 <>
                   <button
                     type="button"
-                    disabled={timerBusy}
                     data-sound-custom="true"
                     onClick={handleResume}
                     className="ax-btn-primary h-11 px-7 rounded-full flex items-center gap-2.5 text-[14px] cursor-pointer"
@@ -1292,7 +1393,6 @@ export const DashboardView: React.FC = React.memo(() => {
                   </button>
                   <button
                     type="button"
-                    disabled={timerBusy}
                     data-sound-custom="true"
                     onClick={handleStop}
                     className="ax-btn-subtle h-11 px-5 rounded-full flex items-center gap-2 text-[13px] cursor-pointer"
@@ -1305,7 +1405,7 @@ export const DashboardView: React.FC = React.memo(() => {
             </div>
           </div>
 
-          {/* Calibrated Vernier Milestone Gauge floating in translucent crystal glass over the tide */}
+          {/* Calibrated Vernier Milestone Gauge */}
           <div className="relative z-10 mt-7 max-w-[880px] mx-auto ax-water-glass rounded-2xl px-6 pt-4 pb-1">
             <div className="flex items-baseline justify-between gap-4 mb-3 text-[12.5px]">
               <div className="flex items-center gap-2">
@@ -1462,10 +1562,7 @@ export const DashboardView: React.FC = React.memo(() => {
         onClose={() => setSessionModalOpen(false)}
       />
 
-      <DayInspectorDrawer
-        date={inspectDate}
-        onClose={() => setInspectDate(null)}
-      />
+      <DayInspectorDrawer date={inspectDate} onClose={() => setInspectDate(null)} />
     </div>
   );
 });

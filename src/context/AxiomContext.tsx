@@ -16,6 +16,7 @@ import type {
   DashboardBundle,
   EvaluationStandard,
   TimerSnapshot,
+  TimerStatus,
 } from "@/types/axiom";
 
 export interface ToastAction {
@@ -123,11 +124,17 @@ const ToastHost: React.FC = React.memo(() => {
 });
 
 // ============================================================================
-// SPLIT MEMOIZED CONTEXT SLICES (Prevents 5s heartbeat / modal cascade)
+// SPLIT MEMOIZED CONTEXT SLICES (Zero 5s heartbeat / modal cascade)
 // ============================================================================
 
 export interface TimerContextValue {
   timer: TimerSnapshot | null;
+  setTimerOptimistic: (
+    nextStatus: TimerStatus,
+    liveSessionStudyMs: number,
+    liveTodayStudyMs: number
+  ) => TimerSnapshot | null;
+  reconcileTimer: (snap: TimerSnapshot | null) => void;
 }
 
 export interface AppDataContextValue {
@@ -189,6 +196,9 @@ export const AxiomProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       : false
   );
 
+  const timerRef = useRef<TimerSnapshot | null>(null);
+  timerRef.current = timer;
+
   const refreshInFlightRef = useRef(false);
   const refreshQueuedRef = useRef(false);
 
@@ -198,6 +208,31 @@ export const AxiomProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     },
     []
   );
+
+  const setTimerOptimistic = useCallback(
+    (nextStatus: TimerStatus, liveSessionStudyMs: number, liveTodayStudyMs: number) => {
+      const prev = timerRef.current;
+      if (!prev) return null;
+      const optimistic: TimerSnapshot = {
+        ...prev,
+        status: nextStatus,
+        sessionId: nextStatus === "idle" ? null : prev.sessionId ?? "optimistic",
+        liveSessionStudyMs: nextStatus === "idle" ? 0 : liveSessionStudyMs,
+        liveTodayStudyMs,
+        serverNowMs: Date.now(),
+      };
+      timerRef.current = optimistic;
+      setTimer(optimistic);
+      return prev;
+    },
+    []
+  );
+
+  const reconcileTimer = useCallback((snap: TimerSnapshot | null) => {
+    if (!snap) return;
+    timerRef.current = snap;
+    setTimer(snap);
+  }, []);
 
   const toggleFullscreen = useCallback(async () => {
     try {
@@ -268,7 +303,7 @@ export const AxiomProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         debounceId = window.setTimeout(() => {
           debounceId = null;
           refreshAll();
-        }, 32);
+        }, 24);
       });
     })();
 
@@ -302,7 +337,7 @@ export const AxiomProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     return warnings;
   }, []);
 
-  // Focused keyboard-first controls (Space timer, Z zen mode, F11 fullscreen, Ctrl+Shift+M mini)
+  // Instantaneous 0ms keyboard controls (Space timer with optimistic UI, Z zen, F11 fullscreen)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
@@ -341,19 +376,50 @@ export const AxiomProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       if (e.code === "Space" && !e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey) {
         if (target?.tagName === "BUTTON") return;
         e.preventDefault();
-        api.timerToggle().catch((err) => emitToast(String(err), "error"));
+        const cur = timerRef.current;
+        if (cur) {
+          const nextStatus: TimerStatus = cur.status === "running" ? "paused" : "running";
+          playUiSound(nextStatus === "running" ? "start" : "pause");
+          const elapsed =
+            cur.status === "running" ? Math.max(0, Date.now() - cur.serverNowMs) : 0;
+          const prev = setTimerOptimistic(
+            nextStatus,
+            cur.status === "idle" ? 0 : cur.liveSessionStudyMs + elapsed,
+            cur.liveTodayStudyMs + elapsed
+          );
+          api
+            .timerToggle()
+            .then((snap) => reconcileTimer(snap))
+            .catch((err) => {
+              reconcileTimer(prev);
+              emitToast(String(err), "error");
+            });
+        } else {
+          api.timerToggle().catch((err) => emitToast(String(err), "error"));
+        }
         return;
       }
       if (e.key.toLowerCase() === "z" && !e.ctrlKey && !e.altKey && !e.metaKey) {
         e.preventDefault();
+        playUiSound("tap");
         setFocusMode((f) => !f);
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [milestonesOpen, focusMode, fullscreen, toggleFullscreen]);
+  }, [
+    milestonesOpen,
+    focusMode,
+    fullscreen,
+    toggleFullscreen,
+    setTimerOptimistic,
+    reconcileTimer,
+  ]);
 
-  const timerValue = useMemo<TimerContextValue>(() => ({ timer }), [timer]);
+  const timerValue = useMemo<TimerContextValue>(
+    () => ({ timer, setTimerOptimistic, reconcileTimer }),
+    [timer, setTimerOptimistic, reconcileTimer]
+  );
 
   const appDataValue = useMemo<AppDataContextValue>(
     () => ({
