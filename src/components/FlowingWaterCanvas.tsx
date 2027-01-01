@@ -25,13 +25,13 @@ void main() {
 `;
 
 /**
- * High-Performance 120Hz AAA Living Ufotable Kimetsu no Yaiba WebGL2 Water Engine
- * Optimized for ultra-low GPU frame time (< 0.8ms/frame -> zero scroll or input contention!):
- * - Early-out tile culling (skips hidden overlap tile over ~78% of screen -> ~2x fewer fetches)
- * - Full-resolution Mip-0 textureLod sampling (tack-sharp ink contours at all speeds!)
- * - Single shared Voronoi optical caustic pass per pixel instead of 6 redundant passes (6x faster!)
- * - Smooth 3-plane parallax + curl-noise liquid flow + uzumaki whirlpool twist + 4-point cursor wake
- * - Auto-pauses completely when scrolled out of view or minimized to tray (0% GPU!)
+ * AAA Ufotable Kimetsu no Yaiba (Mizu no Kokyū) Deep-Blue Anime Water Engine
+ * - Pure, weighty, richly saturated Prussian/Cobalt/Cyan anime cel-shaded waves (zero bubbles/fog!)
+ * - Full native resolution (DPR up to 2.0) + Mip-0 textureLod + crisp 4-tap CAS ink sharpening
+ * - 3 weighty parallax depth planes with calm, grounded majestic ocean tempo
+ * - Crisp Ufotable stepped cel-highlight along rising wave crests & deepened indigo ink contours
+ * - Subtle living uzumaki whirlpool twist, Start/Resume tidal surge & 4-point cursor wake
+ * - Early-out tile culling + auto-pause when scrolled offscreen -> blazing 120Hz performance!
  */
 const FRAG_SRC = `#version 300 es
 precision highp float;
@@ -50,58 +50,6 @@ uniform float uSurgeAge;
 uniform float uReady;
 uniform vec3 uWakes[4];
 
-float hash21(vec2 p) {
-  p = fract(p * vec2(127.1, 311.7));
-  p += dot(p, p + 34.23);
-  return fract(p.x * p.y);
-}
-
-vec2 hash22(vec2 p) {
-  vec3 p3 = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973));
-  p3 += dot(p3, p3.yzx + 33.33);
-  return fract((p3.xx + p3.yz) * p3.zy);
-}
-
-float vnoise(vec2 p) {
-  vec2 i = floor(p);
-  vec2 f = fract(p);
-  vec2 u = f * f * (3.0 - 2.0 * f);
-  return mix(
-    mix(hash21(i), hash21(i + vec2(1.0, 0.0)), u.x),
-    mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), u.x),
-    u.y
-  );
-}
-
-// Fast 2-octave FBM for lightweight mist & sunbeam modulation
-float fbm2(vec2 p) {
-  return vnoise(p) * 0.65 + vnoise(p * 2.07 + vec2(13.4, 7.9)) * 0.35;
-}
-
-// Single shared Voronoi optical caustic (computed ONCE per pixel for blazing 120Hz speed!)
-float opticalCaustic(vec2 p, float t) {
-  vec2 n = floor(p);
-  vec2 f = fract(p);
-  float d1 = 8.0;
-  float d2 = 8.0;
-  for (int j = -1; j <= 1; j++) {
-    for (int i = -1; i <= 1; i++) {
-      vec2 g = vec2(float(i), float(j));
-      vec2 o = hash22(n + g);
-      o = 0.5 + 0.42 * sin(t * 1.05 + 6.2831 * o);
-      vec2 r = g + o - f;
-      float d = dot(r, r);
-      if (d < d1) {
-        d2 = d1;
-        d1 = d;
-      } else if (d < d2) {
-        d2 = d;
-      }
-    }
-  }
-  return smoothstep(0.30, 0.02, sqrt(d2) - sqrt(d1));
-}
-
 vec4 blendOver(vec4 dst, vec4 src) {
   float outA = src.a + dst.a * (1.0 - src.a);
   if (outA < 0.0001) return vec4(0.0);
@@ -109,8 +57,7 @@ vec4 blendOver(vec4 dst, vec4 src) {
   return vec4(outCol, outA);
 }
 
-// Full-resolution Mip-0 sampler (zero mipmap blur during fluid scroll!)
-vec4 sampleArt(vec2 uv) {
+vec4 sampleArtRaw(vec2 uv) {
   if (uv.y <= 0.002 || uv.y >= 0.998) return vec4(0.0);
   vec2 c = vec2(clamp(uv.x, 0.001, 0.999), clamp(uv.y, 0.002, 0.998));
   if (uThemeLight >= 0.995) return textureLod(uTexLight, c, 0.0);
@@ -118,27 +65,44 @@ vec4 sampleArt(vec2 uv) {
   return mix(textureLod(uTexDark, c, 0.0), textureLod(uTexLight, c, 0.0), uThemeLight);
 }
 
-// Smooth, low-frequency Live2D liquid ripple + uzumaki whirlpool twist (1 texture fetch!)
-vec4 sampleFluidArt(vec2 uv, float t, float energy) {
-  float amp = mix(0.0018, 0.0028, energy);
+// 4-tap Contrast-Adaptive Sharpening keeps every sumi-e ink contour & foam claw razor-sharp!
+vec4 sampleArtSharp(vec2 uv, float sharpAmt) {
+  vec4 center = sampleArtRaw(uv);
+  if (center.a < 0.01 || sharpAmt <= 0.001) return center;
+  vec2 px = vec2(1.0 / 1344.0, 1.0 / 514.0);
+  vec3 n = (
+    sampleArtRaw(uv + vec2(px.x, 0.0)).rgb +
+    sampleArtRaw(uv - vec2(px.x, 0.0)).rgb +
+    sampleArtRaw(uv + vec2(0.0, px.y)).rgb +
+    sampleArtRaw(uv - vec2(0.0, px.y)).rgb
+  ) * 0.25;
+  vec3 diff = center.rgb - n;
+  // Clamp overshoot softly so ink lines sharpen crisply with zero ringing halo
+  vec3 sharp = clamp(center.rgb + clamp(diff * sharpAmt, -0.18, 0.18), 0.0, 1.0);
+  return vec4(sharp, center.a);
+}
+
+// Smooth, weighty Live2D liquid flow + gentle uzumaki whirlpool swirl
+vec4 sampleFluidArt(vec2 uv, float t, float energy, float sharpAmt) {
+  float amp = mix(0.0015, 0.0023, energy);
   vec2 rip = vec2(
-    sin(uv.y * 7.2 - t * 1.75 + uv.x * 4.5) * amp,
-    cos(uv.x * 8.2 - t * 1.45 - uv.y * 3.4) * amp * 0.85
+    sin(uv.y * 6.4 - t * 1.45 + uv.x * 4.0) * amp,
+    cos(uv.x * 7.2 - t * 1.20 - uv.y * 3.0) * amp * 0.80
   );
 
-  // Subtle living rotational twist centered on the painted uzumaki whirlpool eddy
+  // Living rotational twist centered on the painted uzumaki whirlpool eddy
   vec2 vOff = (uv - vec2(0.27, 0.34)) * vec2(2.2, 1.0);
   float vDist2 = dot(vOff, vOff);
   if (vDist2 < 0.16) {
     float vMask = exp(-vDist2 * 14.0);
-    float twistAngle = sin(t * 1.25) * 0.11 * mix(0.75, 1.15, energy) * vMask;
+    float twistAngle = sin(t * 1.05) * 0.10 * mix(0.75, 1.15, energy) * vMask;
     float ca = cos(twistAngle);
     float sa = sin(twistAngle);
     vec2 twisted = vec2(vOff.x * ca - vOff.y * sa, vOff.x * sa + vOff.y * ca) / vec2(2.2, 1.0);
     rip += (twisted - (uv - vec2(0.27, 0.34)));
   }
 
-  return sampleArt(uv + rip);
+  return sampleArtSharp(uv + rip, sharpAmt);
 }
 
 struct WaveSample {
@@ -155,26 +119,28 @@ WaveSample sampleLivingWave(
   float energy,
   float layerSeed,
   vec2 screenUv,
-  float layerDepth
+  float layerDepth,
+  float sharpAmt
 ) {
-  float swellEnv = 0.76 + 0.24 * sin(xWorld * 1.45 - t * 0.42 + layerSeed * 1.3);
-  float swellAmp = mix(0.032, 0.044, energy) * mix(0.74, 1.12, layerDepth) * swellEnv;
+  // Grounded, weighty ocean swells (broad majestic rhythm, zero twitchy ripples)
+  float swellEnv = 0.78 + 0.22 * sin(xWorld * 1.35 - t * 0.36 + layerSeed * 1.3);
+  float swellAmp = mix(0.028, 0.040, energy) * mix(0.72, 1.10, layerDepth) * swellEnv;
 
-  float p1 = xWorld * 4.6 - t * 1.28 + layerSeed;
-  float p2 = xWorld * 7.8 - t * 1.78 + layerSeed * 1.85;
+  float p1 = xWorld * 4.3 - t * 1.08 + layerSeed;
+  float p2 = xWorld * 7.2 - t * 1.48 + layerSeed * 1.85;
 
-  // Passing tidal surge when starting / resuming study timer
+  // Passing smooth tidal surge on Start / Resume
   float surgeDy = 0.0;
   float surgeDx = 0.0;
   if (uSurgeAge < 5.0) {
-    float frontX = -0.14 + uSurgeAge * 0.54;
-    float dx = (screenUv.x - frontX) / 0.15;
-    float env = exp(-dx * dx) * exp(-uSurgeAge * 0.64);
-    surgeDy = -env * 0.092 * mix(0.55, 1.15, layerDepth);
-    surgeDx = -env * 0.034 * smoothstep(0.0, 1.0, yLocal);
+    float frontX = -0.14 + uSurgeAge * 0.48;
+    float dx = (screenUv.x - frontX) / 0.16;
+    float env = exp(-dx * dx) * exp(-uSurgeAge * 0.62);
+    surgeDy = -env * 0.082 * mix(0.55, 1.12, layerDepth);
+    surgeDx = -env * 0.028 * smoothstep(0.0, 1.0, yLocal);
   }
 
-  // 4-point physical decaying cursor water wake trail
+  // Subtle 4-point physical cursor water wake
   float wakeDy = 0.0;
   float wakeDx = 0.0;
   for (int i = 0; i < 4; i++) {
@@ -182,28 +148,28 @@ WaveSample sampleLivingWave(
     if (ws > 0.004) {
       vec2 wd = (screenUv - uWakes[i].xy) * vec2(2.8, 1.45);
       float dist2 = dot(wd, wd);
-      if (dist2 < 0.75) {
+      if (dist2 < 0.72) {
         float dist = sqrt(dist2);
-        float wEnv = exp(-dist2 * 7.2) * ws * mix(0.4, 1.1, layerDepth);
-        float ring = sin(dist * 22.0 - t * 5.2);
-        wakeDy += ring * wEnv * 0.018;
-        wakeDx += (wd.x / max(dist, 0.08)) * ring * wEnv * 0.009;
+        float wEnv = exp(-dist2 * 7.2) * ws * mix(0.4, 1.05, layerDepth);
+        float ring = sin(dist * 20.0 - t * 4.4);
+        wakeDy += ring * wEnv * 0.015;
+        wakeDx += (wd.x / max(dist, 0.08)) * ring * wEnv * 0.007;
       }
     }
   }
 
-  float rawWave = sin(p1) * 0.68 + sin(p2) * 0.32;
-  float rawSlope = cos(p1) * 0.68 + cos(p2) * 0.32 * 1.65;
+  float rawWave = sin(p1) * 0.70 + sin(p2) * 0.30;
+  float rawSlope = cos(p1) * 0.70 + cos(p2) * 0.30 * 1.65;
 
   float dy = -rawWave * swellAmp + surgeDy + wakeDy;
-  float crestFlex = smoothstep(0.08, 0.92, yLocal);
-  float curlLag = cos(p1 - 0.34) * 0.020 + cos(p2 - 0.24) * 0.009;
-  float dx = curlLag * crestFlex * mix(0.82, 1.18, energy) + surgeDx + wakeDx;
+  float crestFlex = smoothstep(0.10, 0.92, yLocal);
+  float curlLag = cos(p1 - 0.32) * 0.018 + cos(p2 - 0.22) * 0.008;
+  float dx = curlLag * crestFlex * mix(0.84, 1.15, energy) + surgeDx + wakeDx;
 
   float yDef = yLocal + dy;
   float xDef = xWorld + dx;
 
-  // Crisp narrow-overlap zero-seam scrolling with early-out tile culling!
+  // Narrow-overlap zero-seam scrolling with early-out culling (78% pure single-layer sharp art!)
   float uA = fract(xDef - scrollPos);
   float uB = fract(xDef - scrollPos + 0.5);
   float fadeA = smoothstep(0.0, 0.11, uA) * smoothstep(1.0, 0.89, uA);
@@ -211,38 +177,35 @@ WaveSample sampleLivingWave(
 
   vec4 colA = vec4(0.0);
   if (fadeA > 0.004) {
-    float yA = yDef + 0.010 * sin(uA * 6.2831 + layerSeed);
-    colA = sampleFluidArt(vec2(uA, yA), t + layerSeed + 1.8, energy);
+    float yA = yDef + 0.009 * sin(uA * 6.2831 + layerSeed);
+    colA = sampleFluidArt(vec2(uA, yA), t + layerSeed + 1.8, energy, sharpAmt);
     colA.a *= fadeA;
   }
 
-  // Skip sampling B completely whenever A is already opaque (cuts texture fetches in HALF!)
   vec4 outCol = colA;
   if (fadeB > 0.004 && colA.a < 0.992) {
-    float yB = yDef - 0.010 * sin(uB * 6.2831 + layerSeed + 1.5);
-    vec4 colB = sampleFluidArt(vec2(uB, yB), t + layerSeed, energy);
+    float yB = yDef - 0.009 * sin(uB * 6.2831 + layerSeed + 1.5);
+    vec4 colB = sampleFluidArt(vec2(uB, yB), t + layerSeed, energy, sharpAmt);
     colB.a *= fadeB;
     outCol = blendOver(colB, colA);
   }
 
   WaveSample res;
   res.col = outCol;
-  res.lift = clamp(rawWave - surgeDy * 6.5, -1.0, 1.0);
+  res.lift = clamp(rawWave - surgeDy * 6.0, -1.0, 1.0);
   res.slope = clamp(rawSlope, -1.5, 1.5);
   return res;
 }
 
-// Fast per-layer elevation relighting (subsurface glow + trough depth)
-vec4 relightWaterFast(
+// Ufotable Kimetsu no Yaiba Anime Color Grading & Stepped Cel-Shading Depth
+vec4 gradeKnyAnime(
   vec4 base,
   float lift,
   float slope,
   vec2 uv,
   float t,
   float energy,
-  float depthT,
-  float sunShaft,
-  float sharedCaus
+  float depthT
 ) {
   if (base.a < 0.01) return base;
   vec3 col = base.rgb;
@@ -252,26 +215,36 @@ vec4 relightWaterFast(
   float minC = min(col.r, min(col.g, col.b));
   float sat = (maxC - minC) / max(maxC, 0.001);
 
-  float isWaterBody = smoothstep(0.11, 0.40, sat) * smoothstep(0.95, 0.54, luma);
-  float isFoamCrest = smoothstep(0.54, 0.88, luma);
+  float isWaterBody = smoothstep(0.08, 0.34, sat) * smoothstep(0.92, 0.52, luma);
+  float isInkLine   = smoothstep(0.32, 0.09, luma);
+  float isFoamCrest = smoothstep(0.68, 0.93, luma);
 
-  float crestLight = smoothstep(-0.12, 1.0, lift);
-  float troughShade = smoothstep(0.12, -1.0, lift);
-  vec3 sssTint = mix(vec3(0.14, 0.74, 1.00), vec3(0.20, 0.84, 1.00), uThemeLight);
-  vec3 troughTint = mix(vec3(0.025, 0.08, 0.21), vec3(0.06, 0.26, 0.54), uThemeLight);
+  // 1) Richer, deeper Ufotable KnY cobalt-sapphire saturation & tonal weight
+  vec3 gray = vec3(luma);
+  col = mix(gray, col, 1.0 + mix(0.24, 0.32, uThemeLight) * isWaterBody);
 
-  float sssPower = clamp(crestLight * mix(0.30, 0.48, energy) + sunShaft * 0.20, 0.0, 1.0);
-  col = mix(col, col + sssTint * 0.16, sssPower * isWaterBody);
-  col = mix(col, mix(col, troughTint, 0.34), troughShade * isWaterBody * 0.46);
+  // Deepen mid-blue water body slightly for richer, weightier anime blue contrast
+  vec3 richCobalt = mix(vec3(0.02, 0.24, 0.54), vec3(0.01, 0.36, 0.72), uThemeLight);
+  col = mix(col, mix(col, richCobalt, 0.24), isWaterBody * mix(0.55, 0.85, depthT));
 
-  // Subtle, whisper-soft refracted water sheen (toned down so no glossy "bubble" spots!)
-  vec3 causCol = mix(vec3(0.34, 0.84, 0.98), vec3(0.76, 0.96, 1.00), uThemeLight);
-  col += causCol * sharedCaus * isWaterBody * mix(0.045, 0.085, energy) * (0.60 + 0.40 * sunShaft) * mix(0.45, 1.0, depthT);
+  // Crisp, deep Prussian-indigo anime sumi-e ink contours (NO washed-out faded outlines!)
+  vec3 deepInk = mix(vec3(0.025, 0.065, 0.155), vec3(0.025, 0.145, 0.320), uThemeLight);
+  col = mix(col, deepInk, isInkLine * mix(0.35, 0.42, uThemeLight));
 
-  float slopeGlint = smoothstep(-0.15, 1.1, slope) * (0.45 + 0.55 * crestLight);
-  float sweep = pow(0.5 + 0.5 * sin(uv.x * 8.2 + uv.y * 3.4 - t * 1.40 - depthT * 1.8), 3.4);
-  vec3 glintCol = mix(vec3(0.72, 0.96, 1.00), vec3(1.00, 1.00, 1.00), uThemeLight);
-  col += glintCol * isFoamCrest * (0.03 + 0.08 * slopeGlint * sweep + 0.05 * sunShaft) * mix(0.75, 1.08, energy);
+  // 2) Authentic stepped Ufotable cel-highlight band when wave crests rise into the light
+  float celLift = smoothstep(0.18, 0.58, lift);
+  float celTrough = smoothstep(-0.12, -0.58, lift);
+  vec3 celCyan = mix(vec3(0.12, 0.74, 0.99), vec3(0.16, 0.78, 0.99), uThemeLight);
+  vec3 celPrussian = mix(vec3(0.018, 0.065, 0.185), vec3(0.025, 0.20, 0.46), uThemeLight);
+
+  col = mix(col, col + celCyan * 0.15, celLift * isWaterBody * mix(0.45, 0.75, energy));
+  col = mix(col, mix(col, celPrussian, 0.38), celTrough * isWaterBody * 0.52);
+
+  // 3) Clean, crisp anime specular ribbon glancing off sunlit/moonlit foam crests (zero bubbles!)
+  float slopeCatch = smoothstep(0.10, 0.85, slope) * (0.45 + 0.55 * celLift);
+  float lightBand = smoothstep(0.55, 0.96, 0.5 + 0.5 * sin(uv.x * 6.8 + uv.y * 2.8 - t * 1.15 - depthT * 1.6));
+  vec3 foamCrisp = mix(vec3(0.76, 0.96, 1.00), vec3(1.00, 1.00, 1.00), uThemeLight);
+  col = mix(col, foamCrisp, isFoamCrest * (0.14 + 0.22 * slopeCatch * lightBand));
 
   return vec4(clamp(col, 0.0, 1.0), base.a);
 }
@@ -286,116 +259,88 @@ void main() {
   float screenAspect = uRes.x / max(uRes.y, 1.0);
   float texAspect = 2.615;
 
-  // Slanted drifting sunbeams / moonbeams
-  float rayCoord = uv.x * 4.4 - uv.y * 1.75 - uTime * 0.15;
-  float sunShaft = pow(0.5 + 0.5 * sin(rayCoord * 2.1 + fbm2(vec2(rayCoord * 0.7, uTime * 0.08)) * 1.3), 3.4)
-                 * smoothstep(0.06, 0.92, uv.y);
-
-  // Compute optical Voronoi caustics ONCE per pixel (6x faster GPU!)
-  float sharedCaus = 0.0;
-  if (uv.y < 0.86) {
-    sharedCaus = opticalCaustic(vec2(uv.x * 6.8 - uTime * 0.72, uv.y * 5.0 - uTime * 0.08), uTime * 1.2);
-  }
-
-  // ---- LAYER 1: Distant Horizon Swell ----
+  // ---- LAYER 1: Distant Atmospheric KnY Horizon Swell (richer deep cerulean mist) ----
   float farBandH = 0.60;
   float farY = (uv.y - 0.25) / farBandH;
   float farX = uv.x * (screenAspect / (texAspect * farBandH)) * 0.72 + 0.43;
 
   vec4 farCol = vec4(0.0);
   if (farY > -0.09 && farY < 1.09) {
-    WaveSample farS = sampleLivingWave(farX, farY, uScroll * 0.34, uTime * 0.68, uEnergy, 2.7, uv, 0.15);
-    farCol = relightWaterFast(farS.col, farS.lift, farS.slope, uv, uTime * 0.7, uEnergy, 0.15, sunShaft, sharedCaus);
-    vec3 mistTint = mix(vec3(0.075, 0.18, 0.32), vec3(0.76, 0.91, 0.995), uThemeLight);
-    farCol.rgb = mix(farCol.rgb, mistTint, mix(0.46, 0.50, uThemeLight));
-    farCol.a *= mix(0.40, 0.34, uThemeLight) * mix(0.88, 1.06, uEnergy);
+    WaveSample farS = sampleLivingWave(farX, farY, uScroll * 0.34, uTime * 0.68, uEnergy, 2.7, uv, 0.15, 0.0);
+    farCol = gradeKnyAnime(farS.col, farS.lift, farS.slope, uv, uTime * 0.7, uEnergy, 0.15);
+    vec3 mistTint = mix(vec3(0.055, 0.16, 0.32), vec3(0.62, 0.85, 0.985), uThemeLight);
+    farCol.rgb = mix(farCol.rgb, mistTint, mix(0.30, 0.34, uThemeLight));
+    farCol.a *= mix(0.50, 0.44, uThemeLight) * mix(0.90, 1.06, uEnergy);
   }
 
-  // ---- LAYER 2: Primary Mid Hero Ufotable KnY Wave Scroll ----
-  float midBandH = 0.66;
-  float midY = (uv.y - 0.14) / midBandH;
+  // ---- LAYER 2: Primary Mid Hero Ufotable KnY Wave Scroll (4-tap CAS razor-sharp!) ----
+  float midBandH = 0.67;
+  float midY = (uv.y - 0.13) / midBandH;
   float midX = uv.x * (screenAspect / (texAspect * midBandH)) * 0.92;
 
   vec4 midCol = vec4(0.0);
   if (midY > -0.09 && midY < 1.09) {
-    WaveSample midS = sampleLivingWave(midX, midY, uScroll * 0.88, uTime * 0.98, uEnergy, 0.0, uv, 0.65);
-    midCol = relightWaterFast(midS.col, midS.lift, midS.slope, uv, uTime, uEnergy, 0.65, sunShaft, sharedCaus);
-    midCol.a *= mix(0.84, 0.96, uEnergy);
+    WaveSample midS = sampleLivingWave(midX, midY, uScroll * 0.86, uTime * 0.96, uEnergy, 0.0, uv, 0.65, 0.48);
+    midCol = gradeKnyAnime(midS.col, midS.lift, midS.slope, uv, uTime, uEnergy, 0.65);
+    midCol.a *= mix(0.90, 0.98, uEnergy);
   }
 
-  // ---- LAYER 3: Fast Foreground Rush ----
-  float nearBandH = 0.46;
-  float nearY = (uv.y - 0.06) / nearBandH;
+  // ---- LAYER 3: Weighty Deep-Sapphire Foreground Swell (4-tap CAS razor-sharp!) ----
+  float nearBandH = 0.47;
+  float nearY = (uv.y - 0.05) / nearBandH;
   float nearX = uv.x * (screenAspect / (texAspect * nearBandH)) * 0.66 + 0.71;
 
   vec4 nearCol = vec4(0.0);
   if (nearY > -0.09 && nearY < 1.09 && uv.y < 0.64) {
-    WaveSample nearS = sampleLivingWave(nearX, nearY, uScroll * 1.54, uTime * 1.32, uEnergy, 5.4, uv, 1.0);
-    nearCol = relightWaterFast(nearS.col, nearS.lift, nearS.slope, uv, uTime * 1.25, uEnergy, 1.0, sunShaft, sharedCaus);
-    vec3 foreDeep = mix(vec3(0.045, 0.14, 0.27), vec3(0.06, 0.44, 0.78), uThemeLight);
-    nearCol.rgb = mix(nearCol.rgb, foreDeep, 0.13);
-    nearCol.a *= mix(0.62, 0.78, uEnergy) * smoothstep(0.62, 0.18, uv.y);
+    WaveSample nearS = sampleLivingWave(nearX, nearY, uScroll * 1.44, uTime * 1.24, uEnergy, 5.4, uv, 1.0, 0.54);
+    nearCol = gradeKnyAnime(nearS.col, nearS.lift, nearS.slope, uv, uTime * 1.2, uEnergy, 1.0);
+    // Extra deep Prussian-sapphire weight along the lower foreground water mass
+    vec3 foreDeep = mix(vec3(0.025, 0.11, 0.25), vec3(0.02, 0.30, 0.64), uThemeLight);
+    nearCol.rgb = mix(nearCol.rgb, foreDeep, 0.18);
+    nearCol.a *= mix(0.76, 0.90, uEnergy) * smoothstep(0.62, 0.18, uv.y);
   }
 
-  // Continuous deep-water atmospheric wash seamlessly bridging into --bg-canvas
+  // Grounded deep-water tide wash tying the waves smoothly into the UI below
   vec3 canvasRgb = mix(vec3(0.059, 0.090, 0.133), vec3(0.949, 0.973, 0.992), uThemeLight);
-  vec3 tideWashRgb = mix(vec3(0.068, 0.155, 0.255), vec3(0.795, 0.918, 0.992), uThemeLight);
-  float tideBand = smoothstep(0.0, 0.26, uv.y) * smoothstep(0.82, 0.28, uv.y);
-  vec4 ambientTide = vec4(tideWashRgb, tideBand * mix(0.30, 0.34, uThemeLight));
+  vec3 tideWashRgb = mix(vec3(0.055, 0.145, 0.260), vec3(0.740, 0.895, 0.988), uThemeLight);
+  float tideBand = smoothstep(0.0, 0.25, uv.y) * smoothstep(0.80, 0.26, uv.y);
+  vec4 ambientTide = vec4(tideWashRgb, tideBand * mix(0.36, 0.38, uThemeLight));
 
   vec4 combined = blendOver(ambientTide, farCol);
   combined = blendOver(combined, midCol);
   combined = blendOver(combined, nearCol);
 
-  // Subtle ink tone alignment keeping Ukiyo-e strokes crisp and vivid
-  vec3 inkHarmonize = mix(vec3(0.055, 0.120, 0.210), vec3(0.040, 0.250, 0.450), uThemeLight);
-  float darkInkMask = smoothstep(0.30, 0.04, dot(combined.rgb, vec3(0.299, 0.587, 0.114)));
-  combined.rgb = mix(combined.rgb, max(combined.rgb, inkHarmonize), darkInkMask * mix(0.10, 0.15, uThemeLight));
+  // Subtle crisp anime tonal S-curve for rich graphic pop
+  combined.rgb = clamp(mix(combined.rgb, combined.rgb * combined.rgb * (3.0 - 2.0 * combined.rgb), 0.14), 0.0, 1.0);
 
-  // Whisper-subtle sunbeam accent & light mist (zero fog blur over waves)
-  vec3 beamCol = mix(vec3(0.46, 0.85, 1.00), vec3(0.92, 0.98, 1.00), uThemeLight);
-  float beamAlpha = sunShaft * smoothstep(0.14, 0.58, uv.y) * smoothstep(1.0, 0.74, uv.y) * mix(0.045, 0.055, uThemeLight);
-  combined = blendOver(combined, vec4(beamCol, beamAlpha));
-
-  float edgeBottom = smoothstep(0.0, 0.22, uv.y);
+  // Seamless bottom melt into --bg-canvas & soft top sky melt
+  float edgeBottom = smoothstep(0.0, 0.20, uv.y);
   float edgeTop = smoothstep(1.0, 0.92, uv.y);
+  float bottomMelt = smoothstep(0.0, 0.24, uv.y);
+  combined.rgb = mix(canvasRgb, combined.rgb, 0.34 + 0.66 * bottomMelt);
 
-  float bottomMelt = smoothstep(0.0, 0.26, uv.y);
-  combined.rgb = mix(canvasRgb, combined.rgb, 0.28 + 0.72 * bottomMelt);
-
-  vec2 digitDist = (uv - vec2(0.5, 0.62)) * vec2(1.78, 2.55);
+  // Tight gentle cushion ONLY behind the exact center digits so surrounding KnY waves shine boldly!
+  vec2 digitDist = (uv - vec2(0.5, 0.62)) * vec2(1.85, 2.65);
   float centerClarity = mix(
-    mix(0.64, 0.56, uThemeLight),
+    mix(0.68, 0.62, uThemeLight),
     1.0,
-    smoothstep(0.16, 0.72, length(digitDist))
+    smoothstep(0.14, 0.68, length(digitDist))
   );
 
   float masterAlpha = mix(
-    mix(0.86, 0.96, uEnergy),
-    mix(0.82, 0.94, uEnergy),
+    mix(0.90, 0.98, uEnergy),
+    mix(0.88, 0.96, uEnergy),
     uThemeLight
   );
 
   float finalAlpha = clamp(
     combined.a * edgeBottom * edgeTop * centerClarity * masterAlpha * uReady,
     0.0,
-    0.98
+    0.99
   );
   fragColor = vec4(combined.rgb, finalAlpha);
 }
 `;
-
-interface SprayDroplet {
-  x: number;
-  y: number;
-  vx: number;
-  vy: number;
-  life: number;
-  maxLife: number;
-  length: number;
-  width: number;
-  alpha: number;
-}
 
 function compileShader(gl: WebGL2RenderingContext, type: number, src: string): WebGLShader | null {
   const sh = gl.createShader(type);
@@ -431,42 +376,12 @@ function createPlaceholderTexture(gl: WebGL2RenderingContext): WebGLTexture | nu
   return tex;
 }
 
-function spawnSprayDroplet(w: number, h: number, energy: number, burst = false): SprayDroplet {
-  const flank = Math.random();
-  let x: number;
-  if (burst) {
-    x = Math.random() * w;
-  } else if (flank < 0.45) {
-    x = Math.random() * w * 0.38;
-  } else if (flank < 0.90) {
-    x = w * 0.62 + Math.random() * w * 0.38;
-  } else {
-    x = w * 0.35 + Math.random() * w * 0.30;
-  }
-  const y = h * (0.34 + Math.random() * 0.38);
-  const wind = (62 + Math.random() * 82) * (0.78 + energy * 0.45) * (burst ? 1.3 : 1.0);
-  const loft = -(22 + Math.random() * 40) * (0.75 + energy * 0.35) * (burst ? 1.35 : 1.0);
-  return {
-    x,
-    y,
-    vx: wind,
-    vy: loft,
-    life: 0,
-    maxLife: 0.72 + Math.random() * 1.1,
-    length: 4.0 + Math.random() * 6.5,
-    width: 0.85 + Math.random() * 0.65,
-    alpha: 0.24 + Math.random() * 0.32,
-  };
-}
-
 export const FlowingWaterCanvas: React.FC<FlowingWaterCanvasProps> = React.memo(
   ({ running, theme, pulseTrigger = 0, pausedByScrollRef }) => {
     const glCanvasRef = useRef<HTMLCanvasElement | null>(null);
-    const fxCanvasRef = useRef<HTMLCanvasElement | null>(null);
     const runningRef = useRef(running);
     const themeRef = useRef(theme);
     const surgeAgeRef = useRef(99);
-    const burstRequestRef = useRef(false);
     const prevPulseRef = useRef(pulseTrigger);
 
     runningRef.current = running;
@@ -476,14 +391,12 @@ export const FlowingWaterCanvas: React.FC<FlowingWaterCanvasProps> = React.memo(
       if (pulseTrigger !== prevPulseRef.current) {
         prevPulseRef.current = pulseTrigger;
         surgeAgeRef.current = 0;
-        burstRequestRef.current = true;
       }
     }, [pulseTrigger]);
 
     useEffect(() => {
       const glCanvas = glCanvasRef.current;
-      const fxCanvas = fxCanvasRef.current;
-      if (!glCanvas || !fxCanvas) return;
+      if (!glCanvas) return;
 
       const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
       const gl = glCanvas.getContext("webgl2", {
@@ -494,7 +407,6 @@ export const FlowingWaterCanvas: React.FC<FlowingWaterCanvasProps> = React.memo(
         powerPreference: "high-performance",
         premultipliedAlpha: false,
       });
-      const fxCtx = fxCanvas.getContext("2d", { alpha: true });
       if (!gl) return;
 
       const vs = compileShader(gl, gl.VERTEX_SHADER, VERT_SRC);
@@ -578,29 +490,20 @@ export const FlowingWaterCanvas: React.FC<FlowingWaterCanvasProps> = React.memo(
 
       let width = 1;
       let height = 1;
-      let cssW = 1;
-      let cssH = 1;
-      let dpr = 1;
       let cachedRect = glCanvas.getBoundingClientRect();
       let rectDirty = false;
 
       const resize = () => {
         cachedRect = glCanvas.getBoundingClientRect();
         rectDirty = false;
-        // Optimal 1.5x DPR cap -> crisp Mip-0 visuals with 44% less GPU pixel load during scroll
-        dpr = Math.min(window.devicePixelRatio || 1, 1.5);
-        cssW = Math.max(1, cachedRect.width);
-        cssH = Math.max(1, cachedRect.height);
-        width = Math.max(1, Math.round(cssW * dpr));
-        height = Math.max(1, Math.round(cssH * dpr));
+        // Full sharp native Retina/HiDPI up to 2.0 (now effortless at 120Hz with zero Voronoi/2D overhead!)
+        const dpr = Math.min(window.devicePixelRatio || 1, 2.0);
+        width = Math.max(1, Math.round(cachedRect.width * dpr));
+        height = Math.max(1, Math.round(cachedRect.height * dpr));
         if (glCanvas.width !== width || glCanvas.height !== height) {
           glCanvas.width = width;
           glCanvas.height = height;
           gl.viewport(0, 0, width, height);
-        }
-        if (fxCanvas.width !== width || fxCanvas.height !== height) {
-          fxCanvas.width = width;
-          fxCanvas.height = height;
         }
       };
 
@@ -656,18 +559,10 @@ export const FlowingWaterCanvas: React.FC<FlowingWaterCanvasProps> = React.memo(
         const idx = wakeHead * 3;
         wakes[idx] = ux;
         wakes[idx + 1] = uy;
-        wakes[idx + 2] = Math.min(1.0, wakes[idx + 2] + Math.min(0.55, moveDist * 0.015));
+        wakes[idx + 2] = Math.min(1.0, wakes[idx + 2] + Math.min(0.5, moveDist * 0.014));
       };
 
       window.addEventListener("pointermove", onPointerMove, { passive: true });
-
-      const MAX_SPRAY = 26;
-      const droplets: SprayDroplet[] = [];
-      for (let i = 0; i < MAX_SPRAY; i++) {
-        const d = spawnSprayDroplet(cssW, cssH, runningRef.current ? 1 : 0);
-        d.life = Math.random() * d.maxLife;
-        droplets.push(d);
-      }
 
       let rafId = 0;
       let lastTs = performance.now();
@@ -686,24 +581,24 @@ export const FlowingWaterCanvas: React.FC<FlowingWaterCanvasProps> = React.memo(
         const targetTheme = themeRef.current === "light" ? 1.0 : 0.0;
         const targetReady = (themeRef.current === "light" ? lightReady : darkReady) ? 1.0 : 0.0;
 
-        energy += (targetEnergy - energy) * (1.0 - Math.exp(-dt * 2.4));
+        energy += (targetEnergy - energy) * (1.0 - Math.exp(-dt * 2.2));
         themeLight += (targetTheme - themeLight) * (1.0 - Math.exp(-dt * 7.0));
         readyAlpha += (targetReady - readyAlpha) * (1.0 - Math.exp(-dt * 6.0));
 
-        const wakeDecay = Math.exp(-dt * 1.6);
+        const wakeDecay = Math.exp(-dt * 1.5);
         for (let i = 0; i < 4; i++) {
           wakes[i * 3 + 2] *= wakeDecay;
         }
 
         if (!reducedMotion) {
-          animTime += dt * (0.90 + energy * 0.42);
-          scroll += dt * (0.028 + energy * 0.026);
+          // Grounded, majestic, weighty ocean rhythm
+          animTime += dt * (0.72 + energy * 0.30);
+          scroll += dt * (0.020 + energy * 0.019);
         }
         if (surgeAgeRef.current < 10) {
           surgeAgeRef.current += dt;
         }
 
-        // Skip ALL GPU & Canvas2D rendering when minimized or scrolled below the water horizon!
         if (document.visibilityState === "visible" && !isOffscreen && readyAlpha > 0.002) {
           gl.clearColor(0, 0, 0, 0);
           gl.clear(gl.COLOR_BUFFER_BIT);
@@ -721,64 +616,6 @@ export const FlowingWaterCanvas: React.FC<FlowingWaterCanvasProps> = React.memo(
           gl.uniform1f(locReady, readyAlpha);
           gl.uniform3fv(locWakes, wakes);
           gl.drawArrays(gl.TRIANGLES, 0, 3);
-
-          if (fxCtx && !reducedMotion && cssW > 10 && cssH > 10) {
-            const light = themeRef.current === "light";
-            fxCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
-            fxCtx.clearRect(0, 0, cssW, cssH);
-
-            if (burstRequestRef.current) {
-              burstRequestRef.current = false;
-              for (let i = 0; i < 10 && i < droplets.length; i++) {
-                droplets[i] = spawnSprayDroplet(cssW, cssH, 1.0, true);
-              }
-            }
-
-            const activeCount = Math.round(14 + energy * (MAX_SPRAY - 14));
-            const gravity = 78;
-            fxCtx.lineCap = "round";
-            const rgbBase = light ? "14, 165, 233" : "224, 242, 254";
-
-            for (let i = 0; i < droplets.length; i++) {
-              const d = droplets[i];
-              d.life += dt;
-              d.x += d.vx * dt;
-              d.y += d.vy * dt;
-              d.vy += gravity * dt;
-              d.vx *= 1.0 - 0.14 * dt;
-
-              if (d.life >= d.maxLife || d.x > cssW + 20 || d.y > cssH + 10) {
-                if (i < activeCount) {
-                  droplets[i] = spawnSprayDroplet(cssW, cssH, energy);
-                }
-                continue;
-              }
-              if (i >= activeCount) continue;
-
-              const progress = d.life / d.maxLife;
-              const fade = Math.sin(progress * Math.PI);
-              const yNorm = d.y / cssH;
-              const edgeFade =
-                Math.min(1, Math.max(0, yNorm / 0.14)) *
-                Math.min(1, Math.max(0, (0.92 - yNorm) / 0.18));
-              const cxDist = Math.abs(d.x / cssW - 0.5);
-              const centerSoft = Math.min(1, Math.max(0.22, (cxDist - 0.1) * 3.5));
-              const alpha =
-                d.alpha * fade * edgeFade * centerSoft * readyAlpha * (0.50 + energy * 0.25);
-              if (alpha < 0.02) continue;
-
-              const speedMag = Math.hypot(d.vx, d.vy) || 1;
-              const inv = 1 / speedMag;
-              const len = d.length * (0.65 + 0.45 * fade);
-
-              fxCtx.strokeStyle = `rgba(${rgbBase}, ${(alpha * 0.88).toFixed(3)})`;
-              fxCtx.lineWidth = d.width;
-              fxCtx.beginPath();
-              fxCtx.moveTo(d.x - d.vx * inv * len, d.y - d.vy * inv * len);
-              fxCtx.lineTo(d.x, d.y);
-              fxCtx.stroke();
-            }
-          }
         }
 
         if (!reducedMotion || readyAlpha < 0.99) {
@@ -802,20 +639,12 @@ export const FlowingWaterCanvas: React.FC<FlowingWaterCanvasProps> = React.memo(
     }, [pausedByScrollRef]);
 
     return (
-      <>
-        <canvas
-          ref={glCanvasRef}
-          aria-hidden="true"
-          className="pointer-events-none select-none absolute inset-0 w-full h-full"
-          style={{ zIndex: 0, willChange: "contents", contain: "strict" }}
-        />
-        <canvas
-          ref={fxCanvasRef}
-          aria-hidden="true"
-          className="pointer-events-none select-none absolute inset-0 w-full h-full"
-          style={{ zIndex: 1, contain: "strict" }}
-        />
-      </>
+      <canvas
+        ref={glCanvasRef}
+        aria-hidden="true"
+        className="pointer-events-none select-none absolute inset-0 w-full h-full"
+        style={{ zIndex: 0, willChange: "contents", contain: "strict" }}
+      />
     );
   }
 );

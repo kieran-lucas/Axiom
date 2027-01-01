@@ -43,23 +43,34 @@
   --accent: #56ccf2;
   --accent-strong: #8be0ff;
   --accent-deep: #0ea5e9;
-  --accent-ink: #051726;
+  --accent-ink: #f8fcff;
   --accent-soft: rgba(86, 204, 242, 0.17);
   --accent-border: rgba(86, 204, 242, 0.48);
   --accent-glow: rgba(56, 189, 248, 0.22);
   --wave-primary: rgba(125, 211, 252, 0.42);
   --wave-secondary: rgba(56, 189, 248, 0.22);
-  --btn-primary-bg: linear-gradient(180deg, #86e3ff 0%, #38bdf8 55%, #0ea5e9 100%);
-  --btn-primary-bg-hover: linear-gradient(180deg, #a2ecff 0%, #56ccf2 55%, #22b2f2 100%);
+  --btn-primary-bg: linear-gradient(180deg, #2cb9f6 0%, #0b8fd9 52%, #0369a1 100%);
+  --btn-primary-bg-hover: linear-gradient(180deg, #4cc8fc 0%, #19a1eb 52%, #0578b8 100%);
+  --btn-primary-border: rgba(186, 230, 253, 0.52);
   --btn-primary-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.56),
-    inset 0 -1px 0 rgba(3, 84, 138, 0.36),
-    0 2px 6px rgba(2, 12, 24, 0.42),
-    0 8px 26px rgba(56, 189, 248, 0.3);
-  --btn-subtle-bg: linear-gradient(180deg, rgba(186, 230, 253, 0.09) 0%, rgba(186, 230, 253, 0.03) 100%);
+    inset 0 1px 0.5px rgba(255, 255, 255, 0.52),
+    inset 0 -1.5px 0 rgba(2, 38, 72, 0.45),
+    0 1px 2px rgba(2, 10, 22, 0.55),
+    0 8px 24px -3px rgba(14, 165, 233, 0.44);
+  --btn-primary-shadow-hover:
+    inset 0 1px 0.5px rgba(255, 255, 255, 0.68),
+    inset 0 -1.5px 0 rgba(2, 38, 72, 0.4),
+    0 4px 12px rgba(2, 10, 22, 0.55),
+    0 12px 30px -3px rgba(56, 189, 248, 0.52);
+  --btn-subtle-bg: linear-gradient(180deg, rgba(28, 43, 64, 0.94) 0%, rgba(19, 30, 46, 0.96) 100%);
+  --btn-subtle-border: rgba(148, 210, 255, 0.28);
   --btn-subtle-shadow:
-    inset 0 1px 0 rgba(186, 230, 253, 0.13),
-    0 1px 2px rgba(2, 12, 24, 0.38);
+    inset 0 1px 0 rgba(214, 240, 255, 0.16),
+    inset 0 -1px 0 rgba(2, 10, 22, 0.36),
+    0 2px 6px rgba(2, 10, 22, 0.42);
+  --btn-subtle-shadow-hover:
+    inset 0 1px 0 rgba(224, 242, 254, 0.26),
+    0 4px 14px rgba(2, 12, 28, 0.48);
   --shadow-surface:
     inset 0 1px 0 rgba(186, 230, 253, 0.085),
     0 2px 10px rgba(3, 12, 24, 0.32),
@@ -120,17 +131,30 @@
   --accent-glow: rgba(56, 189, 248, 0.18);
   --wave-primary: rgba(14, 165, 233, 0.32);
   --wave-secondary: rgba(56, 189, 248, 0.18);
-  --btn-primary-bg: linear-gradient(180deg, #43c6fc 0%, #0ea5e9 56%, #0284c7 100%);
-  --btn-primary-bg-hover: linear-gradient(180deg, #62d1ff 0%, #1db3f5 56%, #0692d8 100%);
+  --btn-primary-bg: linear-gradient(180deg, #2cb9f6 0%, #098fd9 52%, #0369a1 100%);
+  --btn-primary-bg-hover: linear-gradient(180deg, #47c6fc 0%, #159fe8 52%, #0578b8 100%);
+  --btn-primary-border: rgba(3, 86, 138, 0.52);
   --btn-primary-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.45),
-    inset 0 -1px 0 rgba(3, 84, 138, 0.25),
-    0 2px 6px rgba(14, 90, 148, 0.18),
-    0 8px 22px rgba(14, 165, 233, 0.28);
-  --btn-subtle-bg: linear-gradient(180deg, #ffffff 0%, #eff7fd 100%);
+    inset 0 1px 0.5px rgba(255, 255, 255, 0.56),
+    inset 0 -1.5px 0 rgba(2, 46, 84, 0.32),
+    0 1px 2px rgba(3, 42, 82, 0.28),
+    0 8px 22px -3px rgba(2, 132, 199, 0.44);
+  --btn-primary-shadow-hover:
+    inset 0 1px 0.5px rgba(255, 255, 255, 0.68),
+    inset 0 -1.5px 0 rgba(2, 46, 84, 0.28),
+    0 3px 10px rgba(3, 42, 82, 0.26),
+    0 12px 28px -3px rgba(14, 165, 233, 0.5);
+  --btn-subtle-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.96) 0%, rgba(238, 247, 255, 0.96) 100%);
+  --btn-subtle-border: rgba(12, 92, 148, 0.26);
   --btn-subtle-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.96),
-    0 1px 3px rgba(14, 74, 128, 0.08);
+    inset 0 1px 0 rgba(255, 255, 255, 1),
+    inset 0 -1px 0 rgba(12, 92, 148, 0.08),
+    0 1.5px 4px rgba(10, 52, 96, 0.12),
+    0 4px 12px rgba(10, 52, 96, 0.06);
+  --btn-subtle-shadow-hover:
+    inset 0 1px 0 rgba(255, 255, 255, 1),
+    0 3px 10px rgba(12, 92, 148, 0.16),
+    0 6px 16px rgba(14, 165, 233, 0.12);
   --shadow-surface:
     inset 0 1px 0 rgba(255, 255, 255, 0.94),
     0 1px 3px rgba(14, 74, 128, 0.06),
@@ -515,19 +539,21 @@ select:focus-visible,
   box-shadow: var(--shadow-popover);
 }
 
-/* AAA Weighted Water-Cerulean Primary Actuator */
+/* AAA Weighted Sapphire-Cerulean Primary Actuator */
 .ax-btn-primary {
   position: relative;
   overflow: hidden;
   isolation: isolate;
   background-image: var(--btn-primary-bg);
   color: var(--accent-ink);
+  border: 1px solid var(--btn-primary-border);
   font-weight: 600;
   letter-spacing: -0.005em;
+  text-shadow: 0 1px 1.5px rgba(2, 40, 76, 0.32);
   box-shadow: var(--btn-primary-shadow);
   transition:
     transform var(--dur-base) var(--ease-spring),
-    filter var(--dur-fast) ease,
+    border-color var(--dur-fast) ease,
     box-shadow var(--dur-fast) ease,
     opacity var(--dur-fast) ease;
 }
@@ -562,11 +588,7 @@ select:focus-visible,
 .ax-btn-primary:hover:not(:disabled) {
   background-image: var(--btn-primary-bg-hover);
   transform: translate3d(0, -1px, 0) scale(1.012);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.62),
-    inset 0 -1px 0 rgba(3, 84, 138, 0.32),
-    0 4px 12px rgba(14, 116, 178, 0.24),
-    0 12px 30px rgba(14, 165, 233, 0.36);
+  box-shadow: var(--btn-primary-shadow-hover);
 }
 
 .ax-btn-primary:hover:not(:disabled)::before {
@@ -621,7 +643,8 @@ select:focus-visible,
   background-color: var(--bg-surface);
   background-image: var(--btn-subtle-bg);
   color: var(--text-primary);
-  border: 1px solid var(--border-subtle);
+  font-weight: 500;
+  border: 1px solid var(--btn-subtle-border);
   box-shadow: var(--btn-subtle-shadow);
   transition:
     background-color var(--dur-fast) ease,
@@ -649,9 +672,7 @@ select:focus-visible,
   background-color: var(--bg-elevated);
   border-color: var(--accent-border);
   transform: translate3d(0, -1px, 0);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.2),
-    0 4px 12px rgba(14, 116, 178, 0.12);
+  box-shadow: var(--btn-subtle-shadow-hover);
 }
 
 .ax-btn-subtle:hover:not(:disabled)::before {
