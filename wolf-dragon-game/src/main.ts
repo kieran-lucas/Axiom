@@ -1,4 +1,4 @@
-// Bundled Offline Vietnamese AAA Typography (0ms load, crisp Vietnamese diacritics!)
+// Bundled Offline Vietnamese AAA Typography
 import "@fontsource/chakra-petch/600.css";
 import "@fontsource/chakra-petch/700.css";
 import "@fontsource/chakra-petch/700-italic.css";
@@ -17,12 +17,16 @@ import { isMuted, setMuted } from "./audio";
 const glCanvas = document.getElementById("gl-canvas") as HTMLCanvasElement;
 const gameCanvas = document.getElementById("game-canvas") as HTMLCanvasElement;
 
+const elTitleScreen = document.getElementById("title-screen") as HTMLDivElement;
+const elHud = document.getElementById("hud") as HTMLDivElement;
+
 const elHpFill = document.getElementById("hp-fill") as HTMLDivElement;
 const elHpTrail = document.getElementById("hp-trail") as HTMLDivElement;
 const elHpText = document.getElementById("hp-text") as HTMLSpanElement;
 const elSoulWrap = document.querySelector(".soul-wrap") as HTMLDivElement;
 const elSoulFill = document.getElementById("soul-fill") as HTMLDivElement;
 const elSoulText = document.getElementById("soul-text") as HTMLSpanElement;
+const elRelicStrip = document.getElementById("relic-strip") as HTMLDivElement;
 const elWave = document.getElementById("wave-badge") as HTMLSpanElement;
 const elScore = document.getElementById("score-val") as HTMLSpanElement;
 const elKo = document.getElementById("ko-val") as HTMLSpanElement;
@@ -57,10 +61,16 @@ const elSummonBtn = document.getElementById("btn-summon") as HTMLButtonElement;
 const elSummonSub = document.getElementById("summon-sub") as HTMLElement;
 const elUltBanner = document.getElementById("ultimate-banner") as HTMLDivElement;
 
+const elRelicOverlay = document.getElementById("relic-overlay") as HTMLDivElement;
+const elRelicMight = document.getElementById("relic-might") as HTMLButtonElement;
+const elRelicHaste = document.getElementById("relic-haste") as HTMLButtonElement;
+const elRelicDragon = document.getElementById("relic-dragon") as HTMLButtonElement;
+
 const elPauseOverlay = document.getElementById("pause-overlay") as HTMLDivElement;
 const elOverlay = document.getElementById("overlay") as HTMLDivElement;
 const elOverlayStats = document.getElementById("overlay-stats") as HTMLParagraphElement;
 
+const elBtnStart = document.getElementById("btn-start-game") as HTMLButtonElement;
 const elBtnMoves = document.getElementById("btn-moves") as HTMLButtonElement;
 const elBtnSound = document.getElementById("btn-sound") as HTMLButtonElement;
 const elBtnFullscreen = document.getElementById("btn-fullscreen") as HTMLButtonElement;
@@ -83,6 +93,19 @@ function comboRankFor(c: number): string {
 }
 
 function updateHud(s: HudSnapshot) {
+  const isTitle = s.mode === "title";
+  elTitleScreen.classList.toggle("hidden", !isTitle);
+  elHud.classList.toggle("hidden", isTitle);
+
+  if (isTitle) {
+    elWaveBanner.classList.add("hidden");
+    elUltBanner.classList.add("hidden");
+    elRelicOverlay.classList.add("hidden");
+    elPauseOverlay.classList.add("hidden");
+    elOverlay.classList.add("hidden");
+    return;
+  }
+
   const hpPct = `${Math.max(0, Math.min(100, (s.hp / s.maxHp) * 100)).toFixed(1)}%`;
   elHpFill.style.width = hpPct;
   elHpTrail.style.width = hpPct;
@@ -100,11 +123,22 @@ function updateHud(s: HudSnapshot) {
       ? "LONG HỒN 100% · SẴN SÀNG [R]"
       : `LONG HỒN ${s.soul}%`;
 
+  // Active Relic Pills
+  const pills: string[] = [];
+  if (s.relics.might > 0) pills.push(`<span class="relic-pill">CUỒNG BẠO ×${s.relics.might}</span>`);
+  if (s.relics.haste > 0) pills.push(`<span class="relic-pill">THẦN TỐC ×${s.relics.haste}</span>`);
+  if (s.relics.dragon > 0) pills.push(`<span class="relic-pill">LONG HỒN ×${s.relics.dragon}</span>`);
+  if (pills.length > 0) {
+    elRelicStrip.classList.remove("hidden");
+    elRelicStrip.innerHTML = pills.join("");
+  } else {
+    elRelicStrip.classList.add("hidden");
+  }
+
   elWave.textContent = `ĐỢT ${s.wave}`;
   elScore.textContent = s.score.toLocaleString("vi-VN");
   elKo.textContent = `${s.kills} · ${s.maxCombo} HIT`;
 
-  // Live Skill Cooldown Sweeps
   elCdRush.style.height = `${Math.round(s.rushCooldownFrac * 100)}%`;
   elSlotRush.classList.toggle("cooling", s.rushCooldownFrac > 0.02);
   elCdParry.style.height = `${Math.round(s.parryCooldownFrac * 100)}%`;
@@ -112,7 +146,6 @@ function updateHud(s: HudSnapshot) {
   elCdDash.style.height = `${Math.round(s.dashCooldownFrac * 100)}%`;
   elSlotDash.classList.toggle("cooling", s.dashCooldownFrac > 0.02);
 
-  // Combo Rank
   if (s.combo >= 2) {
     elComboPanel.classList.remove("hidden");
     const rank = comboRankFor(s.combo);
@@ -131,7 +164,6 @@ function updateHud(s: HudSnapshot) {
   }
   prevCombo = s.combo;
 
-  // Tactical Callout (Perfect Dodge / Parry / Boss KO)
   if (s.callout) {
     elCallout.classList.remove("hidden");
     elCallout.classList.toggle("tone-crimson", s.callout.tone === "crimson");
@@ -145,8 +177,7 @@ function updateHud(s: HudSnapshot) {
     prevCalloutText = "";
   }
 
-  // Wave Banner
-  if (s.waveBanner && !s.ultBannerVisible) {
+  if (s.waveBanner && !s.ultBannerVisible && s.mode === "playing") {
     elWaveBanner.classList.remove("hidden");
     elWaveBanner.classList.toggle("boss-wave", s.waveBanner.isBoss);
     elWaveBannerSub.textContent = s.waveBanner.sub;
@@ -155,17 +186,16 @@ function updateHud(s: HudSnapshot) {
     elWaveBanner.classList.add("hidden");
   }
 
-  // Boss HUD
   if (s.boss) {
     elBossPanel.classList.remove("hidden");
-    elBossName.textContent = s.boss.name;
+    elBossPanel.classList.toggle("enraged", s.boss.enraged);
+    elBossName.textContent = s.boss.enraged ? `${s.boss.name} · CUỒNG NỘ` : s.boss.name;
     elBossHpNum.textContent = `${s.boss.hp} / ${s.boss.maxHp}`;
     elBossHpFill.style.width = `${Math.max(0, (s.boss.hp / s.boss.maxHp) * 100).toFixed(1)}%`;
   } else {
     elBossPanel.classList.add("hidden");
   }
 
-  // Ultimate Summon button
   elSummonBtn.classList.toggle("ready", ready);
   elSummonBtn.disabled = !ready;
   elSummonSub.textContent = s.dragonActive
@@ -175,10 +205,10 @@ function updateHud(s: HudSnapshot) {
       : `Đánh combo / Phản đòn tích Long Hồn (${s.soul}%)`;
 
   elUltBanner.classList.toggle("hidden", !s.ultBannerVisible);
-  elPauseOverlay.classList.toggle("hidden", !s.paused || s.gameOver);
+  elRelicOverlay.classList.toggle("hidden", s.mode !== "relic");
+  elPauseOverlay.classList.toggle("hidden", !s.paused || s.mode !== "playing");
 
-  // Game Over
-  if (s.gameOver) {
+  if (s.mode === "gameover") {
     elOverlay.classList.remove("hidden");
     elOverlayStats.textContent = `Đạt Đợt ${s.wave} · ${s.kills} Hạ gục · ${s.score.toLocaleString("vi-VN")} điểm · Max Combo ${s.maxCombo} Hit`;
   } else {
@@ -196,18 +226,23 @@ function bindHudClick(btn: HTMLButtonElement, fn: () => void) {
   });
 }
 
+bindHudClick(elBtnStart, () => game.startNewGame());
 bindHudClick(elSlotPunch, () => game.triggerPunchCombo());
 bindHudClick(elSlotRush, () => game.triggerLunarRush());
 bindHudClick(elSlotParry, () => game.triggerParry());
 bindHudClick(elSlotDash, () => game.triggerDash());
 bindHudClick(elSummonBtn, () => game.triggerDragonSummon());
 
+bindHudClick(elRelicMight, () => game.selectRelic("might"));
+bindHudClick(elRelicHaste, () => game.selectRelic("haste"));
+bindHudClick(elRelicDragon, () => game.selectRelic("dragon"));
+
 bindHudClick(elBtnMoves, () => game.togglePause());
 bindHudClick(elBtnResume, () => game.togglePause());
-bindHudClick(elBtnPauseRestart, () => game.reset());
+bindHudClick(elBtnPauseRestart, () => game.startNewGame());
 bindHudClick(elBtnFullscreen, () => game.toggleFullscreen());
-bindHudClick(elBtnRestart, () => game.reset());
-bindHudClick(elBtnPlayAgain, () => game.reset());
+bindHudClick(elBtnRestart, () => game.startNewGame());
+bindHudClick(elBtnPlayAgain, () => game.startNewGame());
 bindHudClick(elBtnSound, () => {
   const next = !isMuted();
   setMuted(next);

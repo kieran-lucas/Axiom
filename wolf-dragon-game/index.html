@@ -8,13 +8,34 @@
   </head>
   <body>
     <div id="game-root">
-      <!-- WebGL2 GPU Volumetric Tempest & 64-Segment Silver Dragon Spine Canvas -->
+      <!-- Unified WebGL2 HDR Bloom, Dynamic Lighting & Silver Dragon Compositor Canvas -->
       <canvas id="gl-canvas"></canvas>
-      <!-- High-Craft 2D Parallax Temple Arena, Wolf Hero, Enemies & Combat VFX -->
+      <!-- Graceful Fallback Canvas if WebGL2 Unavailable -->
       <canvas id="game-canvas"></canvas>
 
-      <!-- Minimalist AAA Diegetic Combat HUD -->
-      <div id="hud">
+      <!-- Live-Engine Interactive AAA Title Screen -->
+      <div id="title-screen" class="title-screen">
+        <div class="title-content">
+          <div class="title-kicker">NGUYỆT QUANG THÁNH ĐIỆN · ACTION BRAWLER</div>
+          <h1 class="title-logo">SILVERFANG</h1>
+          <div class="title-subtitle">SÓI XÁM VÕ SĨ &amp; HOÀNG GIA NGÂN LONG</div>
+          <div class="title-cta-row">
+            <button id="btn-start-game" class="title-start-btn" type="button">
+              <span>BẮT ĐẦU CHIẾN</span>
+              <kbd>ENTER</kbd>
+            </button>
+          </div>
+          <div class="title-quick-hints">
+            <span><kbd>J</kbd> / <kbd>Click</kbd> Liên hoàn 5 chiêu</span>
+            <span><kbd>E</kbd> Phản đòn</span>
+            <span><kbd>Shift</kbd> Lướt né chậm thời gian</span>
+            <span><kbd>R</kbd> Triệu hồi Ngân Long</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Minimalist AAA Diegetic Combat HUD (Hidden during Title Screen) -->
+      <div id="hud" class="hidden">
         <div class="hud-top">
           <!-- Wolf Vitality & Dragon Soul Bars -->
           <div class="hero-panel">
@@ -34,6 +55,7 @@
               <div id="soul-fill" class="bar-fill soul-fill"></div>
               <span id="soul-text" class="bar-label">LONG HỒN 100% · SẴN SÀNG [R]</span>
             </div>
+            <div id="relic-strip" class="relic-strip hidden"></div>
           </div>
 
           <!-- Center Stage: Stylish DMC-Grade Combo Counter + Tactical Callout -->
@@ -47,7 +69,7 @@
             </div>
             <div id="callout-badge" class="callout-badge hidden">
               <div id="callout-title" class="callout-title">PHẢN ĐÒN HOÀN HẢO</div>
-              <div id="callout-sub" class="callout-sub">+10 HP · +22% LONG HỒN</div>
+              <div id="callout-sub" class="callout-sub">+12 HP · +24% LONG HỒN</div>
             </div>
           </div>
 
@@ -59,22 +81,22 @@
             </div>
             <div class="score-row sub">
               <span>HẠ GỤC · MAX COMBO</span>
-              <span id="ko-val">0 · 0</span>
+              <span id="ko-val">0 · 0 HIT</span>
             </div>
             <div class="hud-actions">
               <button id="btn-moves" class="hud-btn" title="Bảng chiêu thức / Tạm dừng [Esc]">Chiêu [Esc]</button>
-              <button id="btn-sound" class="hud-btn" title="Bật / tắt âm thanh">Âm: BẬT</button>
+              <button id="btn-sound" class="hud-btn" title="Bật / tắt âm thanh & nhạc nền">Âm: BẬT</button>
               <button id="btn-fullscreen" class="hud-btn" title="Toàn màn hình [F]">Full [F]</button>
               <button id="btn-restart" class="hud-btn" title="Chơi lại từ đầu">Reset</button>
             </div>
           </div>
         </div>
 
-        <!-- Boss HP Bar (visible on Boss waves) -->
+        <!-- Boss HP Bar -->
         <div id="boss-panel" class="boss-panel hidden">
           <div class="boss-header">
             <span id="boss-name">HẮC ÁM MA VƯƠNG</span>
-            <span id="boss-hp-num">420 / 420</span>
+            <span id="boss-hp-num">440 / 440</span>
           </div>
           <div class="boss-bar-track">
             <div id="boss-hp-fill" class="boss-bar-fill"></div>
@@ -130,16 +152,41 @@
         </div>
       </div>
 
-      <!-- Wave Announcement Banner (Non-Blocking) -->
+      <!-- Wave Announcement Banner -->
       <div id="wave-banner" class="wave-banner hidden">
         <div id="wave-banner-sub" class="wave-banner-sub">NGUYỆT QUANG THÁNH ĐIỆN · KHỞI CHIẾN</div>
         <div id="wave-banner-title" class="wave-banner-title">ĐỢT 1</div>
       </div>
 
-      <!-- Cinematic Ultimate Banner ("NGÂN LONG GIÁNG THẾ") -->
+      <!-- Cinematic Ultimate Banner -->
       <div id="ultimate-banner" class="ultimate-banner hidden">
         <div class="ult-sub">TUYỆT KỸ TRIỆU HỒI · HOÀNG GIA NGÂN LONG</div>
         <div class="ult-title">NGÂN LONG GIÁNG THẾ</div>
+      </div>
+
+      <!-- Hades-Style Post-Boss Relic Blessing Choice -->
+      <div id="relic-overlay" class="overlay hidden">
+        <div class="overlay-card relic-modal">
+          <div class="overlay-kicker">PHẦN THƯỞNG TRẢM MA VƯƠNG</div>
+          <h1 class="mythic-title">CHỌN NGÂN LANG ẤN KÝ</h1>
+          <div class="relic-grid">
+            <button id="relic-might" class="relic-card" type="button">
+              <div class="relic-key">1</div>
+              <div class="relic-name">NGÂN QUYỀN CUỒNG BẠO</div>
+              <p>+25% sát thương toàn bộ đòn võ học &amp; Ngân Long, hồi đầy 100% HP ngay lập tức.</p>
+            </button>
+            <button id="relic-haste" class="relic-card" type="button">
+              <div class="relic-key">2</div>
+              <div class="relic-name">THẦN TỐC NGUYỆT ẢNH</div>
+              <p>Giảm 30% thời gian hồi chiêu Lang Trảo / Lướt Né / Phản Đòn, +14% tốc chạy &amp; +45 HP.</p>
+            </button>
+            <button id="relic-dragon" class="relic-card" type="button">
+              <div class="relic-key">3</div>
+              <div class="relic-name">LONG HỒN BẤT DIỆT</div>
+              <p>+40% tốc độ tích tụ Long Hồn, +30 HP tối đa và nạp đầy 100% Long Hồn ngay lập tức.</p>
+            </button>
+          </div>
+        </div>
       </div>
 
       <!-- Pause & AAA Move-List Drawer [Esc] -->
@@ -150,15 +197,15 @@
           <div class="movelist-grid">
             <div class="move-row">
               <span class="move-keys"><kbd>J</kbd> × 5 / <kbd>L-Click</kbd></span>
-              <span class="move-desc"><strong>Ngân Quyền 5 Chiêu</strong> — Liên hoàn đấm → Bạo Vũ đa ảnh → Thượng Câu → Phá Nguyệt Trọng Quyền</span>
+              <span class="move-desc"><strong>Ngân Quyền 5 Chiêu</strong> — Đấm thẳng → Móc xoay hông → Bạo Vũ đa ảnh → Thăng Long Thượng Câu → Phá Nguyệt Trọng Quyền</span>
             </div>
             <div class="move-row">
               <span class="move-keys"><kbd>W</kbd> → <kbd>J</kbd> × 3</span>
-              <span class="move-desc"><strong>Không Trung Liên Kích</strong> — Treo mình trên không tung combo hất địch</span>
+              <span class="move-desc"><strong>Không Trung Liên Kích</strong> — Đá xoay không trung giữ nhịp nối combo</span>
             </div>
             <div class="move-row">
               <span class="move-keys">Trên không + <kbd>S</kbd>+<kbd>J</kbd></span>
-              <span class="move-desc"><strong>Thiên Lang Trụy Kích</strong> — Lao thiên thạch nứt mặt đất, hất tung toàn bộ địch quanh vùng</span>
+              <span class="move-desc"><strong>Thiên Lang Trụy Kích</strong> — Lao thiên thạch đấm nứt mặt sân đá, hất tung toàn bộ địch quanh vùng</span>
             </div>
             <div class="move-row">
               <span class="move-keys"><kbd>L</kbd> / <kbd>R-Click</kbd></span>
@@ -166,7 +213,7 @@
             </div>
             <div class="move-row">
               <span class="move-keys"><kbd>E</kbd> (khi thấy tia ✦)</span>
-              <span class="move-desc"><strong>Phản Đòn Hoàn Hảo</strong> — Hồi +10 HP, +22% Long Hồn, làm choáng toàn bộ kẻ địch gần</span>
+              <span class="move-desc"><strong>Phản Đòn Hoàn Hảo</strong> — Hồi +12 HP, +24% Long Hồn, làm choáng toàn bộ kẻ địch gần</span>
             </div>
             <div class="move-row">
               <span class="move-keys"><kbd>Shift</kbd> / <kbd>K</kbd></span>
@@ -174,7 +221,7 @@
             </div>
             <div class="move-row highlight">
               <span class="move-keys"><kbd>R</kbd> / <kbd>Q</kbd></span>
-              <span class="move-desc"><strong>NGÂN LONG GIÁNG THẾ</strong> — Hú gọi Pháp Trận & Rồng Bạc WebGL2 phun Plasma, giáng sấm sét toàn sân và hộ vệ 8s</span>
+              <span class="move-desc"><strong>NGÂN LONG GIÁNG THẾ</strong> — Hú gọi Bão Trăng, Pháp Trận 2 tầng &amp; Rồng Bạc 64 đốt phun Plasma, giáng sấm sét toàn sân và hộ vệ 8s</span>
             </div>
           </div>
           <div class="overlay-btn-row">

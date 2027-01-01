@@ -1,12 +1,15 @@
 // ============================================================================
-// SILVERFANG: LUNA DRAGON — PROCEDURAL WEB AUDIO AAA COMBAT SFX ENGINE
-// Crisp fighting-game impact layering, witch-time slow-mo chime, parry clang,
-// rising lunar wolf howl, silver dragon roar, plasma beam & celestial thunder.
+// SILVERFANG AAA — PROCEDURAL WEB AUDIO SFX & ADAPTIVE EASTERN-ACTION MUSIC
+// Real-time fighting impacts, Parry metallic clang, Witch-Time chime, Wolf Howl,
+// Dragon Roar + Dynamic Pentatonic Koto / Taiko Adaptive Combat Soundtrack!
 // ============================================================================
 
 let muted = false;
 let ctx: AudioContext | null = null;
 let noiseBuf: AudioBuffer | null = null;
+let bgmTimer: number | null = null;
+let bgmStep = 0;
+let bgmIntensity: "title" | "combat" | "boss" | "dragon" = "title";
 
 export function setMuted(m: boolean) {
   muted = m;
@@ -14,6 +17,10 @@ export function setMuted(m: boolean) {
 
 export function isMuted(): boolean {
   return muted;
+}
+
+export function setBgmIntensity(mode: "title" | "combat" | "boss" | "dragon") {
+  bgmIntensity = mode;
 }
 
 function getCtx(): AudioContext | null {
@@ -33,6 +40,51 @@ function getCtx(): AudioContext | null {
     ctx.resume().catch(() => {});
   }
   return ctx;
+}
+
+/** Starts adaptive dark-fantasy Eastern-action loop once user interacts! */
+export function ensureAdaptiveMusic() {
+  if (bgmTimer !== null) return;
+  // D-minor / Hirajoshi Eastern dark-fantasy pentatonic frequencies (Hz)
+  const kotoScale = [293.66, 329.63, 349.23, 440.0, 466.16, 587.33, 659.25, 698.46, 880.0];
+  const bassRoot = [73.42, 73.42, 58.27, 65.41]; // D2, D2, Bb1, C2
+
+  bgmTimer = window.setInterval(() => {
+    if (muted || !ctx || ctx.state !== "running") return;
+    const step = bgmStep++;
+    const bar = Math.floor(step / 16) % 4;
+    const beat = step % 16;
+
+    // 1. Atmospheric Moonlit Koto Pluck (plays on Title & Combat!)
+    const motif = [0, -1, 3, -1, 4, 3, 2, -1, 5, -1, 4, 3, 2, -1, 0, -1];
+    const dragonMotif = [5, 7, 8, 7, 5, 4, 5, 8, 7, 5, 4, 3, 5, 7, 8, 5];
+    const idx = bgmIntensity === "dragon" ? dragonMotif[beat] : motif[beat];
+    if (idx >= 0) {
+      const f = kotoScale[idx % kotoScale.length] * (bar === 2 ? 0.89 : 1.0);
+      const vol = bgmIntensity === "title" ? 0.022 : bgmIntensity === "dragon" ? 0.032 : 0.024;
+      tone(ctx, f, f * 0.996, 0, bgmIntensity === "title" ? 0.55 : 0.28, vol, "triangle");
+    }
+
+    // 2. Deep Taiko Battle Drums & Driving Sub Pulse (Combat / Boss / Dragon!)
+    if (bgmIntensity !== "title") {
+      if (beat === 0 || beat === 6 || beat === 10 || (bgmIntensity !== "combat" && (beat === 14 || beat === 3))) {
+        const heavy = beat === 0 || beat === 10;
+        tone(ctx, heavy ? 92 : 126, 38, 0, heavy ? 0.22 : 0.12, heavy ? 0.068 : 0.038, "sine");
+        noise(ctx, "lowpass", 280, 90, 0.9, 0, 0.08, heavy ? 0.035 : 0.018);
+      }
+      // Subtle cello bass drone on beat 0 & 8
+      if (beat === 0 || beat === 8) {
+        const bf = bassRoot[bar] * (bgmIntensity === "dragon" ? 2 : 1);
+        tone(ctx, bf, bf, 0, 0.72, bgmIntensity === "boss" ? 0.044 : 0.03, "sawtooth");
+      }
+    }
+
+    // 3. Ethereal Silver Choir Pad during NGÂN LONG GIÁNG THẾ!
+    if (bgmIntensity === "dragon" && beat === 0) {
+      tone(ctx, 587.33, 587.33, 0, 1.35, 0.02, "sine");
+      tone(ctx, 880.0, 880.0, 0, 1.35, 0.018, "sine");
+    }
+  }, 155); // Crisp ~97 BPM sixteenth-note pulse
 }
 
 function getNoise(c: AudioContext): AudioBuffer {
@@ -109,18 +161,15 @@ export function playPunchHit(comboStep: number) {
   if (!c) return;
   const heavy = comboStep >= 4;
   const base = heavy ? 128 : 170 + comboStep * 24;
-  // Layered fighting-game impact: chest-thump sub + bone-crack transient + crisp air burst
   tone(c, base, 38, 0, heavy ? 0.22 : 0.11, heavy ? 0.2 : 0.12, "sine");
   tone(c, base * 2.25, 62, 0, 0.085, heavy ? 0.1 : 0.06, "triangle");
   noise(c, "bandpass", heavy ? 1350 : 1950, 360, 1.25, 0, heavy ? 0.16 : 0.08, heavy ? 0.15 : 0.085);
   if (comboStep === 4) {
-    // Uppercut rising harmonic slice
     tone(c, 420, 980, 0.01, 0.16, 0.05, "sine");
   } else if (comboStep === 5) {
-    // Moon-Breaker shockwave detonation!
-    noise(c, "lowpass", 310, 48, 0.85, 0.015, 0.48, 0.18);
+    noise(c, "lowpass", 310, 48, 0.85, 0.015, 0.48, 0.19);
     tone(c, 740, 1480, 0.015, 0.26, 0.055, "sine");
-    tone(c, 110, 34, 0, 0.34, 0.18, "sine");
+    tone(c, 110, 34, 0, 0.34, 0.19, "sine");
   }
 }
 
@@ -142,7 +191,6 @@ export function playDash() {
 export function playPerfectDodge() {
   const c = getCtx();
   if (!c) return;
-  // Iconic Witch-Time sub bass drop + shimmering lunar harmonic chord!
   tone(c, 210, 48, 0, 0.34, 0.14, "sine");
   tone(c, 880, 1320, 0.01, 0.28, 0.06, "sine");
   tone(c, 1320, 1760, 0.05, 0.34, 0.045, "triangle");
@@ -152,12 +200,17 @@ export function playPerfectDodge() {
 export function playParryClang() {
   const c = getCtx();
   if (!c) return;
-  // Sharp Sekiro/DMC metallic lunar parry ring!
-  tone(c, 1480, 1420, 0, 0.32, 0.11, "triangle");
-  tone(c, 2217, 2160, 0, 0.26, 0.075, "sine");
-  tone(c, 3120, 2840, 0, 0.16, 0.045, "sine");
+  tone(c, 1480, 1420, 0, 0.34, 0.12, "triangle");
+  tone(c, 2217, 2160, 0, 0.28, 0.08, "sine");
+  tone(c, 3120, 2840, 0, 0.18, 0.05, "sine");
   tone(c, 190, 58, 0, 0.18, 0.13, "sine");
   noise(c, "highpass", 2800, 900, 1.4, 0, 0.11, 0.09);
+}
+
+export function playSoulOrb() {
+  const c = getCtx();
+  if (!c) return;
+  tone(c, 987.77, 1479.98, 0, 0.14, 0.04, "sine");
 }
 
 export function playDragonLance() {
@@ -200,16 +253,13 @@ export function playBossRoar() {
 export function playWolfHowlSummon() {
   const c = getCtx();
   if (!c) return;
-  // Heroic rising lunar wolf howl + celestial silver chime + rolling dragon thunder!
   tone(c, 285, 660, 0, 0.56, 0.09, "triangle");
   tone(c, 570, 1320, 0.04, 0.54, 0.04, "sine");
   tone(c, 660, 440, 0.54, 0.52, 0.07, "triangle");
-  // Celestial silver chord
   tone(c, 523.25, 526, 0.12, 0.72, 0.052, "sine");
   tone(c, 783.99, 788, 0.2, 0.78, 0.048, "sine");
   tone(c, 1046.5, 1052, 0.28, 0.86, 0.042, "triangle");
   tone(c, 1567.98, 1572, 0.36, 0.9, 0.03, "sine");
-  // Deep approaching dragon wind & thunder boom
   noise(c, "lowpass", 240, 48, 0.9, 0.2, 1.2, 0.16);
   noise(c, "bandpass", 420, 1480, 1.9, 0.16, 0.92, 0.09);
 }

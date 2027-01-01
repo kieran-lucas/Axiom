@@ -1,23 +1,29 @@
 // ============================================================================
-// SILVERFANG: LUNA DRAGON — AAA 120FPS ACTION BRAWLER ENGINE
-// Fighting-Game Input Buffering, Spring Physics, Dynamic Camera Zoom/Lead,
-// 5-Hit Ground + 3-Hit Air + Meteor Slam + Perfect Dodge Witch-Time + Parry,
-// 6-Layer Moonlit Shrine Parallax Arena & 64-Segment WebGL2 Silver Dragon!
+// SILVERFANG: LUNA DRAGON — AAA 2.5D ACTION BRAWLER ENGINE
+// Architecture:
+// - Live-Engine Title Screen w/ Gliding Silver Dragon Patrol
+// - 18-Bone Articulated Skeletal Wolf Hero (SilverfangRig) + Verlet Cloth/Tail
+// - 3 Distinct Articulated Demon Archetypes + Multi-Phase Enraging Boss
+// - Multi-Pass WebGL2 HDR Bloom + Dynamic 2D Point Lights + Shockwave Refraction
+// - Frame-Data Combat (Startup/Active/Recovery), Input Buffer, Witch-Time & Parry
+// - Physical Homing Soul Orbs + Hades-Style Post-Boss Relic Upgrades!
 // ============================================================================
 
-import wolfIdleUrl from "./assets/wolf-idle.png";
-import wolfPunchUrl from "./assets/wolf-punch.png";
-import wolfHowlUrl from "./assets/wolf-howl.png";
+import arenaBgUrl from "./assets/arena-moon-shrine.jpg";
 import silverDragonUrl from "./assets/silver-dragon.png";
-import enemyShadowUrl from "./assets/enemy-shadow.png";
 import {
-  createSilverGlRenderer,
+  createAaaGlCompositor,
   DRAGON_HEAD_RIGID,
   DRAGON_SEGMENTS,
-  type SilverGlRenderer,
+  type AaaGlCompositor,
+  type DistortionWave,
+  type DynamicLight,
   type SpineNode,
-} from "./silverDragonGl";
+} from "./aaaRendererGl";
+import { SilverfangRig, type WolfAnimState } from "./wolfRig";
+import { drawArticulatedEnemy, type EnemyKind } from "./enemyRig";
 import {
+  ensureAdaptiveMusic,
   playAirSlam,
   playBossRoar,
   playComboTierUp,
@@ -29,12 +35,17 @@ import {
   playPerfectDodge,
   playPlayerHurt,
   playPunchHit,
+  playSoulOrb,
   playThunderStrike,
   playWhoosh,
   playWolfHowlSummon,
+  setBgmIntensity,
 } from "./audio";
 
+export type RelicId = "might" | "haste" | "dragon";
+
 export interface HudSnapshot {
+  mode: "title" | "playing" | "relic" | "gameover";
   hp: number;
   maxHp: number;
   soul: number;
@@ -46,28 +57,26 @@ export interface HudSnapshot {
   comboMoveName: string;
   dragonActive: boolean;
   dragonTimeLeft: number;
-  rushCooldownFrac: number; // 0 = ready, 1 = full cooldown
+  rushCooldownFrac: number;
   dashCooldownFrac: number;
   parryCooldownFrac: number;
-  boss: { name: string; hp: number; maxHp: number } | null;
-  gameOver: boolean;
+  boss: { name: string; hp: number; maxHp: number; enraged: boolean } | null;
   paused: boolean;
   ultBannerVisible: boolean;
   callout: { text: string; sub: string; tone: "silver" | "cyan" | "crimson" } | null;
   waveBanner: { title: string; sub: string; isBoss: boolean } | null;
+  relics: { might: number; haste: number; dragon: number };
 }
 
 interface WolfAfterimage {
   x: number;
   y: number;
   facing: 1 | -1;
-  pose: "idle" | "punch" | "howl";
-  scaleX: number;
-  scaleY: number;
-  rot: number;
+  state: WolfAnimState;
+  sqX: number;
+  sqY: number;
   age: number;
   life: number;
-  tint: "silver" | "cyan" | "gold";
 }
 
 interface PhantomFist {
@@ -89,7 +98,6 @@ interface PunchArcVfx {
   life: number;
   heavy: boolean;
   crimson?: boolean;
-  vertical?: boolean;
 }
 
 interface Particle {
@@ -101,9 +109,18 @@ interface Particle {
   age: number;
   life: number;
   color: string;
-  kind: "spark" | "dust" | "slash" | "rubble" | "petal";
+  kind: "spark" | "dust" | "slash" | "rubble";
   rot?: number;
   vrot?: number;
+}
+
+interface SoulOrb {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  age: number;
+  soulValue: number;
 }
 
 interface FloatingText {
@@ -124,7 +141,8 @@ interface Shockwave {
   maxR: number;
   age: number;
   life: number;
-  tint: 0 | 1 | 2; // 0 = silver, 1 = crimson, 2 = cyan-gold parry/perfect-dodge
+  tint: 0 | 1 | 2;
+  refract: boolean;
 }
 
 interface LightningBolt {
@@ -171,12 +189,12 @@ interface AmbientPetal {
   vy: number;
   size: number;
   phase: number;
-  depth: number; // 0.4..1.2
+  depth: number;
 }
 
 interface Enemy {
   id: number;
-  kind: "raider" | "brute" | "boss";
+  kind: EnemyKind;
   name: string;
   x: number;
   y: number;
@@ -197,13 +215,14 @@ interface Enemy {
   stridePhase: number;
   squashX: number;
   squashY: number;
+  enraged: boolean;
   dead: boolean;
   deathTimer: number;
 }
 
 interface SilverDragonState {
   active: boolean;
-  phase: "idle" | "howl" | "descent" | "breath" | "thunder" | "sweep" | "guardian" | "ascend";
+  phase: "idle" | "titlePatrol" | "howl" | "breath" | "thunder" | "sweep" | "guardian" | "ascend";
   elapsed: number;
   phaseElapsed: number;
   x: number;
@@ -231,11 +250,7 @@ const COMBO_NAMES = [
   "PHÁ NGUYỆT TRỌNG QUYỀN",
 ];
 
-const AIR_COMBO_NAMES = [
-  "KHÔNG TRUNG LIÊN KÍCH",
-  "NGÂN NGUYỆT TRẢM",
-  "TOÁI KHÔNG QUYỀN",
-];
+const AIR_COMBO_NAMES = ["KHÔNG TRUNG LIÊN KÍCH", "NGÂN NGUYỆT TRẢM", "TOÁI KHÔNG QUYỀN"];
 
 function wrapAngle(a: number): number {
   while (a > Math.PI) a -= Math.PI * 2;
@@ -277,33 +292,31 @@ function buildFractalBolt(x0: number, y0: number, x1: number, y1: number, depth:
 
 export class SilverfangGame {
   private glCanvas: HTMLCanvasElement;
-  private canvas: HTMLCanvasElement;
+  private sceneCanvas: HTMLCanvasElement;
   private ctx: CanvasRenderingContext2D;
-  private gl: SilverGlRenderer | null;
+  private gl: AaaGlCompositor | null;
   private onHud: (snap: HudSnapshot) => void;
 
   private vw = window.innerWidth;
   private vh = window.innerHeight;
   private dpr = Math.min(window.devicePixelRatio || 1, 2);
-  private groundY = 560;
+  private groundY = 620;
 
-  private imgWolfIdle = new Image();
-  private imgWolfPunch = new Image();
-  private imgWolfHowl = new Image();
-  private imgEnemy = new Image();
-
+  private bgImg = new Image();
+  private wolfRig = new SilverfangRig();
   private stars: Array<{ x: number; y: number; r: number; phase: number; bright: boolean }> = [];
   private petals: AmbientPetal[] = [];
   private shootingStars: ShootingStar[] = [];
-  private shootingStarTimer = 2.5;
+  private shootingStarTimer = 2.6;
 
+  private mode: "title" | "playing" | "relic" | "gameover" = "title";
+  private paused = false;
   private keys = new Set<string>();
   private rafId = 0;
   private lastTime = 0;
   private time = 0;
-  private paused = false;
 
-  // Juice, Time-Scale & Dynamic AAA Fighting-Game Camera
+  // AAA Juice, Time-Scale, Dynamic Camera & Post-FX Signals
   private hitStop = 0;
   private slowMoTimer = 0;
   private slowMoFactor = 1.0;
@@ -311,36 +324,34 @@ export class SilverfangGame {
   private camKickX = 0;
   private camKickY = 0;
   private camLeadX = 0;
-  private camZoom = 1.0;
-  private camZoomTarget = 1.0;
+  private camZoom = 1.03;
+  private camZoomTarget = 1.03;
   private camFocusX = 0;
   private camFocusY = 0;
-
+  private chroma = 0;
+  private letterbox = 0;
   private moonPulse = 0;
   private skyFlash = 0;
   private speedLinesAlpha = 0;
-  private stormIntensity = 0;
+  private stormIntensity = 0.22;
   private nextAttackId = 1;
   private nextEnemyId = 1;
 
-  // Tactical Callout & Wave Banner Timers
+  // Live Battle Dynamic Point Lights (fed directly to WebGL2 POST_FRAG!)
+  private transientLights: Array<DynamicLight & { age: number; life: number }> = [];
+
   private callout: { text: string; sub: string; tone: "silver" | "cyan" | "crimson"; timer: number } | null = null;
   private waveBanner: { title: string; sub: string; isBoss: boolean; timer: number } | null = null;
 
-  // Fighting-Game Input Buffers (in seconds)
-  private buf = {
-    punch: 0,
-    jump: 0,
-    dash: 0,
-    rush: 0,
-    parry: 0,
-    summon: 0,
-  };
+  // Permanent Run Relics (Hades-style upgrades after Boss Waves!)
+  private relics = { might: 0, haste: 0, dragon: 0 };
 
-  // Player Wolf Hero State (with real damped-spring squash & stretch!)
+  // Fighting-Game Input Buffers
+  private buf = { punch: 0, jump: 0, dash: 0, rush: 0, parry: 0, summon: 0 };
+
   private wolf = {
-    x: 340,
-    y: 560,
+    x: 420,
+    y: 620,
     vx: 0,
     vy: 0,
     facing: 1 as 1 | -1,
@@ -350,6 +361,7 @@ export class SilverfangGame {
     grounded: true,
     coyoteTimer: 0,
     jumpsLeft: 2,
+    doubleFlipTimer: 0,
     dashTimer: 0,
     dashCooldown: 0,
     dashPerfectTriggered: false,
@@ -358,21 +370,23 @@ export class SilverfangGame {
     parrySuccessFlash: 0,
     invulnTimer: 0,
     hitFlash: 0,
+    hurtTimer: 0,
     attackTimer: 0,
     attackDur: 0,
     attackId: 0,
-    comboStep: 0, // 1..5 ground
-    airComboStep: 0, // 1..3 air
+    finisherPendingHit: false,
+    comboStep: 0,
+    airComboStep: 0,
     comboWindow: 0,
     flurryTicksLeft: 0,
     flurryTickTimer: 0,
     rushCooldown: 0,
     isRushAttack: false,
     isAirSlam: false,
+    slamLandTimer: 0,
     howlLockTimer: 0,
     runCycle: 0,
     footstepDustTimer: 0,
-    // Harmonic Spring Squash & Stretch
     sqX: 1,
     sqXv: 0,
     sqY: 1,
@@ -385,6 +399,7 @@ export class SilverfangGame {
   private phantomFists: PhantomFist[] = [];
   private punchArcs: PunchArcVfx[] = [];
   private particles: Particle[] = [];
+  private soulOrbs: SoulOrb[] = [];
   private texts: FloatingText[] = [];
   private shockwaves: Shockwave[] = [];
   private bolts: LightningBolt[] = [];
@@ -400,7 +415,6 @@ export class SilverfangGame {
   private prevTier = 0;
   private comboTimer = 0;
   private comboMoveName = "NGÂN QUYỀN";
-  private gameOver = false;
   private sealAlpha = 0;
   private sealX = 0;
   private sealY = 0;
@@ -408,47 +422,53 @@ export class SilverfangGame {
 
   constructor(
     glCanvas: HTMLCanvasElement,
-    canvas: HTMLCanvasElement,
+    fallback2DCanvas: HTMLCanvasElement,
     onHud: (snap: HudSnapshot) => void
   ) {
     this.glCanvas = glCanvas;
-    this.canvas = canvas;
-    const c = canvas.getContext("2d");
-    if (!c) throw new Error("Canvas2D unavailable");
-    this.ctx = c;
     this.onHud = onHud;
-    this.gl = createSilverGlRenderer(glCanvas, silverDragonUrl);
+    this.gl = createAaaGlCompositor(glCanvas, silverDragonUrl);
 
-    this.imgWolfIdle.src = wolfIdleUrl;
-    this.imgWolfPunch.src = wolfPunchUrl;
-    this.imgWolfHowl.src = wolfHowlUrl;
-    this.imgEnemy.src = enemyShadowUrl;
-
-    for (let i = 0; i < 88; i++) {
-      this.stars.push({
-        x: Math.random(),
-        y: Math.random() * 0.62,
-        r: 0.7 + Math.random() * 1.9,
-        phase: Math.random() * Math.PI * 2,
-        bright: Math.random() < 0.22,
-      });
+    if (this.gl) {
+      // Offscreen high-res 2D canvas fed directly into our WebGL2 HDR Bloom & Post-Process Compositor!
+      fallback2DCanvas.style.display = "none";
+      this.sceneCanvas = document.createElement("canvas");
+    } else {
+      // Graceful fallback if WebGL2 unavailable
+      glCanvas.style.display = "none";
+      this.sceneCanvas = fallback2DCanvas;
     }
 
-    for (let i = 0; i < 34; i++) {
+    const c = this.sceneCanvas.getContext("2d");
+    if (!c) throw new Error("Canvas2D unavailable");
+    this.ctx = c;
+
+    this.bgImg.src = arenaBgUrl;
+
+    for (let i = 0; i < 64; i++) {
+      this.stars.push({
+        x: Math.random(),
+        y: Math.random() * 0.48,
+        r: 0.7 + Math.random() * 1.7,
+        phase: Math.random() * Math.PI * 2,
+        bright: Math.random() < 0.25,
+      });
+    }
+    for (let i = 0; i < 38; i++) {
       this.petals.push({
         x: Math.random() * this.vw,
         y: Math.random() * this.vh,
-        vx: -24 - Math.random() * 38,
-        vy: 16 + Math.random() * 28,
-        size: 2.2 + Math.random() * 3.8,
+        vx: -26 - Math.random() * 40,
+        vy: 15 + Math.random() * 28,
+        size: 2.3 + Math.random() * 3.8,
         phase: Math.random() * Math.PI * 2,
-        depth: 0.45 + Math.random() * 0.85,
+        depth: 0.45 + Math.random() * 0.9,
       });
     }
 
     this.dragon = this.createDragonState();
     this.resize();
-    this.reset();
+    this.enterTitleScene();
     this.bindInputs();
   }
 
@@ -497,16 +517,174 @@ export class SilverfangGame {
     const ph = Math.max(1, Math.floor(this.vh * this.dpr));
     this.glCanvas.width = pw;
     this.glCanvas.height = ph;
-    this.canvas.width = pw;
-    this.canvas.height = ph;
-    this.groundY = Math.round(this.vh * 0.805);
+    this.sceneCanvas.width = pw;
+    this.sceneCanvas.height = ph;
+    this.groundY = Math.round(this.vh * 0.875);
     this.camFocusX = this.vw * 0.5;
-    this.camFocusY = this.vh * 0.52;
+    this.camFocusY = this.vh * 0.54;
     if (this.wolf.grounded) this.wolf.y = this.groundY;
   };
 
+  /** Launches live animated Sanctuary Title Screen w/ patrolling Silver Dragon! */
+  private enterTitleScene() {
+    this.mode = "title";
+    this.paused = false;
+    setBgmIntensity("title");
+    this.wolf.x = this.vw * 0.34;
+    this.wolf.y = this.groundY;
+    this.wolf.vx = 0;
+    this.wolf.vy = 0;
+    this.wolf.facing = 1;
+    this.wolf.grounded = true;
+    this.wolfRig.resetPhysics(this.wolf.x, this.wolf.y, 1);
+
+    // Put Imperial Silver Dragon into majestic live sky patrol above the Full Moon!
+    const d = this.dragon;
+    d.active = true;
+    d.phase = "titlePatrol";
+    d.elapsed = 0;
+    d.phaseElapsed = 0;
+    d.x = this.vw * 0.65;
+    d.y = this.vh * 0.28;
+    d.angle = Math.PI;
+    d.bellyTarget = -1;
+    d.bellySign = -1;
+    d.charge = 0.42;
+    const dLen = Math.max(460, Math.min(600, this.vw * 0.36));
+    const segLen = dLen / (DRAGON_SEGMENTS - 1);
+    for (let i = 0; i < DRAGON_SEGMENTS; i++) {
+      d.spine[i].x = d.x + segLen * i;
+      d.spine[i].y = d.y;
+      d.spine[i].angle = Math.PI;
+    }
+
+    this.camZoom = 1.04;
+    this.camZoomTarget = 1.04;
+    this.emitHud();
+  }
+
+  public startNewGame = () => {
+    ensureAdaptiveMusic();
+    setBgmIntensity("combat");
+    this.mode = "playing";
+    this.paused = false;
+    this.wave = 1;
+    this.waveDelay = 0;
+    this.score = 0;
+    this.kills = 0;
+    this.combo = 0;
+    this.maxCombo = 0;
+    this.prevTier = 0;
+    this.comboTimer = 0;
+    this.relics = { might: 0, haste: 0, dragon: 0 };
+
+    this.hitStop = 0;
+    this.slowMoTimer = 0;
+    this.slowMoFactor = 1.0;
+    this.camShake = 0;
+    this.camKickX = 0;
+    this.camKickY = 0;
+    this.camLeadX = 0;
+    this.camZoomTarget = 1.0;
+    this.chroma = 0;
+    this.letterbox = 0;
+    this.moonPulse = 0.35;
+    this.skyFlash = 0.2;
+    this.speedLinesAlpha = 0;
+    this.sealAlpha = 0;
+    this.callout = null;
+    this.buf = { punch: 0, jump: 0, dash: 0, rush: 0, parry: 0, summon: 0 };
+
+    const w = this.wolf;
+    w.x = Math.max(200, this.vw * 0.32);
+    w.y = this.groundY;
+    w.vx = 0;
+    w.vy = 0;
+    w.facing = 1;
+    w.hp = 100;
+    w.maxHp = 100;
+    w.soul = 100; // Ready on Frame 1!
+    w.grounded = true;
+    w.coyoteTimer = 0;
+    w.jumpsLeft = 2;
+    w.doubleFlipTimer = 0;
+    w.dashTimer = 0;
+    w.dashCooldown = 0;
+    w.dashPerfectTriggered = false;
+    w.parryTimer = 0;
+    w.parryCooldown = 0;
+    w.parrySuccessFlash = 0;
+    w.invulnTimer = 0;
+    w.hitFlash = 0;
+    w.hurtTimer = 0;
+    w.attackTimer = 0;
+    w.finisherPendingHit = false;
+    w.comboStep = 0;
+    w.airComboStep = 0;
+    w.comboWindow = 0;
+    w.flurryTicksLeft = 0;
+    w.rushCooldown = 0;
+    w.isRushAttack = false;
+    w.isAirSlam = false;
+    w.slamLandTimer = 0;
+    w.howlLockTimer = 0;
+    w.sqX = 1;
+    w.sqXv = 0;
+    w.sqY = 1;
+    w.sqYv = 0;
+    this.wolfRig.resetPhysics(w.x, w.y, 1);
+
+    // Gracefully ascend title patrol dragon into the sky!
+    if (this.dragon.active && this.dragon.phase === "titlePatrol") {
+      this.dragon.phase = "ascend";
+      this.dragon.phaseElapsed = 0;
+    } else {
+      this.dragon = this.createDragonState();
+    }
+
+    this.enemies = [];
+    this.afterimages = [];
+    this.phantomFists = [];
+    this.punchArcs = [];
+    this.particles = [];
+    this.soulOrbs = [];
+    this.texts = [];
+    this.shockwaves = [];
+    this.bolts = [];
+    this.lances = [];
+    this.bossRunes = [];
+    this.transientLights = [];
+
+    playWhoosh(0.8);
+    this.spawnWave(1);
+    this.emitHud();
+  };
+
+  public selectRelic = (id: RelicId) => {
+    if (this.mode !== "relic") return;
+    if (id === "might") {
+      this.relics.might++;
+      this.wolf.hp = this.wolf.maxHp;
+      this.showCallout("NGÂN QUYỀN CUỒNG BẠO", "+25% SÁT THƯƠNG · HỒI ĐẦY HP", "silver", 1.7);
+    } else if (id === "haste") {
+      this.relics.haste++;
+      this.wolf.hp = Math.min(this.wolf.maxHp, this.wolf.hp + 45);
+      this.showCallout("THẦN TỐC NGUYỆT ẢNH", "-30% HỒI CHIÊU · +15% TỐC ĐỘ", "cyan", 1.7);
+    } else {
+      this.relics.dragon++;
+      this.wolf.maxHp += 30;
+      this.wolf.hp = Math.min(this.wolf.maxHp, this.wolf.hp + 60);
+      this.wolf.soul = 100;
+      this.showCallout("LONG HỒN BẤT DIỆT", "+30 MAX HP · LONG HỒN 100%", "cyan", 1.7);
+    }
+    playComboTierUp();
+    this.mode = "playing";
+    this.spawnWave(this.wave + 1);
+    this.emitHud();
+  };
+
   public togglePause = () => {
-    if (this.gameOver) return;
+    if (this.mode !== "playing") return;
     this.paused = !this.paused;
     this.emitHud();
   };
@@ -517,85 +695,6 @@ export class SilverfangGame {
     } else {
       document.exitFullscreen?.().catch(() => {});
     }
-  };
-
-  public reset = () => {
-    this.gameOver = false;
-    this.paused = false;
-    this.wave = 1;
-    this.waveDelay = 0;
-    this.score = 0;
-    this.kills = 0;
-    this.combo = 0;
-    this.maxCombo = 0;
-    this.prevTier = 0;
-    this.comboTimer = 0;
-    this.hitStop = 0;
-    this.slowMoTimer = 0;
-    this.slowMoFactor = 1.0;
-    this.camShake = 0;
-    this.camKickX = 0;
-    this.camKickY = 0;
-    this.camLeadX = 0;
-    this.camZoom = 1.0;
-    this.camZoomTarget = 1.0;
-    this.moonPulse = 0;
-    this.skyFlash = 0;
-    this.speedLinesAlpha = 0;
-    this.stormIntensity = 0.14;
-    this.sealAlpha = 0;
-    this.callout = null;
-
-    this.buf = { punch: 0, jump: 0, dash: 0, rush: 0, parry: 0, summon: 0 };
-
-    const w = this.wolf;
-    w.x = Math.max(200, this.vw * 0.3);
-    w.y = this.groundY;
-    w.vx = 0;
-    w.vy = 0;
-    w.facing = 1;
-    w.hp = 100;
-    w.maxHp = 100;
-    w.soul = 100; // Starts 100% READY so player can summon Silver Dragon immediately!
-    w.grounded = true;
-    w.coyoteTimer = 0;
-    w.jumpsLeft = 2;
-    w.dashTimer = 0;
-    w.dashCooldown = 0;
-    w.dashPerfectTriggered = false;
-    w.parryTimer = 0;
-    w.parryCooldown = 0;
-    w.parrySuccessFlash = 0;
-    w.invulnTimer = 0;
-    w.hitFlash = 0;
-    w.attackTimer = 0;
-    w.comboStep = 0;
-    w.airComboStep = 0;
-    w.comboWindow = 0;
-    w.flurryTicksLeft = 0;
-    w.rushCooldown = 0;
-    w.isRushAttack = false;
-    w.isAirSlam = false;
-    w.howlLockTimer = 0;
-    w.sqX = 1;
-    w.sqXv = 0;
-    w.sqY = 1;
-    w.sqYv = 0;
-
-    this.dragon = this.createDragonState();
-    this.enemies = [];
-    this.afterimages = [];
-    this.phantomFists = [];
-    this.punchArcs = [];
-    this.particles = [];
-    this.texts = [];
-    this.shockwaves = [];
-    this.bolts = [];
-    this.lances = [];
-    this.bossRunes = [];
-
-    this.spawnWave(1);
-    this.emitHud();
   };
 
   public start() {
@@ -618,26 +717,39 @@ export class SilverfangGame {
   }
 
   private bindInputs() {
+    const targetCanvas = this.gl ? this.glCanvas : this.sceneCanvas;
     window.addEventListener("resize", this.resize);
     window.addEventListener("keydown", (e) => {
+      ensureAdaptiveMusic();
       const k = e.key.toLowerCase();
       if ([" ", "arrowup", "arrowdown", "arrowleft", "arrowright"].includes(k)) {
         e.preventDefault();
       }
       const fresh = !this.keys.has(k);
       this.keys.add(k);
+      if (!fresh) return;
 
-      if (k === "escape" && fresh) {
+      if (this.mode === "title") {
+        if (k === "enter" || k === " " || k === "j") this.startNewGame();
+        else if (k === "f") this.toggleFullscreen();
+        return;
+      }
+      if (this.mode === "relic") {
+        if (k === "1") this.selectRelic("might");
+        else if (k === "2") this.selectRelic("haste");
+        else if (k === "3") this.selectRelic("dragon");
+        return;
+      }
+      if (this.mode === "gameover") {
+        if (k === "enter" || k === " ") this.startNewGame();
+        return;
+      }
+
+      if (k === "escape") {
         this.togglePause();
         return;
       }
       if (this.paused) return;
-
-      if (this.gameOver) {
-        if ((k === "enter" || k === " ") && fresh) this.reset();
-        return;
-      }
-      if (!fresh) return;
 
       if (k === "w" || k === "arrowup" || k === " ") this.buf.jump = 0.14;
       else if (k === "j" || k === "z") this.buf.punch = 0.16;
@@ -651,13 +763,11 @@ export class SilverfangGame {
     window.addEventListener("keyup", (e) => {
       this.keys.delete(e.key.toLowerCase());
     });
+    window.addEventListener("blur", () => this.keys.clear());
 
-    window.addEventListener("blur", () => {
-      this.keys.clear();
-    });
-
-    this.canvas.addEventListener("pointerdown", (e) => {
-      if (this.gameOver || this.paused) return;
+    targetCanvas.addEventListener("pointerdown", (e) => {
+      ensureAdaptiveMusic();
+      if (this.mode !== "playing" || this.paused) return;
       if (e.button === 0) {
         if (Math.abs(e.clientX - this.wolf.x) > 54 && this.wolf.attackTimer <= 0.08) {
           this.wolf.facing = e.clientX >= this.wolf.x ? 1 : -1;
@@ -670,7 +780,11 @@ export class SilverfangGame {
         this.buf.rush = 0.16;
       }
     });
-    this.canvas.addEventListener("contextmenu", (e) => e.preventDefault());
+    targetCanvas.addEventListener("contextmenu", (e) => e.preventDefault());
+  }
+
+  private addLight(x: number, y: number, radius: number, r: number, g: number, b: number, intensity: number, life: number) {
+    this.transientLights.push({ x, y, radius, r, g, b, intensity, age: 0, life });
   }
 
   private impulseSquash(sx: number, sy: number) {
@@ -680,97 +794,95 @@ export class SilverfangGame {
     this.wolf.sqYv = (sy - 1) * 5;
   }
 
-  private showCallout(text: string, sub: string, tone: "silver" | "cyan" | "crimson", dur = 1.15) {
+  private showCallout(text: string, sub: string, tone: "silver" | "cyan" | "crimson", dur = 1.2) {
     this.callout = { text, sub, tone, timer: dur };
   }
 
-  public triggerPunchCombo() {
+  public triggerPunchCombo = () => {
+    ensureAdaptiveMusic();
     this.buf.punch = 0.16;
-  }
-
-  public triggerLunarRush() {
+  };
+  public triggerLunarRush = () => {
+    ensureAdaptiveMusic();
     this.buf.rush = 0.16;
-  }
-
-  public triggerParry() {
+  };
+  public triggerParry = () => {
+    ensureAdaptiveMusic();
     this.buf.parry = 0.14;
-  }
-
-  public triggerDash() {
+  };
+  public triggerDash = () => {
+    ensureAdaptiveMusic();
     this.buf.dash = 0.14;
-  }
-
-  public triggerDragonSummon() {
+  };
+  public triggerDragonSummon = () => {
+    ensureAdaptiveMusic();
     this.buf.summon = 0.18;
+  };
+
+  private getDmgMul() {
+    return 1 + this.relics.might * 0.25;
+  }
+  private getCdMul() {
+    return Math.pow(0.7, this.relics.haste);
+  }
+  private getSoulMul() {
+    return 1 + this.relics.dragon * 0.4;
   }
 
   private consumeBuffers() {
     const w = this.wolf;
-    if (this.gameOver) return;
+    if (this.mode !== "playing") return;
 
-    // 1. Ultimate Summon has highest priority when Long Hồn = 100%!
     if (this.buf.summon > 0 && !this.dragon.active && w.soul >= 100) {
       this.buf.summon = 0;
       this.executeDragonSummon();
       return;
     }
-
     if (w.howlLockTimer > 0) return;
 
-    // 2. Dash Cancel — can cancel ANY attack recovery instantly like Guilty Gear / Hades!
+    // Instant Dash Cancel out of any recovery!
     if (this.buf.dash > 0 && w.dashCooldown <= 0 && w.dashTimer <= 0) {
       this.buf.dash = 0;
       this.executeDash();
       return;
     }
-
-    // 3. Lunar Parry (`E`) — cancelable out of idle/run/late recovery!
     if (this.buf.parry > 0 && w.parryCooldown <= 0 && w.attackTimer <= 0.12 && !w.isAirSlam) {
       this.buf.parry = 0;
       this.executeParry();
       return;
     }
-
-    // 4. Jump (supports Coyote Time + Double Jump!)
     if (this.buf.jump > 0 && (w.grounded || w.coyoteTimer > 0 || w.jumpsLeft > 0) && !w.isAirSlam) {
       this.buf.jump = 0;
       this.executeJump();
     }
-
-    // 5. Lunar Rush Dash-Punch (`L` / Right Click)
     if (this.buf.rush > 0 && w.rushCooldown <= 0 && w.attackTimer <= 0.12 && !w.isAirSlam) {
       this.buf.rush = 0;
       this.executeLunarRush();
       return;
     }
-
-    // 6. Melee Combo (`J` / Left Click) — Ground 5-Hit, Mid-Air 3-Hit, or `S + J` Meteor Air Slam!
     if (this.buf.punch > 0 && w.attackTimer <= 0.085 && w.dashTimer <= 0.05 && !w.isAirSlam) {
       this.buf.punch = 0;
       const holdDown = this.keys.has("s") || this.keys.has("arrowdown");
-      if (!w.grounded && holdDown) {
-        this.executeAirSlam();
-      } else if (!w.grounded) {
-        this.executeAirComboStep();
-      } else {
-        this.executeGroundComboStep();
-      }
+      if (!w.grounded && holdDown) this.executeAirSlam();
+      else if (!w.grounded) this.executeAirComboStep();
+      else this.executeGroundComboStep();
     }
   }
 
   private executeJump() {
     const w = this.wolf;
     const isFirst = w.grounded || w.coyoteTimer > 0;
-    w.vy = isFirst ? -700 : -615;
+    w.vy = isFirst ? -710 : -625;
     w.grounded = false;
     w.coyoteTimer = 0;
     w.jumpsLeft = isFirst ? 1 : Math.max(0, w.jumpsLeft - 1);
+    if (!isFirst) w.doubleFlipTimer = 0.34;
     w.attackTimer = Math.min(w.attackTimer, 0.04);
-    this.impulseSquash(0.8, 1.26);
-    playWhoosh(isFirst ? 1.18 : 1.42);
+    this.impulseSquash(0.8, 1.24);
+    playWhoosh(isFirst ? 1.18 : 1.44);
     this.spawnDustBurst(w.x, w.y, isFirst ? 8 : 11);
     if (!isFirst) {
-      this.shockwaves.push({ x: w.x, y: w.y - 12, maxR: 88, age: 0, life: 0.28, tint: 0 });
+      this.shockwaves.push({ x: w.x, y: w.y - 12, maxR: 92, age: 0, life: 0.28, tint: 0, refract: false });
     }
   }
 
@@ -782,21 +894,20 @@ export class SilverfangGame {
     else if (moveL && !moveR) w.facing = -1;
 
     w.dashTimer = 0.2;
-    w.dashCooldown = 0.45;
+    w.dashCooldown = 0.45 * this.getCdMul();
     w.dashPerfectTriggered = false;
     w.invulnTimer = Math.max(w.invulnTimer, 0.3);
     w.attackTimer = 0;
+    w.finisherPendingHit = false;
     w.flurryTicksLeft = 0;
     w.isRushAttack = false;
     w.isAirSlam = false;
-    w.vx = w.facing * 1060;
+    w.vx = w.facing * 1080;
     w.vy = Math.min(0, w.vy * 0.12);
-    this.impulseSquash(1.32, 0.78);
+    this.impulseSquash(1.3, 0.8);
     playDash();
-    this.spawnAfterimage("silver");
+    this.spawnAfterimage();
     this.spawnDustBurst(w.x, w.y, 10);
-
-    // Check immediate Perfect Dodge ("LƯỚT TRÁNH HOÀN HẢO" / Witch-Time!)
     this.checkPerfectDodge();
   }
 
@@ -806,16 +917,14 @@ export class SilverfangGame {
     for (const en of this.enemies) {
       if (en.dead) continue;
       const threatening =
-        en.attackState === "strike" ||
-        (en.attackState === "windup" && en.stateTimer < 0.22);
-      if (threatening && Math.abs(en.x - w.x) < 175 * en.scale && Math.abs(en.y - w.y) < 130) {
+        en.attackState === "strike" || (en.attackState === "windup" && en.stateTimer < 0.23);
+      if (threatening && Math.abs(en.x - w.x) < 180 * en.scale && Math.abs(en.y - w.y) < 130) {
         this.triggerPerfectDodgeReward(en);
         return;
       }
     }
     for (const hr of this.bossRunes) {
-      const almostErupting = hr.age >= hr.telegraphDur - 0.18 && hr.age < hr.telegraphDur + hr.eruptDur;
-      if (almostErupting && Math.abs(hr.x - w.x) < hr.radius + 36) {
+      if (hr.age >= hr.telegraphDur - 0.2 && hr.age < hr.telegraphDur + hr.eruptDur && Math.abs(hr.x - w.x) < hr.radius + 38) {
         this.triggerPerfectDodgeReward(null);
         return;
       }
@@ -825,63 +934,64 @@ export class SilverfangGame {
   private triggerPerfectDodgeReward(en: Enemy | null) {
     const w = this.wolf;
     w.dashPerfectTriggered = true;
-    w.invulnTimer = Math.max(w.invulnTimer, 0.7);
-    if (!this.dragon.active) w.soul = Math.min(100, w.soul + 25);
-    this.slowMoTimer = 0.42;
-    this.slowMoFactor = 0.25;
-    this.camZoomTarget = 1.08;
+    w.invulnTimer = Math.max(w.invulnTimer, 0.72);
+    if (!this.dragon.active) w.soul = Math.min(100, w.soul + 25 * this.getSoulMul());
+    this.slowMoTimer = 0.44;
+    this.slowMoFactor = 0.24;
+    this.camZoomTarget = 1.09;
+    this.chroma = 0.009;
     this.skyFlash = Math.max(this.skyFlash, 0.45);
-    this.speedLinesAlpha = 0.78;
+    this.speedLinesAlpha = 0.82;
     playPerfectDodge();
-    this.spawnAfterimage("cyan");
-    this.shockwaves.push({ x: w.x, y: w.y - 95, maxR: 220, age: 0, life: 0.46, tint: 2 });
-    this.showCallout("LƯỚT TRÁNH HOÀN HẢO", "+25% LONG HỒN · THỜI GIAN CHẬM", "cyan", 1.25);
-    if (en) {
-      en.stunTimer = Math.max(en.stunTimer, 0.65);
-    }
+    this.spawnAfterimage();
+    this.addLight(w.x, w.y - 95, 340, 0.35, 0.92, 1.0, 1.1, 0.45);
+    this.shockwaves.push({ x: w.x, y: w.y - 95, maxR: 250, age: 0, life: 0.48, tint: 2, refract: true });
+    this.showCallout("LƯỚT TRÁNH HOÀN HẢO", "+25% LONG HỒN · THỜI GIAN CHẬM", "cyan", 1.28);
+    if (en) en.stunTimer = Math.max(en.stunTimer, 0.7);
   }
 
   private executeParry() {
     const w = this.wolf;
     w.parryTimer = 0.26;
-    w.parryCooldown = 0.65;
+    w.parryCooldown = 0.62 * this.getCdMul();
     w.vx *= 0.25;
     this.impulseSquash(0.92, 1.1);
     playWhoosh(1.55);
-    this.shockwaves.push({ x: w.x + w.facing * 24, y: w.y - 95, maxR: 115, age: 0, life: 0.24, tint: 2 });
+    this.shockwaves.push({ x: w.x + w.facing * 26, y: w.y - 96, maxR: 118, age: 0, life: 0.24, tint: 2, refract: false });
   }
 
   private triggerPerfectParry(attacker: Enemy | null) {
     const w = this.wolf;
     w.parryTimer = 0;
-    w.parryCooldown = 0.12; // Reset cooldown immediately on successful parry!
-    w.parrySuccessFlash = 0.35;
+    w.parryCooldown = 0.1;
+    w.parrySuccessFlash = 0.36;
     w.invulnTimer = Math.max(w.invulnTimer, 0.75);
-    w.hp = Math.min(w.maxHp, w.hp + 10);
-    if (!this.dragon.active) w.soul = Math.min(100, w.soul + 22);
+    w.hp = Math.min(w.maxHp, w.hp + 12);
+    if (!this.dragon.active) w.soul = Math.min(100, w.soul + 24 * this.getSoulMul());
 
-    this.hitStop = 0.085;
-    this.slowMoTimer = 0.22;
-    this.slowMoFactor = 0.35;
-    this.camZoomTarget = 1.09;
-    this.camShake = Math.max(this.camShake, 10);
-    this.skyFlash = 0.62;
-    this.speedLinesAlpha = 0.92;
+    this.hitStop = 0.088;
+    this.slowMoTimer = 0.24;
+    this.slowMoFactor = 0.34;
+    this.camZoomTarget = 1.1;
+    this.camShake = Math.max(this.camShake, 11);
+    this.chroma = 0.011;
+    this.skyFlash = 0.65;
+    this.speedLinesAlpha = 0.94;
     playParryClang();
-    this.shockwaves.push({ x: w.x + w.facing * 42, y: w.y - 98, maxR: 260, age: 0, life: 0.48, tint: 2 });
-    this.showCallout("PHẢN ĐÒN HOÀN HẢO", "+10 HP · +22% LONG HỒN · PHÁ THẾ", "cyan", 1.3);
+    this.addLight(w.x + w.facing * 40, w.y - 98, 400, 0.45, 0.95, 1.0, 1.35, 0.45);
+    this.shockwaves.push({ x: w.x + w.facing * 42, y: w.y - 98, maxR: 280, age: 0, life: 0.5, tint: 2, refract: true });
+    this.showCallout("PHẢN ĐÒN HOÀN HẢO", "+12 HP · +24% LONG HỒN · PHÁ THẾ", "cyan", 1.35);
 
-    // Counter-stun and knock back all nearby attackers!
     for (const en of this.enemies) {
       if (en.dead) continue;
-      if (Math.abs(en.x - w.x) < 220) {
+      if (Math.abs(en.x - w.x) < 235) {
         const dir = en.x >= w.x ? 1 : -1;
-        this.damageEnemy(en, attacker && en.id === attacker.id ? 32 : 18, dir * 420, -210, 1.55, false, true);
+        this.damageEnemy(en, Math.round((attacker && en.id === attacker.id ? 34 : 20) * this.getDmgMul()), dir * 430, -215, 1.6, false, true);
       }
     }
   }
 
-  /** 5-Hit Escalating Ground Martial-Arts Combo ("Đấm nhau liên hoàn") */
+  /** 5-Hit Choreographed Ground Martial-Arts Combo! */
   private executeGroundComboStep() {
     const w = this.wolf;
     w.isRushAttack = false;
@@ -890,32 +1000,39 @@ export class SilverfangGame {
     w.attackId = this.nextAttackId++;
     this.comboMoveName = COMBO_NAMES[w.comboStep - 1];
 
-    const durMap = [0.21, 0.23, 0.38, 0.29, 0.44];
+    const durMap = [0.22, 0.24, 0.42, 0.31, 0.48];
     w.attackDur = durMap[w.comboStep - 1];
     w.attackTimer = w.attackDur;
-    w.comboWindow = w.attackDur + 0.56;
+    w.comboWindow = w.attackDur + 0.58;
 
-    // Magnetic fighting-game target tracking within brawl range
-    const near = this.findNearestEnemy(290);
+    const near = this.findNearestEnemy(300);
     if (near && Math.abs(near.x - w.x) > 14) {
       w.facing = near.x >= w.x ? 1 : -1;
     }
 
-    // Crisp martial-arts step lunge + directional camera anticipation
-    const lungeSpd = w.comboStep === 5 ? 580 : w.comboStep === 4 ? 270 : w.comboStep === 2 ? 390 : 320;
+    if (w.comboStep === 5) {
+      // Real fighting-game anticipation pullback (0.10s coil -> explosive detonation!)
+      w.finisherPendingHit = true;
+      w.vx = -w.facing * 120;
+      this.impulseSquash(0.86, 1.16);
+      playWhoosh(0.75);
+      this.addLight(w.x - w.facing * 26, w.y - 102, 220, 0.45, 0.85, 1.0, 0.85, 0.24);
+      return;
+    }
+
+    const lungeSpd = w.comboStep === 4 ? 280 : w.comboStep === 2 ? 410 : 330;
     w.vx = w.facing * lungeSpd;
     if (w.comboStep === 4 && w.grounded) {
-      w.vy = -465;
+      w.vy = -485;
       w.grounded = false;
       w.jumpsLeft = 1;
     }
-    this.impulseSquash(w.comboStep === 4 ? 0.82 : 1.24, w.comboStep === 4 ? 1.26 : 0.82);
+    this.impulseSquash(w.comboStep === 4 ? 0.8 : 1.24, w.comboStep === 4 ? 1.26 : 0.82);
 
     playWhoosh(0.84 + w.comboStep * 0.14);
-    this.spawnAfterimage(w.comboStep >= 4 ? "cyan" : "silver");
-    this.spawnDustBurst(w.x - w.facing * 24, w.y, w.comboStep === 5 ? 10 : 5);
+    this.spawnAfterimage();
+    this.spawnDustBurst(w.x - w.facing * 22, w.y, 6);
 
-    // Hit 3: Bạo Vũ Liên Hoàn — 4 extra blistering phantom-fist hits!
     if (w.comboStep === 3) {
       w.flurryTicksLeft = 4;
       w.flurryTickTimer = 0.068;
@@ -924,9 +1041,8 @@ export class SilverfangGame {
       w.flurryTicksLeft = 0;
     }
 
-    // Bespoke Fist Crescent VFX per Combo Step
-    const fistX = w.x + w.facing * (w.comboStep === 5 ? 122 : 102);
-    const fistY = w.y - (w.comboStep === 4 ? 136 : w.comboStep === 2 ? 106 : 96);
+    const fistX = w.x + w.facing * 102;
+    const fistY = w.y - (w.comboStep === 4 ? 138 : w.comboStep === 2 ? 108 : 100);
     const arcAng =
       w.comboStep === 4
         ? w.facing === 1
@@ -934,8 +1050,8 @@ export class SilverfangGame {
           : -2.08
         : w.comboStep === 2
           ? w.facing === 1
-            ? -0.25
-            : Math.PI + 0.25
+            ? -0.22
+            : Math.PI + 0.22
           : w.facing === 1
             ? 0
             : Math.PI;
@@ -943,21 +1059,21 @@ export class SilverfangGame {
       x: fistX,
       y: fistY,
       angle: arcAng,
-      radius: w.comboStep === 5 ? 116 : w.comboStep === 4 ? 90 : w.comboStep === 2 ? 74 : 64,
+      radius: w.comboStep === 4 ? 94 : w.comboStep === 2 ? 76 : 64,
       age: 0,
-      life: w.comboStep >= 4 ? 0.27 : 0.18,
-      heavy: w.comboStep >= 4,
-      vertical: w.comboStep === 4,
+      life: w.comboStep === 4 ? 0.28 : 0.18,
+      heavy: w.comboStep === 4,
     });
+    this.addLight(fistX, fistY, 210, 0.42, 0.85, 1.0, 0.72, 0.18);
 
     if (w.comboStep === 4) {
-      for (let i = 0; i < 10; i++) {
+      for (let i = 0; i < 12; i++) {
         this.particles.push({
           x: fistX + (Math.random() - 0.5) * 44,
           y: fistY + 26,
-          vx: w.facing * (50 + Math.random() * 150),
-          vy: -320 - Math.random() * 380,
-          size: 3.5 + Math.random() * 4,
+          vx: w.facing * (50 + Math.random() * 160),
+          vy: -340 - Math.random() * 400,
+          size: 3.5 + Math.random() * 4.2,
           age: 0,
           life: 0.36 + Math.random() * 0.22,
           color: i % 2 === 0 ? "#e0f2fe" : "#38bdf8",
@@ -966,69 +1082,93 @@ export class SilverfangGame {
       }
     }
 
-    if (w.comboStep === 5) {
-      this.shockwaves.push({ x: fistX + w.facing * 26, y: fistY, maxR: 250, age: 0, life: 0.5, tint: 0 });
-      this.camZoomTarget = 1.07;
-      this.camKickX = w.facing * 18;
-      this.camShake = Math.max(this.camShake, 12);
-      this.skyFlash = Math.max(this.skyFlash, 0.36);
-      this.speedLinesAlpha = 0.85;
-      for (let i = 0; i < 18; i++) {
-        const a = (i / 18) * Math.PI * 2 + Math.random() * 0.18;
-        const spd = 240 + Math.random() * 420;
-        this.particles.push({
-          x: fistX + w.facing * 20,
-          y: fistY,
-          vx: Math.cos(a) * spd,
-          vy: Math.sin(a) * spd,
-          size: 4 + Math.random() * 5,
-          age: 0,
-          life: 0.4 + Math.random() * 0.26,
-          color: i % 2 === 0 ? "#ffffff" : "#7dd3fc",
-          kind: "slash",
-        });
-      }
-    }
-
     this.resolveWolfMeleeHit(w.comboStep, false);
-
-    // Synchronized Silver Dragon Guardian Assist!
     if (this.dragon.active && this.dragon.phase === "guardian") {
       this.fireDragonGuardianLance();
     }
   }
 
-  /** 3-Hit Aerial Juggle Combo (`J` while airborne!) */
+  /** Fires on active frame of Hit 5 (Moon-Breaker Finisher) right after pullback coil! */
+  private detonateMoonBreakerFinisher() {
+    const w = this.wolf;
+    w.finisherPendingHit = false;
+    w.vx = w.facing * 640;
+    this.impulseSquash(1.34, 0.76);
+    this.spawnAfterimage();
+    this.spawnDustBurst(w.x - w.facing * 32, w.y, 12);
+
+    const fistX = w.x + w.facing * 124;
+    const fistY = w.y - 102;
+    this.punchArcs.push({
+      x: fistX,
+      y: fistY,
+      angle: w.facing === 1 ? 0 : Math.PI,
+      radius: 122,
+      age: 0,
+      life: 0.3,
+      heavy: true,
+    });
+    this.shockwaves.push({ x: fistX + w.facing * 24, y: fistY, maxR: 280, age: 0, life: 0.54, tint: 0, refract: true });
+    this.addLight(fistX, fistY, 420, 0.52, 0.9, 1.0, 1.35, 0.36);
+    this.camZoomTarget = 1.08;
+    this.camKickX = w.facing * 20;
+    this.camShake = Math.max(this.camShake, 13);
+    this.chroma = 0.0095;
+    this.skyFlash = Math.max(this.skyFlash, 0.38);
+    this.speedLinesAlpha = 0.88;
+
+    for (let i = 0; i < 20; i++) {
+      const a = (i / 20) * Math.PI * 2 + Math.random() * 0.16;
+      const spd = 250 + Math.random() * 440;
+      this.particles.push({
+        x: fistX + w.facing * 18,
+        y: fistY,
+        vx: Math.cos(a) * spd,
+        vy: Math.sin(a) * spd,
+        size: 4 + Math.random() * 5,
+        age: 0,
+        life: 0.42 + Math.random() * 0.28,
+        color: i % 2 === 0 ? "#ffffff" : "#7dd3fc",
+        kind: "slash",
+      });
+    }
+
+    this.resolveWolfMeleeHit(5, false);
+    if (this.dragon.active && this.dragon.phase === "guardian") {
+      this.fireDragonGuardianLance();
+    }
+  }
+
   private executeAirComboStep() {
     const w = this.wolf;
     w.airComboStep = (w.airComboStep % 3) + 1;
     w.comboStep = w.airComboStep === 3 ? 5 : 2;
     w.attackId = this.nextAttackId++;
-    w.attackDur = w.airComboStep === 3 ? 0.3 : 0.2;
+    w.attackDur = w.airComboStep === 3 ? 0.3 : 0.21;
     w.attackTimer = w.attackDur;
     w.comboWindow = 0.5;
     this.comboMoveName = AIR_COMBO_NAMES[w.airComboStep - 1];
 
-    // DMC5-style air-hang suspend on aerial strikes!
-    w.vy = Math.min(w.vy, -195);
-    w.vx = w.facing * 240;
+    w.vy = Math.min(w.vy, -205);
+    w.vx = w.facing * 250;
     this.impulseSquash(1.2, 0.85);
     playWhoosh(1.25 + w.airComboStep * 0.12);
-    this.spawnAfterimage("cyan");
+    this.spawnAfterimage();
 
-    const fx = w.x + w.facing * 98;
-    const fy = w.y - 98;
+    const fx = w.x + w.facing * 100;
+    const fy = w.y - 100;
     this.punchArcs.push({
       x: fx,
       y: fy,
       angle: w.facing === 1 ? (w.airComboStep === 3 ? 0.35 : -0.15) : Math.PI - (w.airComboStep === 3 ? 0.35 : -0.15),
-      radius: w.airComboStep === 3 ? 96 : 70,
+      radius: w.airComboStep === 3 ? 98 : 72,
       age: 0,
-      life: 0.2,
+      life: 0.21,
       heavy: w.airComboStep === 3,
     });
+    this.addLight(fx, fy, 220, 0.45, 0.86, 1.0, 0.78, 0.2);
     if (w.airComboStep === 3) {
-      this.shockwaves.push({ x: fx, y: fy, maxR: 165, age: 0, life: 0.36, tint: 0 });
+      this.shockwaves.push({ x: fx, y: fy, maxR: 185, age: 0, life: 0.38, tint: 0, refract: true });
     }
     this.resolveWolfMeleeHit(w.airComboStep === 3 ? 5 : 2, true);
     if (this.dragon.active && this.dragon.phase === "guardian") {
@@ -1036,55 +1176,57 @@ export class SilverfangGame {
     }
   }
 
-  /** Meteor Dive Slam (`S + J` in Mid-Air — Thiên Lang Trụy Kích!) */
   private executeAirSlam() {
     const w = this.wolf;
     w.isAirSlam = true;
     w.attackId = this.nextAttackId++;
     w.attackTimer = 0.65;
     w.vx = w.facing * 280;
-    w.vy = 1380;
+    w.vy = 1420;
     this.comboMoveName = "THIÊN LANG TRỤY KÍCH";
     this.impulseSquash(0.76, 1.38);
-    playWhoosh(0.65);
-    this.spawnAfterimage("cyan");
+    playWhoosh(0.64);
+    this.spawnAfterimage();
   }
 
   private detonateAirSlamImpact() {
     const w = this.wolf;
     w.isAirSlam = false;
     w.attackTimer = 0.14;
+    w.slamLandTimer = 0.28;
     this.impulseSquash(1.38, 0.72);
     playAirSlam();
-    this.camShake = Math.max(this.camShake, 15);
-    this.camKickY = 18;
-    this.camZoomTarget = 1.07;
-    this.skyFlash = Math.max(this.skyFlash, 0.35);
-    this.speedLinesAlpha = 0.75;
-    this.shockwaves.push({ x: w.x, y: this.groundY - 12, maxR: 280, age: 0, life: 0.54, tint: 0 });
-    this.spawnRubbleBurst(w.x, this.groundY, 16);
+    this.camShake = Math.max(this.camShake, 16);
+    this.camKickY = 20;
+    this.camZoomTarget = 1.08;
+    this.chroma = 0.01;
+    this.skyFlash = Math.max(this.skyFlash, 0.38);
+    this.speedLinesAlpha = 0.8;
+    this.addLight(w.x, this.groundY - 24, 420, 0.48, 0.9, 1.0, 1.3, 0.4);
+    this.shockwaves.push({ x: w.x, y: this.groundY - 12, maxR: 300, age: 0, life: 0.56, tint: 0, refract: true });
+    this.spawnRubbleBurst(w.x, this.groundY, 18);
 
     let hits = 0;
     for (const en of this.enemies) {
       if (en.dead) continue;
-      if (Math.abs(en.x - w.x) < 255) {
+      if (Math.abs(en.x - w.x) < 265) {
         const dir = en.x >= w.x ? 1 : -1;
-        this.damageEnemy(en, 44, dir * 420, -560, 0.68, false, true);
+        this.damageEnemy(en, Math.round(46 * this.getDmgMul()), dir * 430, -580, 0.7, false, true);
         hits++;
       }
     }
-    if (hits > 0) this.hitStop = 0.068;
+    if (hits > 0) this.hitStop = 0.072;
   }
 
   private spawnPhantomFistBurst(count: number) {
     const w = this.wolf;
     for (let i = 0; i < count; i++) {
-      const spread = (Math.random() - 0.5) * 76;
-      const spd = 620 + Math.random() * 260;
+      const spread = (Math.random() - 0.5) * 78;
+      const spd = 650 + Math.random() * 270;
       const ang = (w.facing === 1 ? 0 : Math.PI) + (Math.random() - 0.5) * 0.28;
       this.phantomFists.push({
-        x: w.x + w.facing * (45 + Math.random() * 32),
-        y: w.y - 98 + spread,
+        x: w.x + w.facing * (48 + Math.random() * 32),
+        y: w.y - 100 + spread,
         vx: Math.cos(ang) * spd,
         vy: Math.sin(ang) * spd,
         angle: ang,
@@ -1094,57 +1236,60 @@ export class SilverfangGame {
     }
   }
 
-  /** Special Heavy Dash Punch (`L` or Right Click — Lang Trảo Xung Kích) */
   private executeLunarRush() {
     const w = this.wolf;
-    w.rushCooldown = 1.25;
+    w.rushCooldown = 1.25 * this.getCdMul();
     w.isRushAttack = true;
     w.attackId = this.nextAttackId++;
     w.attackDur = 0.32;
     w.attackTimer = 0.32;
     w.invulnTimer = Math.max(w.invulnTimer, 0.32);
-    w.vx = w.facing * 1160;
+    w.vx = w.facing * 1200;
     w.vy = 0;
     this.impulseSquash(1.34, 0.78);
     this.comboMoveName = "LANG TRẢO XUNG KÍCH";
-    this.camKickX = w.facing * 14;
+    this.camKickX = w.facing * 15;
+    this.chroma = 0.006;
+    this.addLight(w.x, w.y - 95, 290, 0.45, 0.88, 1.0, 1.0, 0.28);
     playDash();
-    playWhoosh(0.7);
-    this.spawnAfterimage("cyan");
-    this.shockwaves.push({ x: w.x, y: w.y - 90, maxR: 155, age: 0, life: 0.36, tint: 0 });
+    playWhoosh(0.68);
+    this.spawnAfterimage();
+    this.shockwaves.push({ x: w.x, y: w.y - 90, maxR: 170, age: 0, life: 0.38, tint: 0, refract: true });
   }
 
-  /** ULTIMATE: TRIỆU HỒI NGÂN LONG (`R` / `Q` / HUD button!) */
   private executeDragonSummon() {
     const w = this.wolf;
     w.soul = 0;
-    w.howlLockTimer = 0.94;
-    w.invulnTimer = 2.2;
+    w.howlLockTimer = 0.96;
+    w.invulnTimer = 2.3;
     w.attackTimer = 0;
+    w.finisherPendingHit = false;
     w.flurryTicksLeft = 0;
     w.isAirSlam = false;
     w.vx = 0;
     this.comboMoveName = "NGÂN LONG GIÁNG THẾ";
+    setBgmIntensity("dragon");
 
     this.sealX = w.x;
     this.sealY = w.y - 12;
     this.sealAlpha = 1.0;
     this.moonPulse = 1.0;
-    this.skyFlash = 0.92;
-    this.speedLinesAlpha = 0.95;
-    this.camShake = 14;
-    this.camZoomTarget = 1.095;
+    this.skyFlash = 0.95;
+    this.speedLinesAlpha = 0.96;
+    this.chroma = 0.012;
+    this.camShake = 15;
+    this.camZoomTarget = 1.1;
 
     playWolfHowlSummon();
-    this.shockwaves.push({ x: w.x, y: w.y - 84, maxR: 320, age: 0, life: 0.78, tint: 0 });
-    this.shockwaves.push({ x: w.x, y: w.y - 84, maxR: 210, age: 0.08, life: 0.62, tint: 2 });
+    this.addLight(w.x, w.y - 110, 520, 0.52, 0.88, 1.0, 1.45, 0.9);
+    this.shockwaves.push({ x: w.x, y: w.y - 84, maxR: 340, age: 0, life: 0.8, tint: 0, refract: true });
+    this.shockwaves.push({ x: w.x, y: w.y - 84, maxR: 220, age: 0.08, life: 0.64, tint: 2, refract: false });
 
-    // Initialize 64-Segment Silver Dragon plunging gracefully from the Full Moon!
     const moonX = this.vw * 0.5;
     const moonY = -110;
-    const dLen = Math.max(490, Math.min(640, this.vw * 0.39));
+    const dLen = Math.max(500, Math.min(660, this.vw * 0.4));
     const segLen = dLen / (DRAGON_SEGMENTS - 1);
-    const initAng = Math.atan2(w.y - 230 - moonY, w.x - moonX);
+    const initAng = Math.atan2(w.y - 240 - moonY, w.x - moonX);
 
     const d = this.dragon;
     d.active = true;
@@ -1154,7 +1299,7 @@ export class SilverfangGame {
     d.x = moonX;
     d.y = moonY;
     d.angle = initAng;
-    d.speed = 700;
+    d.speed = 740;
     d.bellyTarget = Math.cos(initAng) >= 0 ? 1 : -1;
     d.bellySign = d.bellyTarget;
     d.charge = 1.0;
@@ -1173,15 +1318,15 @@ export class SilverfangGame {
   }
 
   private fireDragonGuardianLance() {
-    const target = this.findNearestEnemy(960);
+    const target = this.findNearestEnemy(980);
     const d = this.dragon;
     d.guardianLunge = 1.0;
     const aim = target
-      ? Math.atan2(target.y - 85 - d.y, target.x - d.x)
+      ? Math.atan2(target.y - 88 - d.y, target.x - d.x)
       : this.wolf.facing === 1
         ? 0.22
         : Math.PI - 0.22;
-    const spd = 980;
+    const spd = 1020;
     playDragonLance();
     this.lances.push({
       x: d.x + Math.cos(d.angle) * 24,
@@ -1191,34 +1336,34 @@ export class SilverfangGame {
       trail: [{ x: d.x, y: d.y }],
       age: 0,
       life: 1.25,
-      damage: 24,
+      damage: Math.round(25 * this.getDmgMul()),
     });
   }
 
   private resolveWolfMeleeHit(step: number, aerial: boolean) {
     const w = this.wolf;
-    const rangeX = step === 5 ? 228 : step === 4 ? 186 : 174;
-    const dmgTable = [16, 21, 11, 28, 48];
-    const dmg = dmgTable[Math.min(4, Math.max(0, step - 1))];
+    const rangeX = step === 5 ? 236 : step === 4 ? 190 : 178;
+    const dmgTable = [16, 22, 11, 29, 52];
+    const dmg = Math.round(dmgTable[Math.min(4, Math.max(0, step - 1))] * this.getDmgMul());
     let landed = false;
 
     for (const en of this.enemies) {
       if (en.dead) continue;
       const dx = en.x - w.x;
       const dy = Math.abs(en.y - w.y);
-      if (dx * w.facing > -40 && Math.abs(dx) < rangeX && dy < (aerial ? 175 : 150)) {
-        const kbX = w.facing * (step === 5 ? 720 : step === 4 ? 155 : 220);
-        const kbY = aerial ? -360 : step === 4 ? -630 : step === 5 ? -320 : -120;
-        this.damageEnemy(en, dmg, kbX, kbY, step >= 4 ? 0.56 : 0.3, false, step >= 4);
+      if (dx * w.facing > -40 && Math.abs(dx) < rangeX && dy < (aerial ? 180 : 155)) {
+        const kbX = w.facing * (step === 5 ? 760 : step === 4 ? 160 : 225);
+        const kbY = aerial ? -370 : step === 4 ? -645 : step === 5 ? -340 : -125;
+        this.damageEnemy(en, dmg, kbX, kbY, step >= 4 ? 0.58 : 0.3, false, step >= 4);
         landed = true;
       }
     }
 
     if (landed) {
       playPunchHit(step);
-      this.hitStop = Math.max(this.hitStop, step === 5 ? 0.078 : step === 4 ? 0.05 : 0.025);
-      this.camKickX += w.facing * (step === 5 ? 16 : step === 4 ? 8 : 5);
-      this.camShake = Math.max(this.camShake, step === 5 ? 12 : step === 4 ? 7 : 3.8);
+      this.hitStop = Math.max(this.hitStop, step === 5 ? 0.082 : step === 4 ? 0.052 : 0.025);
+      this.camKickX += w.facing * (step === 5 ? 18 : step === 4 ? 9 : 5);
+      this.camShake = Math.max(this.camShake, step === 5 ? 13 : step === 4 ? 7 : 4);
     }
   }
 
@@ -1234,28 +1379,35 @@ export class SilverfangGame {
     if (en.dead) return;
     en.hp = Math.max(0, en.hp - amount);
     en.hitFlash = 1.0;
-    en.squashX = 0.78;
-    en.squashY = 1.24;
-    en.stunTimer = Math.max(en.stunTimer, en.kind === "boss" ? stun * 0.48 : stun);
-    const kbMul = en.kind === "boss" ? 0.32 : en.kind === "brute" ? 0.62 : 1.0;
+    en.squashX = 0.76;
+    en.squashY = 1.26;
+    en.stunTimer = Math.max(en.stunTimer, en.kind === "boss" ? stun * 0.45 : stun);
+    const kbMul = en.kind === "boss" ? 0.3 : en.kind === "brute" ? 0.6 : 1.0;
     en.vx = kbX * kbMul;
     en.vy = Math.min(en.vy, kbY * kbMul);
-    if (en.kind !== "boss") {
-      en.attackState = "chase";
+    if (en.kind !== "boss") en.attackState = "chase";
+
+    // Boss Phase 2 Enrage at 50% HP!
+    if (en.kind === "boss" && !en.enraged && en.hp > 0 && en.hp <= en.maxHp * 0.5) {
+      en.enraged = true;
+      playBossRoar();
+      this.camShake = Math.max(this.camShake, 14);
+      this.chroma = 0.01;
+      this.addLight(en.x, en.y - 120, 440, 1.0, 0.16, 0.32, 1.4, 0.6);
+      this.shockwaves.push({ x: en.x, y: en.y - 110, maxR: 320, age: 0, life: 0.6, tint: 1, refract: true });
+      this.showCallout("MA VƯƠNG CUỒNG NỘ!", "GIAI ĐOẠN 2 · ĐÒN ĐÁNH NHANH & MẠNH HƠN", "crimson", 1.7);
     }
 
     this.combo++;
     if (this.combo > this.maxCombo) this.maxCombo = this.combo;
-    this.comboTimer = 3.2;
+    this.comboTimer = 3.3;
     const tier = comboTier(this.combo);
-    if (tier > this.prevTier && tier >= 4) {
-      playComboTierUp();
-    }
+    if (tier > this.prevTier && tier >= 4) playComboTierUp();
     this.prevTier = tier;
 
     this.score += amount * (1 + Math.min(6, Math.floor(this.combo / 7)));
     if (!fromDragon && !this.dragon.active) {
-      this.wolf.soul = Math.min(100, this.wolf.soul + (amount >= 30 ? 12 : 6.5));
+      this.wolf.soul = Math.min(100, this.wolf.soul + (amount >= 30 ? 11 : 6) * this.getSoulMul());
     }
 
     const hx = en.x + (Math.random() - 0.5) * 32;
@@ -1263,17 +1415,17 @@ export class SilverfangGame {
     this.texts.push({
       x: hx,
       y: hy,
-      vy: -105,
+      vy: -108,
       text: fromDragon ? `★ ${amount}` : isCrit ? `${amount}!` : `${amount}`,
       color: fromDragon ? "#e0f2fe" : isCrit ? "#7dd3fc" : "#f8fafc",
-      size: fromDragon ? 26 : isCrit ? 27 : 19,
+      size: fromDragon ? 26 : isCrit ? 28 : 19,
       age: 0,
-      life: 0.76,
+      life: 0.78,
       crit: isCrit || fromDragon,
     });
     for (let i = 0; i < (fromDragon || isCrit ? 12 : 7); i++) {
       const a = Math.random() * Math.PI * 2;
-      const spd = 160 + Math.random() * 380;
+      const spd = 165 + Math.random() * 390;
       this.particles.push({
         x: hx,
         y: hy,
@@ -1291,26 +1443,40 @@ export class SilverfangGame {
       en.dead = true;
       en.deathTimer = 0.62;
       this.kills++;
-      this.score += en.kind === "boss" ? 1500 : en.kind === "brute" ? 360 : 160;
-      if (!fromDragon && !this.dragon.active) {
-        this.wolf.soul = Math.min(100, this.wolf.soul + (en.kind === "boss" ? 45 : 14));
-      }
+      this.score += en.kind === "boss" ? 1600 : en.kind === "brute" ? 380 : 165;
       playEnemyKo();
+      this.addLight(en.x, en.y - 90, 320, 1.0, 0.25, 0.42, 1.0, 0.4);
+
+      // Erupt physical Homing Lunar Soul Wisps!
+      const orbCount = en.kind === "boss" ? 6 : en.kind === "brute" ? 3 : 2;
+      for (let k = 0; k < orbCount; k++) {
+        this.soulOrbs.push({
+          x: en.x,
+          y: en.y - 80 * en.scale,
+          vx: (Math.random() - 0.5) * 320,
+          vy: -240 - Math.random() * 240,
+          age: 0,
+          soulValue: (en.kind === "boss" ? 8 : 5) * this.getSoulMul(),
+        });
+      }
+
       if (en.kind === "boss") {
-        this.slowMoTimer = 0.55;
-        this.slowMoFactor = 0.24;
-        this.camZoomTarget = 1.1;
+        this.slowMoTimer = 0.6;
+        this.slowMoFactor = 0.22;
+        this.camZoomTarget = 1.11;
+        this.chroma = 0.012;
         this.speedLinesAlpha = 0.96;
-        this.skyFlash = 0.85;
-        this.showCallout("TRẢM MA VƯƠNG!", "+1,500 ĐIỂM · ĐỘT PHÁ ĐỢT BOSS", "crimson", 1.8);
+        this.skyFlash = 0.88;
+        this.showCallout("TRẢM MA VƯƠNG!", "+1,600 ĐIỂM · CHỌN ẤN KÝ NÂNG CẤP", "crimson", 1.85);
       }
       this.shockwaves.push({
         x: en.x,
         y: en.y - 84 * en.scale,
-        maxR: en.kind === "boss" ? 310 : 145,
+        maxR: en.kind === "boss" ? 340 : 155,
         age: 0,
-        life: 0.48,
+        life: 0.5,
         tint: 1,
+        refract: en.kind === "boss",
       });
     }
   }
@@ -1318,28 +1484,29 @@ export class SilverfangGame {
   private spawnWave(waveNum: number) {
     this.wave = waveNum;
     const isBossWave = waveNum % 3 === 0;
-    const count = isBossWave ? 3 : Math.min(7, 3 + waveNum);
+    const count = isBossWave ? 2 : Math.min(7, 3 + waveNum);
+    if (!this.dragon.active) setBgmIntensity(isBossWave ? "boss" : "combat");
 
     this.waveBanner = {
       title: isBossWave ? `ĐỢT ${waveNum} · HẮC ÁM MA VƯƠNG` : `ĐỢT ${waveNum}`,
       sub: isBossWave
-        ? "BOSS ĐẠI CHIẾN — CẢNH GIÁC PHÁP TRẬN ĐỎ & ĐÒN ĐẬP ĐẤT"
+        ? "BOSS ĐẠI CHIẾN — CANH TIA ĐỎ ✦ ĐỂ PHẢN ĐÒN [E] HOẶC LƯỚT NÉ [SHIFT]"
         : waveNum === 1
           ? "NGUYỆT QUANG THÁNH ĐIỆN · KHỞI CHIẾN"
           : "LÀN SÓNG ÁM ẢNH ĐANG TRÀN TỚI",
       isBoss: isBossWave,
-      timer: 2.35,
+      timer: 2.4,
     };
 
     for (let i = 0; i < count; i++) {
       const fromRight = i % 2 === 0;
       const sx = fromRight ? this.vw + 70 + i * 95 : -70 - i * 95;
       const isBrute = !isBossWave && i === count - 1 && waveNum >= 2;
-      const maxHp = isBrute ? 160 + waveNum * 28 : 78 + waveNum * 18;
+      const maxHp = isBrute ? 165 + waveNum * 28 : 80 + waveNum * 18;
       this.enemies.push({
         id: this.nextEnemyId++,
         kind: isBrute ? "brute" : "raider",
-        name: isBrute ? "Ám Giáp Quỷ" : "Ám Ảnh Chiến Binh",
+        name: isBrute ? "Thiết Giáp Ma Quỷ" : "Ám Ảnh Kiếm Quỷ",
         x: sx,
         y: this.groundY,
         vx: 0,
@@ -1359,15 +1526,16 @@ export class SilverfangGame {
         stridePhase: Math.random() * Math.PI * 2,
         squashX: 1,
         squashY: 1,
+        enraged: false,
         dead: false,
         deathTimer: 0,
       });
     }
 
     if (isBossWave) {
-      const bossHp = 420 + waveNum * 85;
+      const bossHp = 440 + waveNum * 95;
       playBossRoar();
-      this.camShake = Math.max(this.camShake, 10);
+      this.camShake = Math.max(this.camShake, 11);
       this.enemies.push({
         id: this.nextEnemyId++,
         kind: "boss",
@@ -1379,30 +1547,31 @@ export class SilverfangGame {
         facing: -1,
         hp: bossHp,
         maxHp: bossHp,
-        scale: 1.46,
+        scale: 1.44,
         hitFlash: 0,
         stunTimer: 0,
         attackState: "chase",
         attackPattern: "slash",
         stateTimer: 0,
         stateDur: 0.56,
-        attackCooldown: 1.15,
+        attackCooldown: 1.1,
         hitByAttackId: 0,
         stridePhase: 0,
         squashX: 1,
         squashY: 1,
+        enraged: false,
         dead: false,
         deathTimer: 0,
       });
     }
 
     if (waveNum > 1) {
-      this.wolf.hp = Math.min(this.wolf.maxHp, this.wolf.hp + 28);
+      this.wolf.hp = Math.min(this.wolf.maxHp, this.wolf.hp + 25);
       this.texts.push({
         x: this.wolf.x,
-        y: this.wolf.y - 165,
+        y: this.wolf.y - 175,
         vy: -55,
-        text: `ĐỢT ${waveNum} · +28 HP`,
+        text: `ĐỢT ${waveNum} · +25 HP`,
         color: "#7dd3fc",
         size: 21,
         age: 0,
@@ -1426,20 +1595,41 @@ export class SilverfangGame {
     return best;
   }
 
-  private spawnAfterimage(tint: "silver" | "cyan" | "gold" = "silver") {
+  private computeWolfAnimState(): { state: WolfAnimState; prog: number } {
     const w = this.wolf;
-    const pose = w.howlLockTimer > 0 ? "howl" : w.attackTimer > 0 ? "punch" : "idle";
+    if (this.mode === "title") return { state: "title", prog: 0 };
+    if (w.howlLockTimer > 0) return { state: "howl", prog: 1 - w.howlLockTimer / 0.96 };
+    if (w.hurtTimer > 0) return { state: "hurt", prog: 1 - w.hurtTimer / 0.28 };
+    if (w.isAirSlam) return { state: "airSlam", prog: 0.5 };
+    if (w.slamLandTimer > 0) return { state: "slamLand", prog: 1 - w.slamLandTimer / 0.28 };
+    if (w.parryTimer > 0 || w.parrySuccessFlash > 0) return { state: "parry", prog: 0.5 };
+    if (w.dashTimer > 0) return { state: "dash", prog: 1 - w.dashTimer / 0.2 };
+    if (w.attackTimer > 0) {
+      const prog = 1 - Math.max(0, w.attackTimer / Math.max(0.01, w.attackDur));
+      if (w.isRushAttack) return { state: "rush", prog };
+      if (!w.grounded && w.airComboStep > 0) return { state: "airKick", prog };
+      const map: WolfAnimState[] = ["jab", "cross", "flurry", "uppercut", "finisher"];
+      return { state: map[Math.min(4, Math.max(0, w.comboStep - 1))], prog };
+    }
+    if (!w.grounded) {
+      if (w.doubleFlipTimer > 0) return { state: "doubleFlip", prog: 1 - w.doubleFlipTimer / 0.34 };
+      return { state: w.vy < 0 ? "jumpRise" : "jumpFall", prog: 0.5 };
+    }
+    if (Math.abs(w.vx) > 35) return { state: "run", prog: 0 };
+    return { state: "idle", prog: 0 };
+  }
+
+  private spawnAfterimage() {
+    const { state } = this.computeWolfAnimState();
     this.afterimages.push({
-      x: w.x,
-      y: w.y,
-      facing: w.facing,
-      pose,
-      scaleX: w.sqX,
-      scaleY: w.sqY,
-      rot: w.dashTimer > 0 ? w.facing * 0.16 : 0,
+      x: this.wolf.x,
+      y: this.wolf.y,
+      facing: this.wolf.facing,
+      state,
+      sqX: this.wolf.sqX,
+      sqY: this.wolf.sqY,
       age: 0,
-      life: tint === "cyan" ? 0.3 : 0.23,
-      tint,
+      life: 0.22,
     });
   }
 
@@ -1453,7 +1643,7 @@ export class SilverfangGame {
         size: 5 + Math.random() * 10,
         age: 0,
         life: 0.36 + Math.random() * 0.28,
-        color: "rgba(186, 224, 255, 0.48)",
+        color: "rgba(186, 224, 255, 0.45)",
         kind: "dust",
       });
     }
@@ -1466,7 +1656,7 @@ export class SilverfangGame {
         y: y - 4,
         vx: (Math.random() - 0.5) * 420,
         vy: -240 - Math.random() * 380,
-        size: 4 + Math.random() * 6,
+        size: 4 + Math.random() * 6.5,
         age: 0,
         life: 0.72 + Math.random() * 0.4,
         color: i % 2 === 0 ? "#475569" : "#94a3b8",
@@ -1484,18 +1674,19 @@ export class SilverfangGame {
     for (let k = 0; k < 4; k++) {
       const origin = main[Math.floor(main.length * (0.16 + k * 0.21))];
       const ang = Math.PI * 0.5 + (k % 2 === 0 ? 1 : -1) * (0.32 + Math.random() * 0.44);
-      const len = 80 + Math.random() * 95;
+      const len = 85 + Math.random() * 95;
       branches.push(buildFractalBolt(origin.x, origin.y, origin.x + Math.cos(ang) * len, origin.y + Math.sin(ang) * len, 3));
     }
-    this.bolts.push({ pts: main, branches, age: 0, life: 0.38, width: 3.6 });
-    this.skyFlash = Math.max(this.skyFlash, 0.72);
-    this.camShake = Math.max(this.camShake, 8.5);
-    this.shockwaves.push({ x: tx, y: ty, maxR: 185, age: 0, life: 0.52, tint: 0 });
+    this.bolts.push({ pts: main, branches, age: 0, life: 0.4, width: 3.8 });
+    this.skyFlash = Math.max(this.skyFlash, 0.75);
+    this.chroma = Math.max(this.chroma, 0.008);
+    this.camShake = Math.max(this.camShake, 9.5);
+    this.addLight(tx, ty, 440, 0.65, 0.92, 1.0, 1.4, 0.42);
+    this.shockwaves.push({ x: tx, y: ty, maxR: 205, age: 0, life: 0.54, tint: 0, refract: true });
     this.spawnRubbleBurst(tx, this.groundY, 5);
   }
 
   private update(realDt: number) {
-    // Decrement input buffers in real-time so inputs during hit-stop / slow-mo are NEVER dropped!
     this.buf.punch = Math.max(0, this.buf.punch - realDt);
     this.buf.jump = Math.max(0, this.buf.jump - realDt);
     this.buf.dash = Math.max(0, this.buf.dash - realDt);
@@ -1503,20 +1694,30 @@ export class SilverfangGame {
     this.buf.parry = Math.max(0, this.buf.parry - realDt);
     this.buf.summon = Math.max(0, this.buf.summon - realDt);
 
-    // Smooth camera & screen-FX decay in real time
     this.camShake *= Math.pow(0.00018, realDt);
     if (this.camShake < 0.15) this.camShake = 0;
-    this.camKickX *= Math.pow(0.0006, realDt);
-    this.camKickY *= Math.pow(0.0006, realDt);
-    this.camZoom += (this.camZoomTarget - this.camZoom) * Math.min(1, realDt * 9);
-    this.camZoomTarget += (1.0 - this.camZoomTarget) * Math.min(1, realDt * 4.5);
+    this.camKickX *= Math.pow(0.0005, realDt);
+    this.camKickY *= Math.pow(0.0005, realDt);
+    this.camZoom += (this.camZoomTarget - this.camZoom) * Math.min(1, realDt * 8.5);
+    const baseZoom = this.mode === "title" ? 1.04 : 1.0;
+    this.camZoomTarget += (baseZoom - this.camZoomTarget) * Math.min(1, realDt * 4.2);
 
-    this.skyFlash = Math.max(0, this.skyFlash - realDt * 2.6);
+    this.chroma *= Math.pow(0.0008, realDt);
+    if (this.chroma < 0.0003) this.chroma = 0;
+    const wantLetterbox = this.dragon.active && (this.dragon.phase === "howl" || this.dragon.phase === "breath") ? 0.068 : 0;
+    this.letterbox += (wantLetterbox - this.letterbox) * Math.min(1, realDt * 6.5);
+
+    this.skyFlash = Math.max(0, this.skyFlash - realDt * 2.5);
     this.speedLinesAlpha = Math.max(0, this.speedLinesAlpha - realDt * 2.4);
-    this.moonPulse = Math.max(0, this.moonPulse - realDt * 0.62);
+    this.moonPulse = Math.max(0, this.moonPulse - realDt * 0.6);
 
-    const wantStorm = this.dragon.active ? 0.92 : this.enemies.some((e) => e.kind === "boss" && !e.dead) ? 0.45 : 0.16;
-    this.stormIntensity += (wantStorm - this.stormIntensity) * Math.min(1, realDt * 2.5);
+    const wantStorm =
+      this.dragon.active && this.dragon.phase !== "titlePatrol"
+        ? 0.92
+        : this.enemies.some((e) => e.kind === "boss" && !e.dead)
+          ? 0.5
+          : 0.2;
+    this.stormIntensity += (wantStorm - this.stormIntensity) * Math.min(1, realDt * 2.4);
 
     if (this.callout) {
       this.callout.timer -= realDt;
@@ -1527,7 +1728,6 @@ export class SilverfangGame {
       if (this.waveBanner.timer <= 0) this.waveBanner = null;
     }
 
-    // Slow-Motion Witch-Time decay
     if (this.slowMoTimer > 0) {
       this.slowMoTimer -= realDt;
       if (this.slowMoTimer <= 0) this.slowMoFactor = 1.0;
@@ -1535,7 +1735,6 @@ export class SilverfangGame {
       this.slowMoFactor += (1.0 - this.slowMoFactor) * Math.min(1, realDt * 12);
     }
 
-    // Visceral fighting-game Hit-Stop freeze frames
     if (this.hitStop > 0) {
       this.hitStop -= realDt;
       return;
@@ -1545,10 +1744,21 @@ export class SilverfangGame {
     this.time += dt;
     this.sealAlpha = Math.max(0, this.sealAlpha - dt * (this.dragon.phase === "howl" ? 0.14 : 1.05));
 
-    // Ambient Petals & Shooting Stars always flow gently
     this.updateAtmosphere(dt);
 
-    if (this.gameOver) return;
+    for (let i = this.transientLights.length - 1; i >= 0; i--) {
+      this.transientLights[i].age += realDt;
+      if (this.transientLights[i].age >= this.transientLights[i].life) this.transientLights.splice(i, 1);
+    }
+
+    if (this.mode === "title") {
+      this.updateDragon(dt);
+      const { state, prog } = this.computeWolfAnimState();
+      this.wolfRig.update(dt, this.time, state, this.wolf.x, this.wolf.y, 0, 0, 1, 0, prog, this.groundY, false);
+      return;
+    }
+
+    if (this.mode !== "playing") return;
 
     this.consumeBuffers();
     this.updateWolf(dt);
@@ -1557,21 +1767,42 @@ export class SilverfangGame {
     this.updateBossRunes(dt);
     this.updateVfx(dt);
 
-    // Smooth camera focus & subtle lead following Wolf & Combat Center
-    const desiredLead = (this.vw * 0.5 - this.wolf.x) * 0.065;
+    // Update 18-Bone Articulated Skeletal Wolf Rig + Verlet Tail/Sashes/Eye Trail!
+    const { state, prog } = this.computeWolfAnimState();
+    this.wolfRig.update(
+      dt,
+      this.time,
+      state,
+      this.wolf.x,
+      this.wolf.y,
+      this.wolf.vx,
+      this.wolf.vy,
+      this.wolf.facing,
+      this.wolf.runCycle,
+      prog,
+      this.groundY,
+      this.dragon.active && this.dragon.phase !== "titlePatrol"
+    );
+
+    const desiredLead = (this.vw * 0.5 - this.wolf.x) * 0.068;
     this.camLeadX += (desiredLead - this.camLeadX) * Math.min(1, realDt * 5.5);
     const focusXTarget = this.wolf.x * 0.45 + this.vw * 0.5 * 0.55;
-    const focusYTarget = this.groundY - 125;
+    const focusYTarget = this.groundY - 135;
     this.camFocusX += (focusXTarget - this.camFocusX) * Math.min(1, realDt * 6);
     this.camFocusY += (focusYTarget - this.camFocusY) * Math.min(1, realDt * 6);
 
-    // Wave progression
+    // Wave progression + Post-Boss Hades-Style Relic Upgrade Choice!
     const living = this.enemies.some((e) => !e.dead);
     if (!living && this.enemies.length === 0) {
       this.waveDelay += dt;
       if (this.waveDelay >= 1.15) {
         this.waveDelay = 0;
-        this.spawnWave(this.wave + 1);
+        if (this.wave % 3 === 0) {
+          this.mode = "relic";
+          this.emitHud();
+        } else {
+          this.spawnWave(this.wave + 1);
+        }
       }
     }
 
@@ -1591,7 +1822,7 @@ export class SilverfangGame {
   }
 
   private updateAtmosphere(dt: number) {
-    const windMul = this.dragon.active ? 2.6 : 1.0;
+    const windMul = this.dragon.active && this.dragon.phase !== "titlePatrol" ? 2.6 : 1.0;
     for (const p of this.petals) {
       p.phase += dt * 2.4;
       p.x += (p.vx * windMul + Math.sin(p.phase) * 18) * p.depth * dt;
@@ -1604,12 +1835,12 @@ export class SilverfangGame {
     }
     this.shootingStarTimer -= dt;
     if (this.shootingStarTimer <= 0) {
-      this.shootingStarTimer = 3.2 + Math.random() * 5.2;
+      this.shootingStarTimer = 3.0 + Math.random() * 5.0;
       this.shootingStars.push({
         x: this.vw * (0.25 + Math.random() * 0.7),
-        y: this.vh * (0.04 + Math.random() * 0.25),
-        vx: -480 - Math.random() * 260,
-        vy: 150 + Math.random() * 110,
+        y: this.vh * (0.04 + Math.random() * 0.24),
+        vx: -500 - Math.random() * 260,
+        vy: 155 + Math.random() * 110,
         age: 0,
         life: 0.65 + Math.random() * 0.35,
       });
@@ -1632,11 +1863,13 @@ export class SilverfangGame {
     w.parrySuccessFlash = Math.max(0, w.parrySuccessFlash - dt);
     w.invulnTimer = Math.max(0, w.invulnTimer - dt);
     w.hitFlash = Math.max(0, w.hitFlash - dt * 4.2);
+    w.hurtTimer = Math.max(0, w.hurtTimer - dt);
+    w.doubleFlipTimer = Math.max(0, w.doubleFlipTimer - dt);
+    w.slamLandTimer = Math.max(0, w.slamLandTimer - dt);
     w.comboWindow = Math.max(0, w.comboWindow - dt);
     w.howlLockTimer = Math.max(0, w.howlLockTimer - dt);
     w.coyoteTimer = Math.max(0, w.coyoteTimer - dt);
 
-    // Damped Harmonic Spring Squash & Stretch
     const k = 285;
     const damp = 21;
     w.sqXv += ((1 - w.sqX) * k - w.sqXv * damp) * dt;
@@ -1644,25 +1877,31 @@ export class SilverfangGame {
     w.sqX += w.sqXv * dt;
     w.sqY += w.sqYv * dt;
 
-    // Passive Dragon Soul trickle while fighting
     if (!this.dragon.active && this.enemies.some((e) => !e.dead)) {
-      w.soul = Math.min(100, w.soul + dt * 2.4);
+      w.soul = Math.min(100, w.soul + dt * 2.5 * this.getSoulMul());
     }
 
-    // Flurry Barrage Rapid Ticks on Hit 3!
+    // Active frame trigger for Hit 5 Moon-Breaker after 22% pullback coil!
+    if (w.finisherPendingHit && w.attackTimer > 0) {
+      const prog = 1 - w.attackTimer / Math.max(0.01, w.attackDur);
+      if (prog >= 0.22) {
+        this.detonateMoonBreakerFinisher();
+      }
+    }
+
     if (w.flurryTicksLeft > 0 && w.attackTimer > 0) {
       w.flurryTickTimer -= dt;
       if (w.flurryTickTimer <= 0) {
         w.flurryTicksLeft--;
         w.flurryTickTimer = 0.068;
         this.spawnPhantomFistBurst(2);
-        const fx = w.x + w.facing * (88 + Math.random() * 34);
-        const fy = w.y - (74 + Math.random() * 48);
+        const fx = w.x + w.facing * (90 + Math.random() * 34);
+        const fy = w.y - (78 + Math.random() * 48);
         this.punchArcs.push({
           x: fx,
           y: fy,
           angle: (w.facing === 1 ? 0 : Math.PI) + (Math.random() - 0.5) * 0.48,
-          radius: 56,
+          radius: 58,
           age: 0,
           life: 0.14,
           heavy: false,
@@ -1674,49 +1913,48 @@ export class SilverfangGame {
     if (w.attackTimer > 0) {
       w.attackTimer -= dt;
       if (w.isRushAttack) {
-        if (Math.random() < dt * 36) this.spawnAfterimage("cyan");
+        if (Math.random() < dt * 38) this.spawnAfterimage();
         for (const en of this.enemies) {
           if (en.dead || en.hitByAttackId === w.attackId) continue;
-          if (Math.abs(en.x - w.x) < 126 && Math.abs(en.y - w.y) < 125) {
+          if (Math.abs(en.x - w.x) < 128 && Math.abs(en.y - w.y) < 126) {
             en.hitByAttackId = w.attackId;
-            this.damageEnemy(en, 36, w.facing * 560, -260, 0.52, false, true);
+            this.damageEnemy(en, Math.round(38 * this.getDmgMul()), w.facing * 580, -270, 0.54, false, true);
             playPunchHit(5);
-            this.hitStop = Math.max(this.hitStop, 0.048);
-            this.camShake = Math.max(this.camShake, 8);
+            this.hitStop = Math.max(this.hitStop, 0.05);
+            this.camShake = Math.max(this.camShake, 8.5);
           }
         }
       }
-      if (w.isAirSlam && Math.random() < dt * 38) {
-        this.spawnAfterimage("cyan");
-      }
+      if (w.isAirSlam && Math.random() < dt * 40) this.spawnAfterimage();
       if (w.attackTimer <= 0) {
         w.isRushAttack = false;
+        w.finisherPendingHit = false;
       }
     }
 
     if (w.dashTimer > 0) {
       w.dashTimer -= dt;
-      if (Math.random() < dt * 38) this.spawnAfterimage(w.dashPerfectTriggered ? "cyan" : "silver");
+      if (Math.random() < dt * 40) this.spawnAfterimage();
       this.checkPerfectDodge();
     } else if (w.howlLockTimer <= 0 && !w.isAirSlam) {
       const moveL = this.keys.has("a") || this.keys.has("arrowleft");
       const moveR = this.keys.has("d") || this.keys.has("arrowright");
       const dir = (moveR ? 1 : 0) - (moveL ? 1 : 0);
+      const runSpd = 500 * (1 + this.relics.haste * 0.14);
 
-      if (w.attackTimer <= 0.06 && w.parryTimer <= 0) {
+      if (w.attackTimer <= 0.06 && w.parryTimer <= 0 && w.slamLandTimer <= 0.12) {
         if (dir !== 0) {
           const prevFacing = w.facing;
           w.facing = dir > 0 ? 1 : -1;
-          // Crisp skid dust on instant turn-around at high speed!
           if (prevFacing !== w.facing && w.grounded && Math.abs(w.vx) > 260) {
-            this.spawnDustBurst(w.x, this.groundY, 6);
+            this.spawnDustBurst(w.x, this.groundY, 7);
           }
-          w.vx += (dir * 485 - w.vx) * Math.min(1, dt * 18);
+          w.vx += (dir * runSpd - w.vx) * Math.min(1, dt * 18);
           if (w.grounded) {
-            w.runCycle += dt * 15;
+            w.runCycle += dt * 15.5;
             w.footstepDustTimer -= dt;
             if (w.footstepDustTimer <= 0) {
-              w.footstepDustTimer = 0.22;
+              w.footstepDustTimer = 0.2;
               this.spawnDustBurst(w.x - w.facing * 20, this.groundY, 2);
             }
           }
@@ -1729,7 +1967,7 @@ export class SilverfangGame {
     }
 
     if (!w.grounded) {
-      w.vy += (w.isAirSlam ? 2600 : 1820) * dt;
+      w.vy += (w.isAirSlam ? 2650 : 1840) * dt;
     }
     w.x += w.vx * dt;
     w.y += w.vy * dt;
@@ -1741,6 +1979,7 @@ export class SilverfangGame {
       w.grounded = true;
       w.coyoteTimer = 0.11;
       w.jumpsLeft = 2;
+      w.doubleFlipTimer = 0;
       w.airComboStep = 0;
       if (w.isAirSlam) {
         this.detonateAirSlamImpact();
@@ -1753,7 +1992,6 @@ export class SilverfangGame {
     w.x = Math.max(66, Math.min(this.vw - 66, w.x));
   }
 
-  /** 64-Segment WebGL2 Imperial Silver Dragon AI & Choreographed Phases */
   private updateDragon(dt: number) {
     const d = this.dragon;
     if (!d.active) return;
@@ -1761,30 +1999,39 @@ export class SilverfangGame {
     d.elapsed += dt;
     d.phaseElapsed += dt;
     d.guardianLunge = Math.max(0, d.guardianLunge - dt * 3.5);
-    const dLen = Math.max(490, Math.min(640, this.vw * 0.39));
+    const dLen =
+      d.phase === "titlePatrol"
+        ? Math.max(430, Math.min(560, this.vw * 0.34))
+        : Math.max(500, Math.min(660, this.vw * 0.4));
     const segLen = dLen / (DRAGON_SEGMENTS - 1);
 
     let tx = this.wolf.x;
-    let ty = this.wolf.y - 220;
+    let ty = this.wolf.y - 230;
     let desiredSpd = 640;
     let forcedAim: number | undefined;
     d.breathPower = 0;
 
-    if (d.phase === "howl") {
-      // Sweeping S-Curve Descent from Full Moon behind the howling Wolf with speed-afterimages!
-      tx = this.wolf.x - this.wolf.facing * 135 + Math.sin(d.phaseElapsed * 6.5) * 90;
-      ty = Math.max(125, this.wolf.y - 265);
-      desiredSpd = 820;
+    if (d.phase === "titlePatrol") {
+      // Majestic figure-8 atmospheric patrol above the Full Moon on Title Screen!
+      const t = this.time * 0.55;
+      tx = this.vw * 0.5 + Math.cos(t) * (this.vw * 0.34);
+      ty = this.vh * 0.28 + Math.sin(t * 2) * (this.vh * 0.11);
+      desiredSpd = 340;
+      d.charge = 0.38;
+    } else if (d.phase === "howl") {
+      tx = this.wolf.x - this.wolf.facing * 140 + Math.sin(d.phaseElapsed * 6.5) * 95;
+      ty = Math.max(125, this.wolf.y - 270);
+      desiredSpd = 840;
       d.ghostTimer -= dt;
       if (d.ghostTimer <= 0) {
-        d.ghostTimer = 0.07;
+        d.ghostTimer = 0.068;
         this.captureDragonGhost();
       }
-      if (d.phaseElapsed >= 0.94) {
+      if (d.phaseElapsed >= 0.96) {
         d.phase = "breath";
         d.phaseElapsed = 0;
         playDragonBreath();
-        this.camShake = 12;
+        this.camShake = 13;
       }
     } else if (d.phase === "breath") {
       let rightCnt = 0;
@@ -1795,27 +2042,25 @@ export class SilverfangGame {
         else leftCnt++;
       }
       const breathDir: 1 | -1 = rightCnt === leftCnt ? this.wolf.facing : rightCnt > leftCnt ? 1 : -1;
-      const anchorX = Math.max(150, Math.min(this.vw - 150, this.wolf.x - breathDir * 135));
-      const anchorY = Math.max(145, this.groundY - 200);
-      tx = anchorX;
-      ty = anchorY + Math.sin(d.phaseElapsed * 9) * 14;
+      tx = Math.max(150, Math.min(this.vw - 150, this.wolf.x - breathDir * 140));
+      ty = Math.max(145, this.groundY - 205) + Math.sin(d.phaseElapsed * 9) * 14;
       const sweepPitch = 0.14 + Math.sin(d.phaseElapsed * 4.2) * 0.055;
       forcedAim = breathDir === 1 ? sweepPitch : Math.PI - sweepPitch;
       desiredSpd = 680;
       d.breathPower = Math.sin(Math.min(1, d.phaseElapsed / 1.65) * Math.PI);
       d.charge = 1.0;
 
-      // Burn enemies & emit beam-impact shockwaves + silver embers!
       d.breathHitTimer -= dt;
       if (d.breathHitTimer <= 0 && d.breathPower > 0.25) {
         d.breathHitTimer = 0.18;
-        this.camShake = Math.max(this.camShake, 5.5);
+        this.camShake = Math.max(this.camShake, 6);
+        this.chroma = Math.max(this.chroma, 0.0055);
         for (const en of this.enemies) {
           if (en.dead) continue;
           const dx = (en.x - d.x) * breathDir;
           if (dx > -40 && dx < this.vw * 0.85) {
-            this.damageEnemy(en, 25, breathDir * 340, -155, 0.36, true, true);
-            this.shockwaves.push({ x: en.x, y: en.y - 86 * en.scale, maxR: 92, age: 0, life: 0.26, tint: 0 });
+            this.damageEnemy(en, Math.round(26 * this.getDmgMul()), breathDir * 350, -160, 0.36, true, true);
+            this.shockwaves.push({ x: en.x, y: en.y - 86 * en.scale, maxR: 96, age: 0, life: 0.26, tint: 0, refract: false });
           }
         }
       }
@@ -1828,7 +2073,7 @@ export class SilverfangGame {
       tx = this.vw * 0.5 + Math.sin(this.time * 3.1) * (this.vw * 0.34);
       ty = Math.max(110, this.vh * 0.17);
       desiredSpd = 720;
-      d.charge = 0.95;
+      d.charge = 0.96;
       if (!d.thunderFired && d.phaseElapsed >= 0.22) {
         d.thunderFired = true;
         playThunderStrike();
@@ -1836,36 +2081,34 @@ export class SilverfangGame {
         for (const en of this.enemies) {
           if (en.dead) continue;
           this.spawnSkyThunder(en.x, en.y - 40);
-          this.damageEnemy(en, 46, (en.x >= this.wolf.x ? 1 : -1) * 310, -370, 0.58, true, true);
+          this.damageEnemy(en, Math.round(48 * this.getDmgMul()), (en.x >= this.wolf.x ? 1 : -1) * 320, -380, 0.6, true, true);
           struck++;
         }
-        if (struck === 0) {
-          this.spawnSkyThunder(this.wolf.x + this.wolf.facing * 260, this.groundY - 16);
-        }
+        if (struck === 0) this.spawnSkyThunder(this.wolf.x + this.wolf.facing * 260, this.groundY - 16);
       }
       if (d.phaseElapsed >= 0.96) {
         d.phase = "sweep";
         d.phaseElapsed = 0;
         d.sweepHitId = this.nextAttackId++;
-        playWhoosh(0.62);
+        playWhoosh(0.6);
       }
     } else if (d.phase === "sweep") {
       tx = this.wolf.facing === 1 ? this.vw - 105 : 105;
-      ty = this.groundY - 126 + Math.sin(d.phaseElapsed * 12) * 38;
-      desiredSpd = 1040;
+      ty = this.groundY - 128 + Math.sin(d.phaseElapsed * 12) * 38;
+      desiredSpd = 1060;
       d.charge = 1.0;
       d.ghostTimer -= dt;
       if (d.ghostTimer <= 0) {
-        d.ghostTimer = 0.06;
+        d.ghostTimer = 0.058;
         this.captureDragonGhost();
       }
       for (const en of this.enemies) {
         if (en.dead || en.hitByAttackId === d.sweepHitId) continue;
-        if (Math.hypot(en.x - d.x, en.y - 82 - d.y) < 165) {
+        if (Math.hypot(en.x - d.x, en.y - 82 - d.y) < 170) {
           en.hitByAttackId = d.sweepHitId;
-          this.damageEnemy(en, 52, this.wolf.facing * 560, -450, 0.65, true, true);
+          this.damageEnemy(en, Math.round(54 * this.getDmgMul()), this.wolf.facing * 580, -460, 0.66, true, true);
           playPunchHit(5);
-          this.shockwaves.push({ x: en.x, y: en.y - 80, maxR: 150, age: 0, life: 0.36, tint: 0 });
+          this.shockwaves.push({ x: en.x, y: en.y - 80, maxR: 165, age: 0, life: 0.36, tint: 0, refract: true });
         }
       }
       if (d.phaseElapsed >= 1.0) {
@@ -1873,24 +2116,26 @@ export class SilverfangGame {
         d.phaseElapsed = 0;
       }
     } else if (d.phase === "guardian") {
-      // Majestic Figure-8 Guardian Orbit — lunges head forward when firing lances!
       const orb = this.time * 2.15;
-      const lungeFwd = d.guardianLunge * this.wolf.facing * 95;
+      const lungeFwd = d.guardianLunge * this.wolf.facing * 98;
       tx = Math.max(120, Math.min(this.vw - 120, this.wolf.x - this.wolf.facing * 115 + Math.cos(orb) * 215 + lungeFwd));
-      ty = Math.max(110, this.groundY - 245 + Math.sin(orb * 2) * 76 + d.guardianLunge * 35);
+      ty = Math.max(110, this.groundY - 255 + Math.sin(orb * 2) * 76 + d.guardianLunge * 35);
       desiredSpd = 610;
-      d.charge = 0.48 + d.guardianLunge * 0.45;
+      d.charge = 0.5 + d.guardianLunge * 0.45;
       if (d.phaseElapsed >= 8.0) {
         d.phase = "ascend";
         d.phaseElapsed = 0;
       }
     } else if (d.phase === "ascend") {
       tx = this.vw * 0.5;
-      ty = -280;
-      desiredSpd = 880;
-      if (d.phaseElapsed >= 1.1) {
+      ty = -300;
+      desiredSpd = 900;
+      if (d.phaseElapsed >= 1.05) {
         d.active = false;
         d.phase = "idle";
+        if (this.mode === "playing") {
+          setBgmIntensity(this.enemies.some((e) => e.kind === "boss" && !e.dead) ? "boss" : "combat");
+        }
       }
     }
 
@@ -1904,7 +2149,7 @@ export class SilverfangGame {
     } else {
       const want = Math.atan2(dy, dx);
       const diff = wrapAngle(want - d.angle);
-      const maxTurn = 7.4 * dt;
+      const maxTurn = (d.phase === "titlePatrol" ? 2.6 : 7.4) * dt;
       d.angle = wrapAngle(d.angle + Math.max(-maxTurn, Math.min(maxTurn, diff)));
       d.speed += (desiredSpd - d.speed) * Math.min(1, dt * 7.5);
       d.x += Math.cos(d.angle) * d.speed * dt;
@@ -1934,7 +2179,7 @@ export class SilverfangGame {
         const vy = prev.y - cur.y;
         const ang = Math.atan2(vy, vx);
         const bodyFrac = (i - DRAGON_HEAD_RIGID) / (DRAGON_SEGMENTS - DRAGON_HEAD_RIGID);
-        const sway = Math.sin(this.time * 8.2 - i * 0.25) * (0.34 + bodyFrac * bodyFrac * 1.5) * dt * 16;
+        const sway = Math.sin(this.time * (d.phase === "titlePatrol" ? 4.4 : 8.2) - i * 0.24) * (0.34 + bodyFrac * bodyFrac * 1.5) * dt * 16;
         cur.x = prev.x - Math.cos(ang) * segLen - Math.sin(ang) * sway;
         cur.y = prev.y - Math.sin(ang) * segLen + Math.cos(ang) * sway;
         const rAng = Math.atan2(prev.y - cur.y, prev.x - cur.x);
@@ -1950,7 +2195,7 @@ export class SilverfangGame {
       if (g.age >= g.life) g.active = false;
     }
 
-    if (Math.random() < dt * 34) {
+    if (Math.random() < dt * (d.phase === "titlePatrol" ? 14 : 34)) {
       const idx = 8 + Math.floor(Math.random() * (DRAGON_SEGMENTS - 12));
       const sn = d.spine[idx];
       this.particles.push({
@@ -1960,7 +2205,7 @@ export class SilverfangGame {
         vy: -20 + Math.random() * 34,
         size: 2.2 + Math.random() * 3.4,
         age: 0,
-        life: 0.58 + Math.random() * 0.36,
+        life: 0.6 + Math.random() * 0.36,
         color: Math.random() < 0.5 ? "#e0f2fe" : "#ffffff",
         kind: "spark",
       });
@@ -1973,7 +2218,7 @@ export class SilverfangGame {
       if (!g.active) {
         g.active = true;
         g.age = 0;
-        g.life = 0.32;
+        g.life = 0.34;
         g.angle = d.angle;
         g.bellySign = d.bellySign;
         for (let i = 0; i < DRAGON_SEGMENTS; i++) {
@@ -2011,33 +2256,45 @@ export class SilverfangGame {
         const dx = w.x - en.x;
         const absDx = Math.abs(dx);
         en.facing = dx >= 0 ? 1 : -1;
-        const reach = en.kind === "boss" ? 148 : en.kind === "brute" ? 124 : 112;
+        const reach = en.kind === "boss" ? 152 : en.kind === "brute" ? 128 : 114;
+        const enrageSpd = en.enraged ? 1.28 : 1.0;
 
         if (en.attackState === "chase") {
-          const moveSpd = en.kind === "boss" ? 175 : en.kind === "brute" ? 145 : 225;
-          if (en.kind === "boss" && en.attackCooldown <= 0 && absDx > 240 && Math.random() < dt * 1.4) {
-            // Boss Shadow Rune Eruption attack from afar!
-            en.attackPattern = "runes";
-            en.attackState = "windup";
-            en.stateDur = 0.62;
-            en.stateTimer = 0.62;
-            playBossRoar();
+          const moveSpd = (en.kind === "boss" ? 182 : en.kind === "brute" ? 148 : 230) * enrageSpd;
+          if (en.kind === "boss" && en.attackCooldown <= 0 && absDx > 240 && Math.random() < dt * (en.enraged ? 2.1 : 1.4)) {
+            if (en.enraged && Math.random() < 0.48) {
+              // Boss Phase 2 Shadow Teleport Behind Wolf!
+              this.shockwaves.push({ x: en.x, y: en.y - 100, maxR: 130, age: 0, life: 0.3, tint: 1, refract: false });
+              en.x = Math.max(100, Math.min(this.vw - 100, w.x - w.facing * 135));
+              en.facing = w.x >= en.x ? 1 : -1;
+              this.shockwaves.push({ x: en.x, y: en.y - 100, maxR: 150, age: 0, life: 0.35, tint: 1, refract: true });
+              en.attackPattern = "slash";
+              en.attackState = "windup";
+              en.stateDur = 0.44;
+              en.stateTimer = 0.44;
+            } else {
+              en.attackPattern = "runes";
+              en.attackState = "windup";
+              en.stateDur = 0.58;
+              en.stateTimer = 0.58;
+              playBossRoar();
+            }
           } else if (absDx > reach) {
             en.vx += (en.facing * moveSpd - en.vx) * Math.min(1, dt * 8.5);
-            en.stridePhase += dt * (en.kind === "boss" ? 7 : 10);
+            en.stridePhase += dt * (en.kind === "boss" ? 7.5 : 10.5) * enrageSpd;
           } else {
             en.vx *= 0.8;
             if (en.attackCooldown <= 0) {
               en.attackPattern =
                 en.kind === "boss"
-                  ? Math.random() < 0.45
+                  ? Math.random() < 0.46
                     ? "slam"
                     : "slash"
                   : en.kind === "brute"
                     ? "slam"
                     : "slash";
               en.attackState = "windup";
-              en.stateDur = en.attackPattern === "slam" ? 0.64 : en.kind === "boss" ? 0.52 : 0.45;
+              en.stateDur = (en.attackPattern === "slam" ? 0.62 : en.kind === "boss" ? 0.5 : 0.45) / enrageSpd;
               en.stateTimer = en.stateDur;
               en.squashX = 1.14;
               en.squashY = 0.88;
@@ -2050,30 +2307,33 @@ export class SilverfangGame {
             en.attackState = "strike";
             en.stateTimer = 0.16;
             if (en.attackPattern === "runes") {
-              // Spawn 3 telegraphed crimson shadow rune pillars around Wolf!
-              const offsets = [-170, 0, 170];
+              const offsets = en.enraged ? [-220, -75, 75, 220] : [-170, 0, 170];
               for (const off of offsets) {
-                const rx = Math.max(90, Math.min(this.vw - 90, w.x + off + (Math.random() - 0.5) * 40));
-                this.bossRunes.push({ x: rx, radius: 74, age: 0, telegraphDur: 0.82, eruptDur: 0.34, damagedPlayer: false });
+                const rx = Math.max(90, Math.min(this.vw - 90, w.x + off + (Math.random() - 0.5) * 36));
+                this.bossRunes.push({ x: rx, radius: 74, age: 0, telegraphDur: 0.78, eruptDur: 0.34, damagedPlayer: false });
               }
             } else if (en.attackPattern === "slam") {
               en.vx = en.facing * 240;
-              this.camShake = Math.max(this.camShake, 9);
-              this.shockwaves.push({ x: en.x + en.facing * 44, y: this.groundY - 10, maxR: 215 * en.scale, age: 0, life: 0.45, tint: 1 });
-              this.spawnRubbleBurst(en.x + en.facing * 44, this.groundY, 10);
-              this.tryDamageWolf(en, en.kind === "boss" ? 20 : 14, 185 * en.scale);
+              this.camShake = Math.max(this.camShake, 10);
+              this.addLight(en.x + en.facing * 44, this.groundY - 20, 320, 1.0, 0.18, 0.34, 1.15, 0.38);
+              this.shockwaves.push({ x: en.x + en.facing * 44, y: this.groundY - 10, maxR: 225 * en.scale, age: 0, life: 0.46, tint: 1, refract: true });
+              this.spawnRubbleBurst(en.x + en.facing * 44, this.groundY, 11);
+              this.tryDamageWolf(en, en.kind === "boss" ? 20 : 14, 190 * en.scale);
             } else {
-              en.vx = en.facing * (en.kind === "boss" ? 440 : 340);
+              en.vx = en.facing * (en.kind === "boss" ? 460 : 350);
+              const sx = en.x + en.facing * (76 * en.scale);
+              const sy = en.y - 92 * en.scale;
               this.punchArcs.push({
-                x: en.x + en.facing * (76 * en.scale),
-                y: en.y - 90 * en.scale,
+                x: sx,
+                y: sy,
                 angle: en.facing === 1 ? 0 : Math.PI,
-                radius: 62 * en.scale,
+                radius: 66 * en.scale,
                 age: 0,
-                life: 0.21,
+                life: 0.22,
                 heavy: en.kind === "boss",
                 crimson: true,
               });
+              this.addLight(sx, sy, 210, 1.0, 0.2, 0.36, 0.8, 0.2);
               this.tryDamageWolf(en, en.kind === "boss" ? 17 : 9, reach + 38);
             }
           }
@@ -2081,8 +2341,8 @@ export class SilverfangGame {
           en.stateTimer -= dt;
           if (en.stateTimer <= 0) {
             en.attackState = "recover";
-            en.stateTimer = en.kind === "boss" ? 0.55 : 0.44;
-            en.attackCooldown = en.kind === "boss" ? 1.1 : 1.0;
+            en.stateTimer = (en.kind === "boss" ? 0.52 : 0.42) / enrageSpd;
+            en.attackCooldown = (en.kind === "boss" ? 1.05 : 0.98) / enrageSpd;
           }
         } else {
           en.vx *= 0.84;
@@ -2091,14 +2351,12 @@ export class SilverfangGame {
         }
       }
 
-      // Gravity, Ground-Bounce & Wall-Bounce Physics!
       en.vy += 1720 * dt;
       en.x += en.vx * dt;
       en.y += en.vy * dt;
 
       if (en.y >= this.groundY) {
         if (en.vy > 480 && en.stunTimer > 0) {
-          // Crisp anime ground-bounce when slammed hard!
           en.y = this.groundY;
           en.vy = -en.vy * 0.32;
           this.spawnDustBurst(en.x, this.groundY, 6);
@@ -2109,19 +2367,18 @@ export class SilverfangGame {
         }
       }
 
-      // Wall-Bounce inside arena bounds when launched hard!
       if (en.stunTimer > 0 && Math.abs(en.vx) > 360) {
         if (en.x < 68) {
           en.x = 68;
           en.vx = Math.abs(en.vx) * 0.62;
           en.vy = Math.min(en.vy, -240);
-          this.shockwaves.push({ x: 64, y: en.y - 90, maxR: 110, age: 0, life: 0.32, tint: 0 });
+          this.shockwaves.push({ x: 64, y: en.y - 90, maxR: 118, age: 0, life: 0.32, tint: 0, refract: false });
           this.camShake = Math.max(this.camShake, 6);
         } else if (en.x > this.vw - 68) {
           en.x = this.vw - 68;
           en.vx = -Math.abs(en.vx) * 0.62;
           en.vy = Math.min(en.vy, -240);
-          this.shockwaves.push({ x: this.vw - 64, y: en.y - 90, maxR: 110, age: 0, life: 0.32, tint: 0 });
+          this.shockwaves.push({ x: this.vw - 64, y: en.y - 90, maxR: 118, age: 0, life: 0.32, tint: 0, refract: false });
           this.camShake = Math.max(this.camShake, 6);
         }
       } else {
@@ -2132,46 +2389,34 @@ export class SilverfangGame {
 
   private tryDamageWolf(en: Enemy, dmg: number, hitRange: number) {
     const w = this.wolf;
-    if (Math.abs(w.x - en.x) >= hitRange || Math.abs(w.y - en.y) >= 120) return;
-
-    // 1. Check Lunar Parry (`E`)!
+    if (Math.abs(w.x - en.x) >= hitRange || Math.abs(w.y - en.y) >= 122) return;
     if (w.parryTimer > 0) {
       this.triggerPerfectParry(en);
       return;
     }
-
-    // 2. Check Invulnerability / Dash Perfect Dodge!
     if (w.invulnTimer > 0) {
-      if (w.dashTimer > 0 && !w.dashPerfectTriggered) {
-        this.triggerPerfectDodgeReward(en);
-      }
+      if (w.dashTimer > 0 && !w.dashPerfectTriggered) this.triggerPerfectDodgeReward(en);
       return;
     }
 
     w.hp = Math.max(0, w.hp - dmg);
     w.invulnTimer = 0.68;
     w.hitFlash = 1.0;
-    w.vx = en.facing * 380;
-    w.vy = -225;
+    w.hurtTimer = 0.28;
+    w.vx = en.facing * 390;
+    w.vy = -230;
     w.grounded = false;
     this.impulseSquash(0.8, 1.24);
     this.combo = 0;
     this.prevTier = 0;
-    this.camShake = Math.max(this.camShake, 9);
-    this.camKickX = en.facing * 12;
+    this.chroma = 0.009;
+    this.camShake = Math.max(this.camShake, 9.5);
+    this.camKickX = en.facing * 14;
     playPlayerHurt();
-    this.texts.push({
-      x: w.x,
-      y: w.y - 144,
-      vy: -85,
-      text: `-${dmg}`,
-      color: "#fb7185",
-      size: 21,
-      age: 0,
-      life: 0.72,
-    });
+    this.texts.push({ x: w.x, y: w.y - 150, vy: -85, text: `-${dmg}`, color: "#fb7185", size: 22, age: 0, life: 0.72 });
     if (w.hp <= 0) {
-      this.gameOver = true;
+      this.mode = "gameover";
+      setBgmIntensity("title");
       this.emitHud();
     }
   }
@@ -2182,7 +2427,7 @@ export class SilverfangGame {
       const r = this.bossRunes[i];
       r.age += dt;
       if (r.age >= r.telegraphDur && !r.damagedPlayer) {
-        if (Math.abs(w.x - r.x) < r.radius + 18 && w.y > this.groundY - 170) {
+        if (Math.abs(w.x - r.x) < r.radius + 18 && w.y > this.groundY - 175) {
           r.damagedPlayer = true;
           if (w.parryTimer > 0) {
             this.triggerPerfectParry(null);
@@ -2190,22 +2435,23 @@ export class SilverfangGame {
             w.hp = Math.max(0, w.hp - 15);
             w.invulnTimer = 0.65;
             w.hitFlash = 1.0;
-            w.vy = -340;
+            w.hurtTimer = 0.28;
+            w.vy = -345;
             w.grounded = false;
             this.combo = 0;
+            this.chroma = 0.009;
             this.camShake = Math.max(this.camShake, 10);
             playPlayerHurt();
             this.texts.push({ x: w.x, y: w.y - 150, vy: -85, text: "-15", color: "#fb7185", size: 22, age: 0, life: 0.75 });
             if (w.hp <= 0) {
-              this.gameOver = true;
+              this.mode = "gameover";
+              setBgmIntensity("title");
               this.emitHud();
             }
           }
         }
       }
-      if (r.age >= r.telegraphDur + r.eruptDur) {
-        this.bossRunes.splice(i, 1);
-      }
+      if (r.age >= r.telegraphDur + r.eruptDur) this.bossRunes.splice(i, 1);
     }
   }
 
@@ -2244,6 +2490,32 @@ export class SilverfangGame {
       }
       if (p.age >= p.life) this.particles.splice(i, 1);
     }
+    // Homing Lunar Soul Wisps swoop magnetically into Silverfang!
+    for (let i = this.soulOrbs.length - 1; i >= 0; i--) {
+      const o = this.soulOrbs[i];
+      o.age += dt;
+      if (o.age < 0.28) {
+        o.vy += 680 * dt;
+        o.x += o.vx * dt;
+        o.y += o.vy * dt;
+      } else {
+        const tx = this.wolf.x;
+        const ty = this.wolf.y - 102;
+        const dx = tx - o.x;
+        const dy = ty - o.y;
+        const d = Math.hypot(dx, dy) || 1;
+        const pull = 860 + o.age * 700;
+        o.vx += ((dx / d) * pull - o.vx) * Math.min(1, dt * 11);
+        o.vy += ((dy / d) * pull - o.vy) * Math.min(1, dt * 11);
+        o.x += o.vx * dt;
+        o.y += o.vy * dt;
+        if (d < 34) {
+          if (!this.dragon.active) this.wolf.soul = Math.min(100, this.wolf.soul + o.soulValue);
+          playSoulOrb();
+          this.soulOrbs.splice(i, 1);
+        }
+      }
+    }
     for (let i = this.texts.length - 1; i >= 0; i--) {
       const t = this.texts[i];
       t.age += dt;
@@ -2262,13 +2534,12 @@ export class SilverfangGame {
     for (let i = this.lances.length - 1; i >= 0; i--) {
       const l = this.lances[i];
       l.age += dt;
-      // Gentle homing curve toward nearest enemy!
-      const tgt = this.findNearestEnemy(700);
+      const tgt = this.findNearestEnemy(760);
       if (tgt) {
         const want = Math.atan2(tgt.y - 88 * tgt.scale - l.y, tgt.x - l.x);
         const cur = Math.atan2(l.vy, l.vx);
         const spd = Math.hypot(l.vx, l.vy);
-        const next = wrapAngle(cur + wrapAngle(want - cur) * Math.min(1, dt * 4.2));
+        const next = wrapAngle(cur + wrapAngle(want - cur) * Math.min(1, dt * 4.5));
         l.vx = Math.cos(next) * spd;
         l.vy = Math.sin(next) * spd;
       }
@@ -2280,9 +2551,9 @@ export class SilverfangGame {
       let hit = false;
       for (const en of this.enemies) {
         if (en.dead) continue;
-        if (Math.hypot(en.x - l.x, en.y - 86 * en.scale - l.y) < 74 * en.scale) {
-          this.damageEnemy(en, l.damage, (l.vx >= 0 ? 1 : -1) * 210, -150, 0.26, true);
-          this.shockwaves.push({ x: l.x, y: l.y, maxR: 78, age: 0, life: 0.24, tint: 0 });
+        if (Math.hypot(en.x - l.x, en.y - 86 * en.scale - l.y) < 76 * en.scale) {
+          this.damageEnemy(en, l.damage, (l.vx >= 0 ? 1 : -1) * 215, -150, 0.28, true);
+          this.shockwaves.push({ x: l.x, y: l.y, maxR: 84, age: 0, life: 0.24, tint: 0, refract: false });
           playPunchHit(2);
           hit = true;
           break;
@@ -2307,102 +2578,156 @@ export class SilverfangGame {
     const zoom = this.camZoom;
 
     // ------------------------------------------------------------------------
-    // PASS 1: CANVAS 2D — 6-LAYER MOONLIT TEMPLE ARENA, REFLECTIONS, HERO & VFX
+    // PASS 1: RENDER AAA PAINTED SANCTUARY + ARTICULATED SKELETAL RIGS TO SCENE
     // ------------------------------------------------------------------------
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
-    this.drawArenaBackground(ctx, vw, vh, camOffX);
+    this.drawPaintedSanctuaryBackdrop(ctx, vw, vh, camOffX, camOffY, zoom);
 
     ctx.save();
     ctx.translate(camPivotX + camOffX, camPivotY + camOffY);
     ctx.scale(zoom, zoom);
     ctx.translate(-camPivotX, -camPivotY);
 
-    // Subtle Wet-Stone Courtyard Reflections of Characters (AAA visual craft!)
-    this.drawGroundReflections(ctx);
-
-    // Boss Shadow Rune Hazards on Stone Floor
+    // Boss Shadow Rune Hazards on Stone Courtyard
     this.drawBossRunes(ctx);
 
-    // Dynamic Ground Shadows
+    // Ground Contact Shadows
     this.drawShadow(ctx, this.wolf.x, this.groundY, 62, 13, 1 - Math.min(0.65, (this.groundY - this.wolf.y) / 360));
     for (const en of this.enemies) {
       this.drawShadow(ctx, en.x, this.groundY, 56 * en.scale, 12 * en.scale, en.dead ? en.deathTimer * 1.4 : 1);
     }
 
-    // Rising Silver Moonlight Pillar when howling / summoning
+    // Subtle Wet-Stone Courtyard Mirror Reflection of Articulated Wolf!
+    const { state } = this.computeWolfAnimState();
+    const airFade = Math.max(0, 1 - (this.groundY - this.wolf.y) / 210);
+    if (airFade > 0.05) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(-200, this.groundY + 2, vw + 400, vh - this.groundY + 120);
+      ctx.clip();
+      ctx.translate(0, this.groundY * 2 + 4);
+      ctx.scale(1, -0.34);
+      this.wolfRig.draw(ctx, this.wolf.x, this.groundY + (this.groundY - this.wolf.y) * 0.4, this.wolf.facing, this.wolf.sqX, this.wolf.sqY, state, this.time, 0, false, 0.16 * airFade, true);
+      ctx.restore();
+    }
+
+    // Rising Silver Moonlight Pillar when summoning Silver Dragon
     if (this.wolf.howlLockTimer > 0 || this.sealAlpha > 0.14) {
       const pAlpha = Math.min(1, Math.max(this.wolf.howlLockTimer * 1.15, this.sealAlpha * 0.78));
       ctx.save();
       ctx.globalCompositeOperation = "lighter";
-      const pillar = ctx.createLinearGradient(this.sealX - 110, 0, this.sealX + 110, 0);
+      const pillar = ctx.createLinearGradient(this.sealX - 115, 0, this.sealX + 115, 0);
       pillar.addColorStop(0, "rgba(125, 211, 252, 0)");
-      pillar.addColorStop(0.32, `rgba(125, 211, 252, ${(0.2 * pAlpha).toFixed(3)})`);
-      pillar.addColorStop(0.5, `rgba(240, 249, 255, ${(0.48 * pAlpha).toFixed(3)})`);
-      pillar.addColorStop(0.68, `rgba(125, 211, 252, ${(0.2 * pAlpha).toFixed(3)})`);
+      pillar.addColorStop(0.32, `rgba(56, 189, 248, ${(0.24 * pAlpha).toFixed(3)})`);
+      pillar.addColorStop(0.5, `rgba(240, 249, 255, ${(0.56 * pAlpha).toFixed(3)})`);
+      pillar.addColorStop(0.68, `rgba(56, 189, 248, ${(0.24 * pAlpha).toFixed(3)})`);
       pillar.addColorStop(1, "rgba(125, 211, 252, 0)");
       ctx.fillStyle = pillar;
-      ctx.fillRect(this.sealX - 110, -40, 220, this.groundY + 46);
+      ctx.fillRect(this.sealX - 115, -40, 230, this.groundY + 46);
       ctx.restore();
     }
 
-    // Wolf Afterimages
+    // Articulated Afterimages
     for (const af of this.afterimages) {
-      const a = (1 - af.age / af.life) * (af.tint === "cyan" ? 0.56 : 0.42);
-      this.drawWolfSprite(ctx, af.x, af.y, af.facing, af.pose, af.scaleX, af.scaleY, af.rot, a, true, af.tint);
+      const a = (1 - af.age / af.life) * 0.34;
+      this.wolfRig.draw(ctx, af.x, af.y, af.facing, af.sqX, af.sqY, af.state, this.time, 0, true, a, true);
     }
 
-    // Enemies
+    // 3 Distinct Articulated Demon Archetypes!
     for (const en of this.enemies) {
-      this.drawEnemy(ctx, en);
+      drawArticulatedEnemy(ctx, {
+        kind: en.kind,
+        x: en.x,
+        y: en.y,
+        vx: en.vx,
+        facing: en.facing,
+        scale: en.scale,
+        stridePhase: en.stridePhase,
+        attackState: en.attackState,
+        attackPattern: en.attackPattern,
+        windFrac: en.attackState === "windup" ? 1 - Math.max(0, en.stateTimer / Math.max(0.01, en.stateDur)) : 0,
+        stunTimer: en.stunTimer,
+        hitFlash: en.hitFlash,
+        squashX: en.squashX,
+        squashY: en.squashY,
+        enraged: en.enraged,
+        dead: en.dead,
+        deathTimer: en.deathTimer,
+        time: this.time,
+      });
+      if (!en.dead && en.kind !== "boss" && en.hp < en.maxHp) {
+        const bw = 64 * en.scale;
+        const bx = en.x - bw * 0.5;
+        const by = en.y - 196 * en.scale;
+        ctx.fillStyle = "rgba(4, 9, 20, 0.85)";
+        ctx.fillRect(bx - 1, by - 1, bw + 2, 7);
+        ctx.fillStyle = "#f43f5e";
+        ctx.fillRect(bx, by, bw * (en.hp / en.maxHp), 5);
+      }
     }
 
-    // Handsome Grey Wolf Hero with rich spring & kinetic choreography!
-    const w = this.wolf;
-    const pose: "idle" | "punch" | "howl" =
-      w.howlLockTimer > 0 ? "howl" : w.attackTimer > 0 ? "punch" : "idle";
-    const idleBob = w.grounded && Math.abs(w.vx) < 25 && pose === "idle" ? Math.sin(this.time * 4.4) * 3.2 : 0;
-    const runBob = w.grounded && Math.abs(w.vx) >= 25 && pose === "idle" ? Math.abs(Math.sin(w.runCycle)) * -9.5 : 0;
-    const tilt =
-      w.isAirSlam
-        ? w.facing * 0.42
-        : w.dashTimer > 0
-          ? w.facing * 0.19
-          : pose === "punch"
-            ? w.facing * (w.comboStep === 4 ? -0.17 : w.comboStep === 5 ? 0.15 : 0.1)
-            : Math.abs(w.vx) > 40
-              ? (w.vx / 485) * 0.1
-              : 0;
-    this.drawWolfSprite(ctx, w.x, w.y + idleBob + runBob, w.facing, pose, w.sqX, w.sqY, tilt, 1.0, false, "silver");
+    // 18-Bone Articulated Muscular Grey Wolf Hero!
+    const powered =
+      (this.dragon.active && this.dragon.phase !== "titlePatrol") ||
+      this.wolf.howlLockTimer > 0 ||
+      this.wolf.soul >= 100;
+    this.wolfRig.draw(
+      ctx,
+      this.wolf.x,
+      this.wolf.y,
+      this.wolf.facing,
+      this.wolf.sqX,
+      this.wolf.sqY,
+      state,
+      this.time,
+      this.wolf.hitFlash,
+      powered
+    );
 
-    // Lunar Parry Hexagonal Silver Shield (`E`)
-    if (w.parryTimer > 0 || w.parrySuccessFlash > 0) {
-      this.drawParryBarrier(ctx, w.x + w.facing * 32, w.y - 98, w.parrySuccessFlash > 0 ? 1.0 : w.parryTimer / 0.26);
+    // Lunar Parry Hexagonal Barrier
+    if (this.wolf.parryTimer > 0 || this.wolf.parrySuccessFlash > 0) {
+      this.drawParryBarrier(ctx, this.wolf.x + this.wolf.facing * 36, this.wolf.y - 100, this.wolf.parrySuccessFlash > 0 ? 1.0 : this.wolf.parryTimer / 0.26);
     }
 
-    // Phantom Ora-Ora Rapid Fists (Hit 3)
+    // Homing Lunar Soul Wisps
+    for (const o of this.soulOrbs) {
+      ctx.save();
+      ctx.globalCompositeOperation = "lighter";
+      const og = ctx.createRadialGradient(o.x, o.y, 1, o.x, o.y, 18);
+      og.addColorStop(0, "#ffffff");
+      og.addColorStop(0.35, "#38bdf8");
+      og.addColorStop(1, "rgba(56, 189, 248, 0)");
+      ctx.fillStyle = og;
+      ctx.beginPath();
+      ctx.arc(o.x, o.y, 18, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // Phantom Ora-Ora Rapid Fists
     for (const pf of this.phantomFists) {
       const a = 1 - pf.age / pf.life;
       ctx.save();
       ctx.translate(pf.x, pf.y);
       ctx.rotate(pf.angle);
       ctx.globalCompositeOperation = "lighter";
-      ctx.globalAlpha = a * 0.86;
-      const g = ctx.createLinearGradient(-56, 0, 26, 0);
-      g.addColorStop(0, "rgba(125, 211, 252, 0)");
-      g.addColorStop(0.65, "rgba(186, 230, 253, 0.85)");
+      ctx.globalAlpha = a * 0.9;
+      const g = ctx.createLinearGradient(-60, 0, 28, 0);
+      g.addColorStop(0, "rgba(56, 189, 248, 0)");
+      g.addColorStop(0.65, "rgba(186, 230, 253, 0.9)");
       g.addColorStop(1, "#ffffff");
       ctx.fillStyle = g;
       ctx.beginPath();
-      ctx.ellipse(-8, 0, 42, 13, 0, 0, Math.PI * 2);
+      ctx.ellipse(-8, 0, 44, 14, 0, 0, Math.PI * 2);
       ctx.fill();
       ctx.beginPath();
-      ctx.arc(18, 0, 11 * (0.7 + a * 0.4), 0, Math.PI * 2);
+      ctx.arc(20, 0, 11 * (0.7 + a * 0.4), 0, Math.PI * 2);
       ctx.fillStyle = "#ffffff";
       ctx.fill();
       ctx.restore();
     }
 
-    // Melee Crescent Punch Arcs
+    // Melee Crescent Slash Arcs
     for (const arc of this.punchArcs) {
       const t = arc.age / arc.life;
       const a = 1 - t;
@@ -2410,31 +2735,31 @@ export class SilverfangGame {
       ctx.translate(arc.x, arc.y);
       ctx.rotate(arc.angle);
       ctx.globalCompositeOperation = "lighter";
-      ctx.globalAlpha = a * 0.95;
-      const r = arc.radius * (0.8 + t * 0.38);
+      ctx.globalAlpha = a * 0.96;
+      const r = arc.radius * (0.8 + t * 0.4);
       ctx.beginPath();
-      ctx.arc(-r * 0.34, 0, r, -1.12, 1.12);
-      ctx.arc(-r * 0.57, 0, r * (arc.heavy ? 0.6 : 0.74), 1.0, -1.0, true);
+      ctx.arc(-r * 0.34, 0, r, -1.14, 1.14);
+      ctx.arc(-r * 0.57, 0, r * (arc.heavy ? 0.58 : 0.74), 1.0, -1.0, true);
       ctx.closePath();
       const grad = ctx.createRadialGradient(-r * 0.1, 0, r * 0.2, 0, 0, r);
       if (arc.crimson) {
         grad.addColorStop(0, "#fda4af");
-        grad.addColorStop(0.65, "#f43f5e");
+        grad.addColorStop(0.62, "#f43f5e");
         grad.addColorStop(1, "#ffffff");
       } else {
-        grad.addColorStop(0, "rgba(56, 189, 248, 0.3)");
-        grad.addColorStop(0.6, arc.heavy ? "#7dd3fc" : "#bae6fd");
+        grad.addColorStop(0, "rgba(56, 189, 248, 0.35)");
+        grad.addColorStop(0.58, arc.heavy ? "#7dd3fc" : "#bae6fd");
         grad.addColorStop(1, "#ffffff");
       }
       ctx.fillStyle = grad;
       ctx.fill();
       ctx.strokeStyle = "#ffffff";
-      ctx.lineWidth = arc.heavy ? 2.6 : 1.5;
+      ctx.lineWidth = arc.heavy ? 2.8 : 1.6;
       ctx.stroke();
       ctx.restore();
     }
 
-    // Silver Dragon Homing Spirit Lances with Ribbon Trails
+    // Silver Dragon Homing Spirit Lances
     for (const l of this.lances) {
       if (l.trail.length >= 2) {
         ctx.save();
@@ -2442,8 +2767,8 @@ export class SilverfangGame {
         ctx.beginPath();
         ctx.moveTo(l.trail[0].x, l.trail[0].y);
         for (let k = 1; k < l.trail.length; k++) ctx.lineTo(l.trail[k].x, l.trail[k].y);
-        ctx.strokeStyle = "rgba(186, 230, 253, 0.55)";
-        ctx.lineWidth = 6;
+        ctx.strokeStyle = "rgba(186, 230, 253, 0.6)";
+        ctx.lineWidth = 6.5;
         ctx.lineCap = "round";
         ctx.stroke();
         ctx.restore();
@@ -2454,7 +2779,7 @@ export class SilverfangGame {
       ctx.globalCompositeOperation = "lighter";
       const g = ctx.createLinearGradient(-48, 0, 28, 0);
       g.addColorStop(0, "rgba(186, 230, 253, 0)");
-      g.addColorStop(0.55, "rgba(186, 230, 253, 0.94)");
+      g.addColorStop(0.55, "rgba(186, 230, 253, 0.96)");
       g.addColorStop(1, "#ffffff");
       ctx.fillStyle = g;
       ctx.beginPath();
@@ -2467,7 +2792,7 @@ export class SilverfangGame {
       ctx.restore();
     }
 
-    // Particles (Sparks, Slashes, Dust & Stone Rubble)
+    // Sparks, Slashes, Dust & Physical Stone Rubble
     for (const p of this.particles) {
       const a = 1 - p.age / p.life;
       ctx.save();
@@ -2478,7 +2803,7 @@ export class SilverfangGame {
         ctx.rotate(Math.atan2(p.vy, p.vx));
         ctx.fillStyle = p.color;
         ctx.beginPath();
-        ctx.moveTo(p.size * 2.8, 0);
+        ctx.moveTo(p.size * 2.9, 0);
         ctx.lineTo(0, -p.size * 0.36);
         ctx.lineTo(-p.size * 1.6, 0);
         ctx.lineTo(0, p.size * 0.36);
@@ -2509,21 +2834,21 @@ export class SilverfangGame {
         for (let k = 1; k < pts.length; k++) ctx.lineTo(pts[k].x, pts[k].y);
         ctx.lineCap = "round";
         ctx.lineJoin = "round";
-        ctx.strokeStyle = `rgba(125, 211, 252, ${(0.34 * fl).toFixed(3)})`;
-        ctx.lineWidth = b.width * 6.0 * mul;
+        ctx.strokeStyle = `rgba(56, 189, 248, ${(0.38 * fl).toFixed(3)})`;
+        ctx.lineWidth = b.width * 6.2 * mul;
         ctx.stroke();
-        ctx.strokeStyle = `rgba(186, 230, 253, ${(0.9 * fl).toFixed(3)})`;
-        ctx.lineWidth = b.width * 2.4 * mul;
+        ctx.strokeStyle = `rgba(186, 230, 253, ${(0.92 * fl).toFixed(3)})`;
+        ctx.lineWidth = b.width * 2.5 * mul;
         ctx.stroke();
-        ctx.strokeStyle = `rgba(255, 255, 255, ${(0.98 * fl).toFixed(3)})`;
-        ctx.lineWidth = b.width * 1.0 * mul;
+        ctx.strokeStyle = `rgba(255, 255, 255, ${(0.99 * fl).toFixed(3)})`;
+        ctx.lineWidth = b.width * 1.1 * mul;
         ctx.stroke();
       };
       for (const br of b.branches) drawChain(br, 0.54);
       drawChain(b.pts, 1.0);
     }
 
-    // Floating Damage Numbers (Chakra Petch AAA Action Display Font!)
+    // Floating Damage Numbers
     for (const ft of this.texts) {
       const t = ft.age / ft.life;
       const a = Math.min(1, (1 - t) * 1.4);
@@ -2535,7 +2860,7 @@ export class SilverfangGame {
       ctx.font = `700 ${ft.crit ? "italic " : ""}${ft.size}px "Chakra Petch", "Be Vietnam Pro", sans-serif`;
       ctx.textAlign = "center";
       ctx.lineWidth = 4.5;
-      ctx.strokeStyle = "rgba(4, 9, 20, 0.88)";
+      ctx.strokeStyle = "rgba(4, 9, 20, 0.9)";
       ctx.strokeText(ft.text, 0, 0);
       ctx.fillStyle = ft.color;
       ctx.fillText(ft.text, 0, 0);
@@ -2544,41 +2869,29 @@ export class SilverfangGame {
 
     ctx.restore();
 
-    // Foreground Drifting Lunar Silver Petals (depth-of-field parallax)
+    // Foreground Drifting Lunar Petals & Anime Impact Speedlines
     this.drawAmbientPetals(ctx);
-
-    // Anime Radial Impact Speed-Lines (on Hit 5 Finisher, Parry, Witch-Time & Dragon Summon!)
     if (this.speedLinesAlpha > 0.02) {
       this.drawAnimeSpeedLines(ctx, vw, vh, this.speedLinesAlpha);
     }
-
-    // Atmospheric Lightning / Witch-Time Tint & Cinematic Vignette
-    if (this.slowMoTimer > 0) {
-      ctx.fillStyle = "rgba(56, 189, 248, 0.08)";
-      ctx.fillRect(0, 0, vw, vh);
-    }
     if (this.skyFlash > 0.02) {
-      ctx.fillStyle = `rgba(224, 242, 254, ${(this.skyFlash * 0.24).toFixed(3)})`;
+      ctx.fillStyle = `rgba(224, 242, 254, ${(this.skyFlash * 0.2).toFixed(3)})`;
       ctx.fillRect(0, 0, vw, vh);
     }
-    const vig = ctx.createRadialGradient(vw * 0.5, vh * 0.5, Math.min(vw, vh) * 0.36, vw * 0.5, vh * 0.5, Math.max(vw, vh) * 0.78);
-    vig.addColorStop(0, "rgba(0, 0, 0, 0)");
-    vig.addColorStop(1, "rgba(2, 6, 16, 0.46)");
-    ctx.fillStyle = vig;
-    ctx.fillRect(0, 0, vw, vh);
 
     // ------------------------------------------------------------------------
-    // PASS 2: WEBGL2 — VOLUMETRIC LUNAR TEMPEST, SEAL, 64-SEG SILVER DRAGON & BEAM
+    // PASS 2 & 3: WEBGL2 COMPOSITOR — GPU DRAGON, STORM, HDR BLOOM, DYNAMIC
+    // POINT LIGHTS, SHOCKWAVE REFRACTION, CHROMATIC ABERRATION & LETTERBOX!
     // ------------------------------------------------------------------------
     if (this.gl) {
-      this.gl.clear(this.glCanvas.width, this.glCanvas.height);
-      this.gl.setCamera({ x: camOffX, y: camOffY, zoom, cx: camPivotX, cy: camPivotY });
+      const cam = { x: camOffX, y: camOffY, zoom, cx: camPivotX, cy: camPivotY };
+      this.gl.beginScene(this.glCanvas.width, this.glCanvas.height, this.sceneCanvas, cam);
 
-      // Volumetric Drifting Lunar Storm Veil
+      // GPU Volumetric Storm Clouds & Moonlight God-Rays
       this.gl.drawTempestMist(vw, vh, this.stormIntensity, this.skyFlash, this.time);
 
       if (this.sealAlpha > 0.02) {
-        this.gl.drawSeal(vw, vh, this.sealX, this.sealY, 230, 72, this.sealAlpha * 0.96, this.time);
+        this.gl.drawSeal(vw, vh, this.sealX, this.sealY, 240, 74, this.sealAlpha * 0.96, this.time);
       }
 
       for (const sw of this.shockwaves) {
@@ -2587,39 +2900,21 @@ export class SilverfangGame {
 
       if (this.dragon.active) {
         const d = this.dragon;
-        const dLen = Math.max(490, Math.min(640, vw * 0.39));
+        const dLen =
+          d.phase === "titlePatrol"
+            ? Math.max(430, Math.min(560, vw * 0.34))
+            : Math.max(500, Math.min(660, vw * 0.4));
 
         if (d.breathPower > 0.02) {
           const jx = d.x + Math.cos(d.angle) * 16;
           const jy = d.y + Math.sin(d.angle) * 16;
-          const bLen = vw * 0.85;
-          this.gl.drawBeam(
-            vw,
-            vh,
-            jx,
-            jy,
-            jx + Math.cos(d.angle) * bLen,
-            jy + Math.sin(d.angle) * bLen,
-            78,
-            d.breathPower,
-            this.time
-          );
+          const bLen = vw * 0.86;
+          this.gl.drawBeam(vw, vh, jx, jy, jx + Math.cos(d.angle) * bLen, jy + Math.sin(d.angle) * bLen, 82, d.breathPower, this.time);
         }
 
         for (const g of d.ghosts) {
           if (!g.active) continue;
-          this.gl.drawSilverDragon(
-            vw,
-            vh,
-            g.spine,
-            g.angle,
-            g.bellySign,
-            dLen,
-            this.time,
-            (1 - g.age / g.life) * 0.38,
-            0,
-            true
-          );
+          this.gl.drawSilverDragon(vw, vh, g.spine, g.angle, g.bellySign, dLen, this.time, (1 - g.age / g.life) * 0.4, 0, true);
         }
 
         this.gl.drawSilverDragon(
@@ -2630,54 +2925,122 @@ export class SilverfangGame {
           d.bellySign,
           dLen,
           this.time,
-          0.99,
+          d.phase === "titlePatrol" ? 0.9 : 0.99,
           d.charge,
           false
         );
       }
+
+      // Assemble Live Dynamic 2D Battle Point Lights (max 6)
+      const lights: DynamicLight[] = [];
+      // 1. Wolf Ambient Silver Aura Light
+      lights.push({
+        x: this.wolf.x,
+        y: this.wolf.y - 100,
+        radius: powered ? 290 : 190,
+        r: 0.4,
+        g: 0.82,
+        b: 1.0,
+        intensity: powered ? 0.55 : 0.25,
+      });
+      // 2. Active Silver Dragon Radiant Moonlight
+      if (this.dragon.active) {
+        lights.push({
+          x: this.dragon.x,
+          y: this.dragon.y,
+          radius: this.dragon.breathPower > 0.1 ? 520 : 340,
+          r: 0.55,
+          g: 0.9,
+          b: 1.0,
+          intensity: this.dragon.breathPower > 0.1 ? 1.1 : 0.52,
+        });
+      }
+      // 3. Transient Combat Impact Lights (punches, parries, lightning, slams)
+      for (const tl of this.transientLights) {
+        if (lights.length >= 6) break;
+        const fade = 1 - tl.age / tl.life;
+        lights.push({ ...tl, intensity: tl.intensity * fade * fade });
+      }
+
+      // Assemble Active Physical Screen-Refraction Shockwaves (max 3)
+      const distortions: DistortionWave[] = [];
+      for (const sw of this.shockwaves) {
+        if (!sw.refract || distortions.length >= 3) continue;
+        const p = sw.age / sw.life;
+        const sx = (sw.x - camPivotX) * zoom + camPivotX + camOffX;
+        const sy = (sw.y - camPivotY) * zoom + camPivotY + camOffY;
+        distortions.push({
+          x: sx / Math.max(1, vw),
+          y: sy / Math.max(1, vh),
+          radius: (sw.maxR * (0.12 + p * 0.88)) / Math.max(1, vh),
+          strength: (1 - p) * 0.032,
+        });
+      }
+
+      this.gl.finishAndPresent(vw, vh, {
+        time: this.time,
+        bloomStrength: 0.56 + this.moonPulse * 0.22 + (this.dragon.breathPower > 0.1 ? 0.2 : 0),
+        chroma: this.chroma,
+        letterbox: this.letterbox,
+        slowMoTint: this.slowMoTimer > 0 ? 1.0 : 0.0,
+        vignette: 0.42,
+        lights,
+        distortions,
+      });
     }
   }
 
-  private drawArenaBackground(ctx: CanvasRenderingContext2D, vw: number, vh: number, camOffX: number) {
-    // Layer 0: Deep Lunar Night Sky + Flowing Aurora Veil
-    const sky = ctx.createLinearGradient(0, 0, 0, this.groundY);
-    sky.addColorStop(0, "#040812");
-    sky.addColorStop(0.45, "#091429");
-    sky.addColorStop(1, "#142648");
-    ctx.fillStyle = sky;
+  private drawPaintedSanctuaryBackdrop(
+    ctx: CanvasRenderingContext2D,
+    vw: number,
+    vh: number,
+    camOffX: number,
+    camOffY: number,
+    zoom: number
+  ) {
+    ctx.fillStyle = "#040812";
     ctx.fillRect(0, 0, vw, vh);
 
-    // Subtle Lunar Aurora Borealis Curtain
-    ctx.save();
-    ctx.globalCompositeOperation = "lighter";
-    const aurShift = Math.sin(this.time * 0.35) * 90;
-    const aur = ctx.createLinearGradient(vw * 0.15 + aurShift, 0, vw * 0.85 + aurShift, vh * 0.45);
-    aur.addColorStop(0, "rgba(56, 189, 248, 0)");
-    aur.addColorStop(0.4, "rgba(56, 189, 248, 0.08)");
-    aur.addColorStop(0.65, "rgba(186, 230, 253, 0.07)");
-    aur.addColorStop(1, "rgba(129, 140, 248, 0)");
-    ctx.fillStyle = aur;
-    ctx.beginPath();
-    ctx.moveTo(0, vh * 0.08);
-    ctx.bezierCurveTo(vw * 0.3, vh * 0.24 + Math.sin(this.time * 0.6) * 28, vw * 0.7, vh * 0.04, vw, vh * 0.22);
-    ctx.lineTo(vw, vh * 0.46);
-    ctx.bezierCurveTo(vw * 0.65, vh * 0.28, vw * 0.35, vh * 0.42, 0, vh * 0.3);
-    ctx.closePath();
-    ctx.fill();
-    ctx.restore();
+    if (this.bgImg.complete && this.bgImg.naturalWidth > 0) {
+      // Cover-fit painted AAA concept-art sanctuary with subtle overscan + smooth camera parallax!
+      const overscan = 1.07 + (zoom - 1) * 0.55;
+      const scale = Math.max(vw / this.bgImg.naturalWidth, vh / this.bgImg.naturalHeight) * overscan;
+      const dw = this.bgImg.naturalWidth * scale;
+      const dh = this.bgImg.naturalHeight * scale;
+      const dx = (vw - dw) * 0.5 + camOffX * 0.35;
+      const dy = (vh - dh) * 0.5 + camOffY * 0.35;
+      ctx.drawImage(this.bgImg, dx, dy, dw, dh);
 
-    // Twinkling Multi-Depth Starfield
-    for (const s of this.stars) {
-      const tw = 0.38 + Math.sin(this.time * (s.bright ? 3.2 : 1.9) + s.phase) * 0.52;
-      ctx.fillStyle = s.bright
-        ? `rgba(224, 242, 254, ${Math.min(1, tw + 0.15).toFixed(2)})`
-        : `rgba(196, 218, 255, ${tw.toFixed(2)})`;
-      ctx.beginPath();
-      ctx.arc(s.x * vw + camOffX * 0.06, s.y * vh, s.r, 0, Math.PI * 2);
-      ctx.fill();
+      // Subtle atmospheric dim behind fighters for crystal-clear combat silhouette contrast
+      ctx.fillStyle = "rgba(4, 10, 22, 0.16)";
+      ctx.fillRect(0, 0, vw, vh);
+
+      // Dynamic Moonlight Pulse Bloom synced with painted Full Moon (top-center ~23%)
+      if (this.moonPulse > 0.02) {
+        ctx.save();
+        ctx.globalCompositeOperation = "lighter";
+        const mx = vw * 0.5 + camOffX * 0.18;
+        const my = vh * 0.23 + camOffY * 0.18;
+        const mg = ctx.createRadialGradient(mx, my, 20, mx, my, Math.min(vw, vh) * 0.48);
+        mg.addColorStop(0, `rgba(240, 249, 255, ${(this.moonPulse * 0.55).toFixed(3)})`);
+        mg.addColorStop(0.45, `rgba(125, 211, 252, ${(this.moonPulse * 0.25).toFixed(3)})`);
+        mg.addColorStop(1, "rgba(56, 189, 248, 0)");
+        ctx.fillStyle = mg;
+        ctx.beginPath();
+        ctx.arc(mx, my, Math.min(vw, vh) * 0.48, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
     }
 
-    // Periodic Shooting Stars
+    // Subtle twinkling stars & periodic shooting stars in upper sky
+    for (const s of this.stars) {
+      const tw = 0.25 + Math.sin(this.time * (s.bright ? 3.2 : 1.9) + s.phase) * 0.42;
+      ctx.fillStyle = `rgba(224, 242, 254, ${Math.max(0, tw).toFixed(2)})`;
+      ctx.beginPath();
+      ctx.arc(s.x * vw + camOffX * 0.08, s.y * vh, s.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
     for (const st of this.shootingStars) {
       const a = Math.sin((st.age / st.life) * Math.PI);
       ctx.save();
@@ -2693,183 +3056,6 @@ export class SilverfangGame {
       ctx.stroke();
       ctx.restore();
     }
-
-    // Layer 1: Colossal Detailed Silver Full Moon + Corona + God Rays
-    const moonX = vw * 0.5 + camOffX * 0.12;
-    const moonY = vh * 0.26;
-    const moonR = Math.min(vw, vh) * (0.148 + this.moonPulse * 0.028);
-
-    const halo = ctx.createRadialGradient(moonX, moonY, moonR * 0.5, moonX, moonY, moonR * 3.8);
-    halo.addColorStop(0, `rgba(224, 242, 254, ${(0.36 + this.moonPulse * 0.36).toFixed(3)})`);
-    halo.addColorStop(0.38, `rgba(125, 211, 252, ${(0.14 + this.moonPulse * 0.18).toFixed(3)})`);
-    halo.addColorStop(1, "rgba(15, 23, 42, 0)");
-    ctx.fillStyle = halo;
-    ctx.beginPath();
-    ctx.arc(moonX, moonY, moonR * 3.8, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Subtle Eclipse Corona Ring around Moon
-    ctx.save();
-    ctx.strokeStyle = `rgba(224, 242, 254, ${(0.16 + this.moonPulse * 0.45).toFixed(3)})`;
-    ctx.lineWidth = 1.6 + this.moonPulse * 2.5;
-    ctx.beginPath();
-    ctx.arc(moonX, moonY, moonR * (1.22 + Math.sin(this.time * 1.4) * 0.02), 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.restore();
-
-    const moonGrad = ctx.createRadialGradient(moonX - moonR * 0.24, moonY - moonR * 0.24, moonR * 0.1, moonX, moonY, moonR);
-    moonGrad.addColorStop(0, "#ffffff");
-    moonGrad.addColorStop(0.65, "#e0f2fe");
-    moonGrad.addColorStop(1, "#94a3b8");
-    ctx.fillStyle = moonGrad;
-    ctx.beginPath();
-    ctx.arc(moonX, moonY, moonR, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Subtle Lunar Maria Craters clipped to Full Moon disc
-    ctx.save();
-    ctx.beginPath();
-    ctx.arc(moonX, moonY, moonR, 0, Math.PI * 2);
-    ctx.clip();
-    ctx.fillStyle = "rgba(100, 116, 139, 0.18)";
-    ctx.beginPath();
-    ctx.arc(moonX - moonR * 0.28, moonY - moonR * 0.12, moonR * 0.34, 0, Math.PI * 2);
-    ctx.arc(moonX + moonR * 0.26, moonY + moonR * 0.18, moonR * 0.26, 0, Math.PI * 2);
-    ctx.arc(moonX + moonR * 0.12, moonY - moonR * 0.34, moonR * 0.2, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
-
-    // Layer 2: Far Misty Alpine Mountains (Parallax 0.22)
-    const p2 = camOffX * 0.22;
-    ctx.fillStyle = "#0b162c";
-    ctx.beginPath();
-    ctx.moveTo(-80, this.groundY);
-    ctx.lineTo(-80, this.groundY - 130);
-    ctx.lineTo(vw * 0.14 + p2, this.groundY - 260);
-    ctx.lineTo(vw * 0.3 + p2, this.groundY - 155);
-    ctx.lineTo(vw * 0.49 + p2, this.groundY - 235);
-    ctx.lineTo(vw * 0.71 + p2, this.groundY - 285);
-    ctx.lineTo(vw * 0.88 + p2, this.groundY - 175);
-    ctx.lineTo(vw + 80, this.groundY - 225);
-    ctx.lineTo(vw + 80, this.groundY);
-    ctx.closePath();
-    ctx.fill();
-
-    // Layer 3: Midground Ruined Moon-Shrine Torii Gate & Stone Pillars (Parallax 0.42)
-    const p3 = camOffX * 0.42;
-    const toriiX = vw * 0.5 + p3;
-    const toriiH = Math.min(235, vh * 0.31);
-    const toriiW = toriiH * 1.08;
-    ctx.fillStyle = "#070f1f";
-    // Left & Right Torii Pillars
-    ctx.fillRect(toriiX - toriiW * 0.34, this.groundY - toriiH, 16, toriiH);
-    ctx.fillRect(toriiX + toriiW * 0.34 - 16, this.groundY - toriiH, 16, toriiH);
-    // Curved Top Kasagi Roof Beam
-    ctx.beginPath();
-    ctx.moveTo(toriiX - toriiW * 0.58, this.groundY - toriiH + 4);
-    ctx.quadraticCurveTo(toriiX, this.groundY - toriiH + 20, toriiX + toriiW * 0.58, this.groundY - toriiH + 4);
-    ctx.lineTo(toriiX + toriiW * 0.52, this.groundY - toriiH + 22);
-    ctx.quadraticCurveTo(toriiX, this.groundY - toriiH + 34, toriiX - toriiW * 0.52, this.groundY - toriiH + 22);
-    ctx.closePath();
-    ctx.fill();
-    // Secondary Crossbeam (Nuki)
-    ctx.fillRect(toriiX - toriiW * 0.44, this.groundY - toriiH + 48, toriiW * 0.88, 11);
-    ctx.fillRect(toriiX - 7, this.groundY - toriiH + 24, 14, 28);
-
-    // Flanking Ancient Stone Lanterns with Flickering Spectral Silver-Cyan Flames!
-    const lanterns = [vw * 0.16 + p3, vw * 0.84 + p3];
-    for (let i = 0; i < lanterns.length; i++) {
-      const lx = lanterns[i];
-      const ly = this.groundY;
-      ctx.fillStyle = "#070e1d";
-      ctx.fillRect(lx - 8, ly - 98, 16, 98);
-      ctx.fillRect(lx - 18, ly - 108, 36, 10);
-      ctx.beginPath();
-      ctx.moveTo(lx - 26, ly - 122);
-      ctx.lineTo(lx, ly - 140);
-      ctx.lineTo(lx + 26, ly - 122);
-      ctx.closePath();
-      ctx.fill();
-      // Spectral lantern glow
-      const flick = 0.72 + Math.sin(this.time * 7.5 + i * 2.1) * 0.22;
-      const lg = ctx.createRadialGradient(lx, ly - 115, 2, lx, ly - 115, 52);
-      lg.addColorStop(0, `rgba(224, 242, 254, ${(0.88 * flick).toFixed(2)})`);
-      lg.addColorStop(0.35, `rgba(56, 189, 248, ${(0.34 * flick).toFixed(2)})`);
-      lg.addColorStop(1, "rgba(56, 189, 248, 0)");
-      ctx.fillStyle = lg;
-      ctx.beginPath();
-      ctx.arc(lx, ly - 115, 52, 0, Math.PI * 2);
-      ctx.fill();
-    }
-
-    // Soft Valley Horizon Mist
-    const mist = ctx.createLinearGradient(0, this.groundY - 145, 0, this.groundY + 14);
-    mist.addColorStop(0, "rgba(148, 197, 255, 0)");
-    mist.addColorStop(1, "rgba(186, 224, 255, 0.2)");
-    ctx.fillStyle = mist;
-    ctx.fillRect(0, this.groundY - 145, vw, 159);
-
-    // Layer 4: Polished Moonlit Stone Sanctuary Floor + Perspective Slab Lines
-    const floor = ctx.createLinearGradient(0, this.groundY, 0, vh);
-    floor.addColorStop(0, "#1d2d4a");
-    floor.addColorStop(0.14, "#111b30");
-    floor.addColorStop(1, "#050912");
-    ctx.fillStyle = floor;
-    ctx.fillRect(0, this.groundY, vw, vh - this.groundY);
-
-    // Subtle Moon Reflection Pool on Stone Floor
-    const mRef = ctx.createRadialGradient(moonX, this.groundY + 46, 12, moonX, this.groundY + 55, moonR * 2.5);
-    mRef.addColorStop(0, `rgba(186, 230, 253, ${(0.18 + this.moonPulse * 0.14).toFixed(3)})`);
-    mRef.addColorStop(1, "rgba(56, 189, 248, 0)");
-    ctx.fillStyle = mRef;
-    ctx.fillRect(0, this.groundY, vw, vh - this.groundY);
-
-    // Perspective Stone Courtyard Paving Joints
-    ctx.save();
-    ctx.strokeStyle = "rgba(186, 224, 255, 0.085)";
-    ctx.lineWidth = 1;
-    const vpX = vw * 0.5 + camOffX * 0.55;
-    for (let i = -8; i <= 8; i++) {
-      ctx.beginPath();
-      ctx.moveTo(vpX + i * 95, this.groundY);
-      ctx.lineTo(vpX + i * 240, vh);
-      ctx.stroke();
-    }
-    ctx.beginPath();
-    ctx.moveTo(0, this.groundY + 34);
-    ctx.lineTo(vw, this.groundY + 34);
-    ctx.moveTo(0, this.groundY + 84);
-    ctx.lineTo(vw, this.groundY + 84);
-    ctx.stroke();
-    ctx.restore();
-
-    // Razor-sharp Moonlit Rim Horizon Edge
-    ctx.fillStyle = "rgba(224, 242, 254, 0.52)";
-    ctx.fillRect(0, this.groundY, vw, 2);
-  }
-
-  private drawGroundReflections(ctx: CanvasRenderingContext2D) {
-    // Inverted faint reflection of Wolf & Enemies on the polished moonlit courtyard!
-    const w = this.wolf;
-    const pose = w.howlLockTimer > 0 ? "howl" : w.attackTimer > 0 ? "punch" : "idle";
-    const img = pose === "howl" ? this.imgWolfHowl : pose === "punch" ? this.imgWolfPunch : this.imgWolfIdle;
-    if (img.complete && img.naturalWidth > 0) {
-      const targetH = pose === "howl" ? 210 : pose === "punch" ? 186 : 198;
-      const drawW = (img.naturalWidth / img.naturalHeight) * targetH;
-      const pivotX = pose === "punch" ? 0.37 : 0.48;
-      const airFade = Math.max(0, 1 - (this.groundY - w.y) / 220);
-      if (airFade > 0.05) {
-        ctx.save();
-        ctx.beginPath();
-        ctx.rect(-200, this.groundY + 2, this.vw + 400, this.vh - this.groundY);
-        ctx.clip();
-        ctx.translate(w.x, this.groundY + (this.groundY - w.y) * 0.35 + 4);
-        ctx.scale(w.facing * w.sqX, -0.34 * w.sqY);
-        ctx.globalAlpha = 0.14 * airFade;
-        ctx.drawImage(img, -drawW * pivotX, -targetH + 8, drawW, targetH);
-        ctx.restore();
-      }
-    }
   }
 
   private drawBossRunes(ctx: CanvasRenderingContext2D) {
@@ -2879,13 +3065,13 @@ export class SilverfangGame {
         ctx.save();
         ctx.globalCompositeOperation = "lighter";
         ctx.strokeStyle = `rgba(244, 63, 94, ${(0.45 + p * 0.5).toFixed(2)})`;
-        ctx.lineWidth = 2.5;
+        ctx.lineWidth = 2.6;
         ctx.beginPath();
-        ctx.ellipse(r.x, this.groundY + 4, r.radius, r.radius * 0.24, 0, 0, Math.PI * 2);
+        ctx.ellipse(r.x, this.groundY + 4, r.radius, r.radius * 0.22, 0, 0, Math.PI * 2);
         ctx.stroke();
-        ctx.fillStyle = `rgba(244, 63, 94, ${(0.12 + p * 0.28).toFixed(2)})`;
+        ctx.fillStyle = `rgba(244, 63, 94, ${(0.12 + p * 0.3).toFixed(2)})`;
         ctx.beginPath();
-        ctx.ellipse(r.x, this.groundY + 4, r.radius * p, r.radius * 0.24 * p, 0, 0, Math.PI * 2);
+        ctx.ellipse(r.x, this.groundY + 4, r.radius * p, r.radius * 0.22 * p, 0, 0, Math.PI * 2);
         ctx.fill();
         ctx.restore();
       } else {
@@ -2895,12 +3081,12 @@ export class SilverfangGame {
         ctx.globalCompositeOperation = "lighter";
         const g = ctx.createLinearGradient(r.x - r.radius, 0, r.x + r.radius, 0);
         g.addColorStop(0, "rgba(244, 63, 94, 0)");
-        g.addColorStop(0.35, `rgba(244, 63, 94, ${(0.55 * a).toFixed(2)})`);
-        g.addColorStop(0.5, `rgba(255, 228, 230, ${(0.9 * a).toFixed(2)})`);
-        g.addColorStop(0.65, `rgba(244, 63, 94, ${(0.55 * a).toFixed(2)})`);
+        g.addColorStop(0.35, `rgba(244, 63, 94, ${(0.6 * a).toFixed(2)})`);
+        g.addColorStop(0.5, `rgba(255, 228, 230, ${(0.95 * a).toFixed(2)})`);
+        g.addColorStop(0.65, `rgba(244, 63, 94, ${(0.6 * a).toFixed(2)})`);
         g.addColorStop(1, "rgba(244, 63, 94, 0)");
         ctx.fillStyle = g;
-        ctx.fillRect(r.x - r.radius, this.groundY - 460, r.radius * 2, 468);
+        ctx.fillRect(r.x - r.radius, this.groundY - 480, r.radius * 2, 488);
         ctx.restore();
       }
     }
@@ -2911,20 +3097,20 @@ export class SilverfangGame {
     ctx.translate(x, y);
     ctx.globalCompositeOperation = "lighter";
     ctx.globalAlpha = Math.min(1, alpha);
-    const r = 68;
+    const r = 70;
     ctx.beginPath();
     for (let i = 0; i < 6; i++) {
-      const a = (i / 6) * Math.PI * 2 + this.time * 2.4;
+      const a = (i / 6) * Math.PI * 2 + this.time * 2.5;
       const px = Math.cos(a) * r;
       const py = Math.sin(a) * r;
       if (i === 0) ctx.moveTo(px, py);
       else ctx.lineTo(px, py);
     }
     ctx.closePath();
-    ctx.fillStyle = "rgba(56, 189, 248, 0.22)";
+    ctx.fillStyle = "rgba(56, 189, 248, 0.25)";
     ctx.fill();
     ctx.strokeStyle = "#e0f2fe";
-    ctx.lineWidth = 3;
+    ctx.lineWidth = 3.2;
     ctx.stroke();
     ctx.restore();
   }
@@ -2935,9 +3121,9 @@ export class SilverfangGame {
       ctx.save();
       ctx.translate(p.x, p.y);
       ctx.rotate(p.phase);
-      ctx.fillStyle = p.depth > 0.9 ? "rgba(224, 242, 254, 0.65)" : "rgba(186, 230, 253, 0.35)";
+      ctx.fillStyle = p.depth > 0.9 ? "rgba(224, 242, 254, 0.72)" : "rgba(186, 230, 253, 0.36)";
       ctx.beginPath();
-      ctx.ellipse(0, 0, p.size, p.size * 0.45, 0, 0, Math.PI * 2);
+      ctx.ellipse(0, 0, p.size, p.size * 0.44, 0, 0, Math.PI * 2);
       ctx.fill();
       ctx.restore();
     }
@@ -2947,11 +3133,11 @@ export class SilverfangGame {
   private drawAnimeSpeedLines(ctx: CanvasRenderingContext2D, vw: number, vh: number, alpha: number) {
     ctx.save();
     ctx.globalCompositeOperation = "lighter";
-    ctx.strokeStyle = `rgba(224, 242, 254, ${(alpha * 0.35).toFixed(3)})`;
+    ctx.strokeStyle = `rgba(224, 242, 254, ${(alpha * 0.38).toFixed(3)})`;
     const cx = vw * 0.5;
     const cy = vh * 0.5;
     const maxR = Math.hypot(cx, cy) * 1.1;
-    const innerR = Math.min(vw, vh) * 0.34;
+    const innerR = Math.min(vw, vh) * 0.35;
     for (let i = 0; i < 36; i++) {
       const a = (i / 36) * Math.PI * 2 + Math.sin(this.time * 40 + i) * 0.04;
       const r0 = innerR + ((i * 37) % 90);
@@ -2964,16 +3150,9 @@ export class SilverfangGame {
     ctx.restore();
   }
 
-  private drawShadow(
-    ctx: CanvasRenderingContext2D,
-    x: number,
-    y: number,
-    rx: number,
-    ry: number,
-    alpha: number
-  ) {
+  private drawShadow(ctx: CanvasRenderingContext2D, x: number, y: number, rx: number, ry: number, alpha: number) {
     ctx.save();
-    ctx.globalAlpha = Math.max(0, alpha * 0.56);
+    ctx.globalAlpha = Math.max(0, alpha * 0.62);
     ctx.fillStyle = "#020617";
     ctx.beginPath();
     ctx.ellipse(x, y + 4, rx, ry, 0, 0, Math.PI * 2);
@@ -2981,126 +3160,13 @@ export class SilverfangGame {
     ctx.restore();
   }
 
-  private drawWolfSprite(
-    ctx: CanvasRenderingContext2D,
-    x: number,
-    y: number,
-    facing: 1 | -1,
-    pose: "idle" | "punch" | "howl",
-    scaleX: number,
-    scaleY: number,
-    rot: number,
-    alpha: number,
-    ghost: boolean,
-    tint: "silver" | "cyan" | "gold"
-  ) {
-    const img =
-      pose === "howl" ? this.imgWolfHowl : pose === "punch" ? this.imgWolfPunch : this.imgWolfIdle;
-    if (!img.complete || img.naturalWidth === 0) return;
-
-    const targetH = pose === "howl" ? 210 : pose === "punch" ? 186 : 198;
-    const drawW = (img.naturalWidth / img.naturalHeight) * targetH;
-    const drawH = targetH;
-    const pivotX = pose === "punch" ? 0.37 : 0.48;
-
-    if (!ghost && (this.dragon.active || this.wolf.howlLockTimer > 0 || this.wolf.soul >= 100)) {
-      ctx.save();
-      ctx.globalCompositeOperation = "lighter";
-      const boost = this.wolf.howlLockTimer > 0 ? 0.46 : this.dragon.active ? 0.3 : 0.16;
-      const ag = ctx.createRadialGradient(x, y - 98, 12, x, y - 98, 124);
-      ag.addColorStop(0, `rgba(224, 242, 254, ${boost.toFixed(3)})`);
-      ag.addColorStop(0.55, `rgba(56, 189, 248, ${(boost * 0.45).toFixed(3)})`);
-      ag.addColorStop(1, "rgba(56, 189, 248, 0)");
-      ctx.fillStyle = ag;
-      ctx.beginPath();
-      ctx.arc(x, y - 98, 124, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
-    }
-
-    ctx.save();
-    ctx.translate(x, y);
-    ctx.rotate(rot);
-    ctx.scale(facing * scaleX, scaleY);
-    ctx.globalAlpha = ghost ? alpha * 0.7 : alpha;
-    if (ghost) {
-      ctx.globalCompositeOperation = "lighter";
-      ctx.globalAlpha = alpha * (tint === "cyan" ? 0.78 : 0.52);
-    } else if (this.wolf.hitFlash > 0.12) {
-      ctx.filter = "brightness(1.88) saturate(1.25)";
-    }
-    ctx.drawImage(img, -drawW * pivotX, -drawH + 8, drawW, drawH);
-    ctx.restore();
-  }
-
-  private drawEnemy(ctx: CanvasRenderingContext2D, en: Enemy) {
-    if (!this.imgEnemy.complete || this.imgEnemy.naturalWidth === 0) return;
-    const targetH = 192 * en.scale;
-    const drawW = (this.imgEnemy.naturalWidth / this.imgEnemy.naturalHeight) * targetH;
-    const drawH = targetH;
-    const walkBob = !en.dead && Math.abs(en.vx) > 25 && en.y >= this.groundY - 2 ? Math.abs(Math.sin(en.stridePhase)) * -6 : 0;
-
-    // Readable Crimson Wind-up Telegraph Aura + Sekiro-style Glint Star (`✦`)!
-    if (!en.dead && en.attackState === "windup") {
-      const windFrac = 1 - Math.max(0, en.stateTimer / Math.max(0.01, en.stateDur));
-      ctx.save();
-      ctx.globalCompositeOperation = "lighter";
-      const tg = ctx.createRadialGradient(en.x, en.y - 96 * en.scale, 10, en.x, en.y - 96 * en.scale, 112 * en.scale);
-      tg.addColorStop(0, `rgba(251, 113, 133, ${(0.35 + windFrac * 0.35).toFixed(2)})`);
-      tg.addColorStop(0.55, "rgba(244, 63, 94, 0.2)");
-      tg.addColorStop(1, "rgba(244, 63, 94, 0)");
-      ctx.fillStyle = tg;
-      ctx.beginPath();
-      ctx.arc(en.x, en.y - 96 * en.scale, 112 * en.scale, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Sharp 4-point crimson parry/dodge timing flash star!
-      const gx = en.x + en.facing * 26 * en.scale;
-      const gy = en.y - 146 * en.scale;
-      const sr = (14 + windFrac * 24) * en.scale;
-      ctx.fillStyle = windFrac > 0.65 ? "#ffffff" : "#fda4af";
-      ctx.beginPath();
-      ctx.moveTo(gx, gy - sr);
-      ctx.lineTo(gx + sr * 0.2, gy - sr * 0.2);
-      ctx.lineTo(gx + sr, gy);
-      ctx.lineTo(gx + sr * 0.2, gy + sr * 0.2);
-      ctx.lineTo(gx, gy + sr);
-      ctx.lineTo(gx - sr * 0.2, gy + sr * 0.2);
-      ctx.lineTo(gx - sr, gy);
-      ctx.lineTo(gx - sr * 0.2, gy - sr * 0.2);
-      ctx.closePath();
-      ctx.fill();
-      ctx.restore();
-    }
-
-    ctx.save();
-    ctx.translate(en.x, en.y + walkBob);
-    ctx.scale((en.facing === -1 ? 1 : -1) * en.squashX, en.squashY);
-    if (en.dead) {
-      ctx.globalAlpha = Math.max(0, en.deathTimer / 0.62);
-      ctx.rotate(0.48 * (1 - en.deathTimer / 0.62));
-    }
-    if (en.hitFlash > 0.1) {
-      ctx.filter = "brightness(2.05) contrast(1.08)";
-    }
-    ctx.drawImage(this.imgEnemy, -drawW * 0.5, -drawH + 10, drawW, drawH);
-    ctx.restore();
-
-    if (!en.dead && en.kind !== "boss" && en.hp < en.maxHp) {
-      const bw = 66 * en.scale;
-      const bx = en.x - bw * 0.5;
-      const by = en.y - drawH - 10;
-      ctx.fillStyle = "rgba(4, 9, 20, 0.85)";
-      ctx.fillRect(bx - 1, by - 1, bw + 2, 7);
-      ctx.fillStyle = "#f43f5e";
-      ctx.fillRect(bx, by, bw * (en.hp / en.maxHp), 5);
-    }
-  }
-
   private emitHud() {
     const boss = this.enemies.find((e) => e.kind === "boss" && !e.dead) ?? null;
     const totalDragonDur = 12.6;
+    const cdMul = this.getCdMul();
+    const dragonCombat = this.dragon.active && this.dragon.phase !== "titlePatrol";
     this.onHud({
+      mode: this.mode,
       hp: Math.round(this.wolf.hp),
       maxHp: this.wolf.maxHp,
       soul: Math.round(this.wolf.soul),
@@ -3110,21 +3176,17 @@ export class SilverfangGame {
       combo: this.combo,
       maxCombo: this.maxCombo,
       comboMoveName: this.comboMoveName,
-      dragonActive: this.dragon.active,
-      dragonTimeLeft: this.dragon.active ? Math.max(0, totalDragonDur - this.dragon.elapsed) : 0,
-      rushCooldownFrac: Math.min(1, this.wolf.rushCooldown / 1.25),
-      dashCooldownFrac: Math.min(1, this.wolf.dashCooldown / 0.45),
-      parryCooldownFrac: Math.min(1, this.wolf.parryCooldown / 0.65),
-      boss: boss ? { name: boss.name, hp: Math.round(boss.hp), maxHp: boss.maxHp } : null,
-      gameOver: this.gameOver,
+      dragonActive: dragonCombat,
+      dragonTimeLeft: dragonCombat ? Math.max(0, totalDragonDur - this.dragon.elapsed) : 0,
+      rushCooldownFrac: Math.min(1, this.wolf.rushCooldown / (1.25 * cdMul)),
+      dashCooldownFrac: Math.min(1, this.wolf.dashCooldown / (0.45 * cdMul)),
+      parryCooldownFrac: Math.min(1, this.wolf.parryCooldown / (0.62 * cdMul)),
+      boss: boss ? { name: boss.name, hp: Math.round(boss.hp), maxHp: boss.maxHp, enraged: boss.enraged } : null,
       paused: this.paused,
-      ultBannerVisible: this.dragon.active && this.dragon.elapsed < 1.65,
-      callout: this.callout
-        ? { text: this.callout.text, sub: this.callout.sub, tone: this.callout.tone }
-        : null,
-      waveBanner: this.waveBanner
-        ? { title: this.waveBanner.title, sub: this.waveBanner.sub, isBoss: this.waveBanner.isBoss }
-        : null,
+      ultBannerVisible: dragonCombat && this.dragon.elapsed < 1.65,
+      callout: this.callout ? { text: this.callout.text, sub: this.callout.sub, tone: this.callout.tone } : null,
+      waveBanner: this.waveBanner ? { title: this.waveBanner.title, sub: this.waveBanner.sub, isBoss: this.waveBanner.isBoss } : null,
+      relics: { ...this.relics },
     });
   }
 }
