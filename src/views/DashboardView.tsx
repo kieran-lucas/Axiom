@@ -34,7 +34,6 @@ import {
 import { ChronoDigits } from "@/components/ChronoDigits";
 import { SessionEditModal } from "@/components/SessionEditModal";
 import { DayInspectorDrawer } from "@/components/DayInspectorDrawer";
-import { summonAzureDragon } from "@/components/AzureDragonPet";
 import type {
   AnalyticsReport,
   DailyAnalyticsPoint,
@@ -1024,9 +1023,6 @@ export const DashboardView: React.FC = React.memo(() => {
     runTimerAction("stop", async () => {
       const [saved] = await api.timerStop(null, null);
       if (saved) {
-        if (saved.totalActiveMs >= 60_000) {
-          summonAzureDragon({ skill: "pearl_convergence", energized: true, withSound: false });
-        }
         notify(`Đã lưu phiên học ${formatDurationCompact(saved.totalActiveMs)}`, "accent", {
           label: "Hoàn tác",
           onClick: async () => {

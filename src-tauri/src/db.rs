@@ -308,6 +308,25 @@ impl Database {
             );
         }
 
+        // One-time default enablement for launch-on-Windows-startup (opens visibly on boot)
+        let migrated_autostart: Option<String> = self
+            .conn
+            .query_row("SELECT value FROM meta WHERE key = 'autostart_default_v1'", [], |r| r.get(0))
+            .optional()
+            .unwrap_or(None);
+        if migrated_autostart.is_none() {
+            if let Ok(mut cfg) = self.get_settings() {
+                cfg.autostart_enabled = true;
+                cfg.autostart_minimized = false;
+                cfg.dragon_companion_enabled = false;
+                let _ = self.save_settings(&cfg);
+            }
+            let _ = self.conn.execute(
+                "INSERT OR REPLACE INTO meta (key, value) VALUES ('autostart_default_v1', '1')",
+                [],
+            );
+        }
+
         self.conn
             .execute(
                 "INSERT OR REPLACE INTO meta (key, value) VALUES ('schema_version', ?1)",

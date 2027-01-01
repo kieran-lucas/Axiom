@@ -13,11 +13,11 @@ use parking_lot::Mutex;
 use std::sync::Arc;
 use std::time::Duration;
 use tauri::image::Image;
-use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
+use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::window::{Color, ProgressBarState, ProgressBarStatus};
 use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, WindowEvent};
-use tauri_plugin_autostart::MacosLauncher;
+use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 use win_system::PowerEvent;
 
@@ -283,22 +283,34 @@ pub fn reregister_shortcuts(app: &AppHandle, settings: &AppSettings) -> Vec<Stri
     warnings
 }
 
-fn setup_tray(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
+fn setup_tray(app: &AppHandle, autostart_enabled: bool) -> Result<(), Box<dyn std::error::Error>> {
     let toggle_i = MenuItem::with_id(app, "tray_toggle", "Bắt đầu / Tạm dừng học", true, None::<&str>)?;
     let stop_i = MenuItem::with_id(app, "tray_stop", "Kết thúc & lưu phiên", true, None::<&str>)?;
     let sep1 = PredefinedMenuItem::separator(app)?;
     let mini_i = MenuItem::with_id(app, "tray_mini", "Cửa sổ Mini nổi", true, None::<&str>)?;
     let open_i = MenuItem::with_id(app, "tray_open", "Mở Axiom", true, None::<&str>)?;
+    let autostart_i = CheckMenuItem::with_id(
+        app,
+        "tray_autostart",
+        "Mở cùng Windows",
+        true,
+        autostart_enabled,
+        None::<&str>,
+    )?;
     let sep2 = PredefinedMenuItem::separator(app)?;
     let quit_i = MenuItem::with_id(app, "tray_quit", "Thoát hoàn toàn", true, None::<&str>)?;
 
-    let menu = Menu::with_items(app, &[&toggle_i, &stop_i, &sep1, &mini_i, &open_i, &sep2, &quit_i])?;
+    let menu = Menu::with_items(
+        app,
+        &[&toggle_i, &stop_i, &sep1, &mini_i, &open_i, &autostart_i, &sep2, &quit_i],
+    )?;
 
+    let autostart_item_for_cb = autostart_i.clone();
     let mut builder = TrayIconBuilder::with_id("axiom-tray")
         .menu(&menu)
         .tooltip("Axiom — Personal Study & Performance OS")
         .show_menu_on_left_click(false)
-        .on_menu_event(|app_handle, event| match event.id.as_ref() {
+        .on_menu_event(move |app_handle, event| match event.id.as_ref() {
             "tray_toggle" => {
                 let state = app_handle.state::<AppState>();
                 let snap = {
@@ -331,6 +343,25 @@ fn setup_tray(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
                     let _ = win.show();
                     let _ = win.set_focus();
                 }
+            }
+            "tray_autostart" => {
+                let state = app_handle.state::<AppState>();
+                let next_enabled = {
+                    let db = state.db.lock();
+                    let mut cfg = db.get_settings().unwrap_or_default();
+                    cfg.autostart_enabled = !cfg.autostart_enabled;
+                    cfg.autostart_minimized = false;
+                    let _ = db.save_settings(&cfg);
+                    cfg.autostart_enabled
+                };
+                let autolaunch = app_handle.autolaunch();
+                if next_enabled {
+                    let _ = autolaunch.enable();
+                } else {
+                    let _ = autolaunch.disable();
+                }
+                let _ = autostart_item_for_cb.set_checked(next_enabled);
+                let _ = app_handle.emit("axiom://data-changed", time_util::now_utc_ms());
             }
             "tray_quit" => {
                 let state = app_handle.state::<AppState>();
@@ -492,9 +523,16 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .setup(move |app| {
             let handle = app.handle().clone();
-            setup_tray(&handle)?;
+            setup_tray(&handle, initial_settings.autostart_enabled)?;
             if let Some(ref s) = initial_snap {
                 update_tray_tooltip(&handle, s);
+            }
+            // Enforce Windows startup registration according to settings (default: enabled)
+            let autolaunch = handle.autolaunch();
+            if initial_settings.autostart_enabled {
+                let _ = autolaunch.enable();
+            } else {
+                let _ = autolaunch.disable();
             }
             let _ = reregister_shortcuts(&handle, &initial_settings);
             spawn_background_services(handle.clone());
