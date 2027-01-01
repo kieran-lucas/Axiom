@@ -1368,9 +1368,16 @@ export const DashboardView: React.FC = React.memo(() => {
                         : "none",
                   }}
                 >
+                  {isRunning && liveEval.progressRatio > 0.02 && (
+                    <span className="absolute inset-0 overflow-hidden rounded-full pointer-events-none">
+                      <span className="ax-gauge-flow" />
+                    </span>
+                  )}
                   {liveEval.progressRatio > 0.005 && (
                     <span
-                      className="absolute right-0 top-1/2 -translate-y-1/2 translate-x-1/2 w-2.5 h-2.5 rounded-full"
+                      className={`absolute right-0 top-1/2 -translate-y-1/2 translate-x-1/2 w-2.5 h-2.5 rounded-full ${
+                        isRunning ? "animate-axiom-breathe" : ""
+                      }`}
                       style={{
                         background: liveEval.currentTierColor,
                         boxShadow: `0 0 0 2px var(--bg-canvas), 0 0 10px ${liveEval.currentTierColor}`,
