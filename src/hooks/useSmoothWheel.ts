@@ -1,10 +1,11 @@
 import { useEffect } from "react";
+import { markScrollingActive } from "@/lib/aaaFx";
 
 /**
- * Silky 120Hz critically-damped smooth wheel driver for discrete Windows mouse wheels.
- * - Precision touchpads / small smooth deltas (< 36px) & pinch-zoom pass natively untouched.
- * - Instantaneously interruptible on direction reversal, scrollbar drag, or programmatic scroll.
- * - Zero React re-renders; respects prefers-reduced-motion.
+ * Critically-damped 2nd-order spring smooth-wheel driver for discrete Windows mouse wheels.
+ * - Zero abrupt velocity jump on notch start, natural rhythmic momentum, silky settling tail.
+ * - Instantaneous 0ms direction reversal and native passthrough for Precision Touchpads & scrollbars.
+ * - Zero forced layout reads during scroll; signals aaaFx to suppress pointer spotlight mid-scroll.
  */
 export function useSmoothWheel(
   ref: React.RefObject<HTMLElement | null>,
@@ -19,37 +20,65 @@ export function useSmoothWheel(
     let active = false;
     let targetY = el.scrollTop;
     let currentY = el.scrollTop;
+    let velocity = 0;
+    let lastWritten = Math.round(el.scrollTop);
     let lastTs = 0;
     let programmatic = false;
+    let maxScrollCached = Math.max(0, el.scrollHeight - el.clientHeight);
 
-    const clamp = (y: number) => {
-      const maxScroll = Math.max(0, el.scrollHeight - el.clientHeight);
-      return Math.max(0, Math.min(maxScroll, y));
+    const refreshBounds = () => {
+      maxScrollCached = Math.max(0, el.scrollHeight - el.clientHeight);
     };
+    const ro = new ResizeObserver(refreshBounds);
+    ro.observe(el);
+
+    const clamp = (y: number) => Math.max(0, Math.min(maxScrollCached, y));
+
+    // Critically damped spring (omega = 17.5 rad/s -> crisp, rhythmic, zero bounce/overshoot!)
+    const OMEGA = 17.5;
 
     const tick = (now: number) => {
-      const dt = Math.min(0.05, Math.max(0.001, (now - lastTs) / 1000));
+      const dt = Math.min(0.033, Math.max(0.001, (now - lastTs) / 1000));
       lastTs = now;
 
-      // Critically smooth exponential approach (~16.5/s -> snappy, zero sluggish lag, silky tail)
-      const alpha = 1 - Math.exp(-dt * 16.5);
-      currentY += (targetY - currentY) * alpha;
+      const x = currentY - targetY;
+      const expTerm = Math.exp(-OMEGA * dt);
+      const nextX = (x + (velocity + OMEGA * x) * dt) * expTerm;
+      velocity = (velocity - OMEGA * (velocity + OMEGA * x) * dt) * expTerm;
+      currentY = targetY + nextX;
 
-      if (Math.abs(targetY - currentY) < 0.45) {
+      if (currentY <= 0) {
+        currentY = 0;
+        velocity = 0;
+        targetY = 0;
+      } else if (currentY >= maxScrollCached) {
+        currentY = maxScrollCached;
+        velocity = 0;
+        targetY = maxScrollCached;
+      }
+
+      if (Math.abs(targetY - currentY) < 0.35 && Math.abs(velocity) < 6) {
         currentY = targetY;
+        velocity = 0;
         programmatic = true;
         el.scrollTop = currentY;
         programmatic = false;
+        lastWritten = Math.round(currentY);
         onScrollTop?.(currentY);
         active = false;
         rafId = 0;
         return;
       }
 
-      programmatic = true;
-      el.scrollTop = currentY;
-      programmatic = false;
-      onScrollTop?.(currentY);
+      const rounded = Math.round(currentY);
+      if (rounded !== lastWritten) {
+        programmatic = true;
+        el.scrollTop = currentY;
+        programmatic = false;
+        lastWritten = rounded;
+        onScrollTop?.(currentY);
+      }
+
       rafId = window.requestAnimationFrame(tick);
     };
 
@@ -57,7 +86,7 @@ export function useSmoothWheel(
       if (reducedMotion || e.ctrlKey || e.metaKey || e.shiftKey) return;
       if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
 
-      // Do not hijack scroll inside nested scrollable panels (check height BEFORE getComputedStyle!)
+      // Pass through inside nested scrollable containers (check scrollHeight BEFORE getComputedStyle!)
       let node = e.target as HTMLElement | null;
       while (node && node !== el) {
         if (node.scrollHeight > node.clientHeight + 2) {
@@ -72,37 +101,42 @@ export function useSmoothWheel(
         node = node.parentElement;
       }
 
-      // Normalize delta to pixels
       let deltaPx = e.deltaY;
-      if (e.deltaMode === 1) deltaPx *= 32;
+      if (e.deltaMode === 1) deltaPx *= 34;
       else if (e.deltaMode === 2) deltaPx *= el.clientHeight * 0.85;
 
-      // Let high-precision touchpads (small continuous sub-36px deltas) glide natively at 120Hz
+      // Let high-precision touchpads (continuous sub-36px deltas) glide natively at full hardware Hz
       if (e.deltaMode === 0 && Math.abs(deltaPx) < 36) {
         if (active) {
           window.cancelAnimationFrame(rafId);
           rafId = 0;
           active = false;
+          velocity = 0;
         }
+        markScrollingActive();
         return;
       }
 
-      const maxScroll = Math.max(0, el.scrollHeight - el.clientHeight);
-      if (maxScroll <= 0) return;
+      refreshBounds();
+      if (maxScrollCached <= 0) return;
 
       e.preventDefault();
+      markScrollingActive();
 
       if (!active) {
         currentY = el.scrollTop;
         targetY = currentY;
+        velocity = 0;
+        lastWritten = Math.round(currentY);
       }
 
-      // Instant reversal responsiveness: snap target to current position when user flips direction
+      // Instantaneous reversal: arrest opposite momentum immediately when user flips direction
       if ((deltaPx > 0 && targetY < currentY) || (deltaPx < 0 && targetY > currentY)) {
         targetY = currentY;
+        velocity *= 0.15;
       }
 
-      targetY = clamp(targetY + deltaPx * 0.92);
+      targetY = clamp(targetY + deltaPx * 1.04);
 
       if (!active) {
         active = true;
@@ -113,14 +147,16 @@ export function useSmoothWheel(
 
     const onNativeScroll = () => {
       if (programmatic) return;
-      // Sync immediately if user drags scrollbar thumb or uses keyboard / touchpad
+      markScrollingActive();
       if (active) {
         window.cancelAnimationFrame(rafId);
         rafId = 0;
         active = false;
+        velocity = 0;
       }
       currentY = el.scrollTop;
       targetY = currentY;
+      lastWritten = Math.round(currentY);
       onScrollTop?.(currentY);
     };
 
@@ -129,6 +165,7 @@ export function useSmoothWheel(
 
     return () => {
       if (rafId) window.cancelAnimationFrame(rafId);
+      ro.disconnect();
       el.removeEventListener("wheel", onWheel);
       el.removeEventListener("scroll", onNativeScroll);
     };

@@ -99,7 +99,7 @@ float opticalCaustic(vec2 p, float t) {
       }
     }
   }
-  return smoothstep(0.22, 0.0, sqrt(d2) - sqrt(d1));
+  return smoothstep(0.30, 0.02, sqrt(d2) - sqrt(d1));
 }
 
 vec4 blendOver(vec4 dst, vec4 src) {
@@ -260,17 +260,18 @@ vec4 relightWaterFast(
   vec3 sssTint = mix(vec3(0.14, 0.74, 1.00), vec3(0.20, 0.84, 1.00), uThemeLight);
   vec3 troughTint = mix(vec3(0.025, 0.08, 0.21), vec3(0.06, 0.26, 0.54), uThemeLight);
 
-  float sssPower = clamp(crestLight * mix(0.50, 0.80, energy) + sunShaft * 0.36, 0.0, 1.0);
-  col = mix(col, col + sssTint * 0.28, sssPower * isWaterBody);
-  col = mix(col, mix(col, troughTint, 0.42), troughShade * isWaterBody * 0.55);
+  float sssPower = clamp(crestLight * mix(0.30, 0.48, energy) + sunShaft * 0.20, 0.0, 1.0);
+  col = mix(col, col + sssTint * 0.16, sssPower * isWaterBody);
+  col = mix(col, mix(col, troughTint, 0.34), troughShade * isWaterBody * 0.46);
 
-  vec3 causCol = mix(vec3(0.36, 0.88, 1.00), vec3(0.76, 0.97, 1.00), uThemeLight);
-  col += causCol * sharedCaus * isWaterBody * mix(0.16, 0.28, energy) * (0.55 + 0.50 * sunShaft) * mix(0.45, 1.0, depthT);
+  // Subtle, whisper-soft refracted water sheen (toned down so no glossy "bubble" spots!)
+  vec3 causCol = mix(vec3(0.34, 0.84, 0.98), vec3(0.76, 0.96, 1.00), uThemeLight);
+  col += causCol * sharedCaus * isWaterBody * mix(0.045, 0.085, energy) * (0.60 + 0.40 * sunShaft) * mix(0.45, 1.0, depthT);
 
-  float slopeGlint = smoothstep(-0.15, 1.1, slope) * (0.50 + 0.50 * crestLight);
-  float sweep = pow(0.5 + 0.5 * sin(uv.x * 8.6 + uv.y * 3.6 - t * 1.55 - depthT * 1.8), 3.0);
+  float slopeGlint = smoothstep(-0.15, 1.1, slope) * (0.45 + 0.55 * crestLight);
+  float sweep = pow(0.5 + 0.5 * sin(uv.x * 8.2 + uv.y * 3.4 - t * 1.40 - depthT * 1.8), 3.4);
   vec3 glintCol = mix(vec3(0.72, 0.96, 1.00), vec3(1.00, 1.00, 1.00), uThemeLight);
-  col += glintCol * isFoamCrest * (0.06 + 0.14 * slopeGlint * sweep + 0.10 * sunShaft) * mix(0.75, 1.15, energy);
+  col += glintCol * isFoamCrest * (0.03 + 0.08 * slopeGlint * sweep + 0.05 * sunShaft) * mix(0.75, 1.08, energy);
 
   return vec4(clamp(col, 0.0, 1.0), base.a);
 }
@@ -660,7 +661,7 @@ export const FlowingWaterCanvas: React.FC<FlowingWaterCanvasProps> = React.memo(
 
       window.addEventListener("pointermove", onPointerMove, { passive: true });
 
-      const MAX_SPRAY = 46;
+      const MAX_SPRAY = 26;
       const droplets: SprayDroplet[] = [];
       for (let i = 0; i < MAX_SPRAY; i++) {
         const d = spawnSprayDroplet(cssW, cssH, runningRef.current ? 1 : 0);
@@ -695,8 +696,8 @@ export const FlowingWaterCanvas: React.FC<FlowingWaterCanvasProps> = React.memo(
         }
 
         if (!reducedMotion) {
-          animTime += dt * (0.95 + energy * 0.45);
-          scroll += dt * (0.032 + energy * 0.028);
+          animTime += dt * (0.90 + energy * 0.42);
+          scroll += dt * (0.028 + energy * 0.026);
         }
         if (surgeAgeRef.current < 10) {
           surgeAgeRef.current += dt;
@@ -728,12 +729,12 @@ export const FlowingWaterCanvas: React.FC<FlowingWaterCanvasProps> = React.memo(
 
             if (burstRequestRef.current) {
               burstRequestRef.current = false;
-              for (let i = 0; i < 16 && i < droplets.length; i++) {
+              for (let i = 0; i < 10 && i < droplets.length; i++) {
                 droplets[i] = spawnSprayDroplet(cssW, cssH, 1.0, true);
               }
             }
 
-            const activeCount = Math.round(28 + energy * (MAX_SPRAY - 28));
+            const activeCount = Math.round(14 + energy * (MAX_SPRAY - 14));
             const gravity = 78;
             fxCtx.lineCap = "round";
             const rgbBase = light ? "14, 165, 233" : "224, 242, 254";
@@ -763,8 +764,8 @@ export const FlowingWaterCanvas: React.FC<FlowingWaterCanvasProps> = React.memo(
               const cxDist = Math.abs(d.x / cssW - 0.5);
               const centerSoft = Math.min(1, Math.max(0.22, (cxDist - 0.1) * 3.5));
               const alpha =
-                d.alpha * fade * edgeFade * centerSoft * readyAlpha * (0.75 + energy * 0.32);
-              if (alpha < 0.025) continue;
+                d.alpha * fade * edgeFade * centerSoft * readyAlpha * (0.50 + energy * 0.25);
+              if (alpha < 0.02) continue;
 
               const speedMag = Math.hypot(d.vx, d.vy) || 1;
               const inv = 1 / speedMag;

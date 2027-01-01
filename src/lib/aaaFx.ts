@@ -3,6 +3,12 @@ export type UiSoundKind = "tap" | "start" | "pause" | "stop" | "check";
 let soundEnabled = true;
 let audioCtx: AudioContext | null = null;
 let installed = false;
+let scrollingUntil = 0;
+
+/** Called by scroll drivers to suppress pointer-spotlight DOMRect reads mid-scroll (zero reflow!). */
+export function markScrollingActive() {
+  scrollingUntil = performance.now() + 140;
+}
 
 export function setUiSoundEnabled(enabled: boolean) {
   soundEnabled = enabled;
@@ -131,6 +137,7 @@ export function installAaaInteractions() {
   document.addEventListener(
     "pointermove",
     (e) => {
+      if (performance.now() < scrollingUntil) return;
       const target = (e.target as HTMLElement | null)?.closest?.(
         SPOTLIGHT_SELECTOR
       ) as HTMLElement | null;

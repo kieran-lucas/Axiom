@@ -75,7 +75,7 @@ interface MilestonesModalProps {
   onClose: () => void;
 }
 
-export const MilestonesModal: React.FC<MilestonesModalProps> = ({ open, onClose }) => {
+export const MilestonesModal: React.FC<MilestonesModalProps> = React.memo(({ open, onClose }) => {
   const { standards, dashboard } = useAppData();
   const { notify } = useUiShell();
   const [draft, setDraft] = useState<StandardDraft | null>(null);
@@ -555,4 +555,4 @@ export const MilestonesModal: React.FC<MilestonesModalProps> = ({ open, onClose 
       </div>
     </div>
   );
-};
+});

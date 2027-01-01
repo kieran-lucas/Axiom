@@ -19,13 +19,8 @@ function toDatetimeLocalValue(ms: number): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
-export const SessionEditModal: React.FC<SessionEditModalProps> = ({
-  open,
-  session,
-  defaultDate,
-  onClose,
-  onSaved,
-}) => {
+export const SessionEditModal: React.FC<SessionEditModalProps> = React.memo(
+  ({ open, session, defaultDate, onClose, onSaved }) => {
   const { notify } = useUiShell();
   const [startStr, setStartStr] = useState("");
   const [endStr, setEndStr] = useState("");
@@ -232,4 +227,4 @@ export const SessionEditModal: React.FC<SessionEditModalProps> = ({
       </form>
     </div>
   );
-};
+});

@@ -35,7 +35,7 @@ import {
 import { ChronoDigits } from "@/components/ChronoDigits";
 import { FlowingWaterCanvas } from "@/components/FlowingWaterCanvas";
 import { SessionEditModal } from "@/components/SessionEditModal";
-import { DayInspectorDrawer } from "@/components/DayInspectorDrawer";
+import { DayInspectorDrawer, prefetchDayDetail } from "@/components/DayInspectorDrawer";
 import type {
   AnalyticsReport,
   DailyAnalyticsPoint,
@@ -61,6 +61,7 @@ function cacheReport(key: string, val: AnalyticsReport) {
 interface DailyBarChartProps {
   dailyPoints: DailyAnalyticsPoint[];
   todayDate: string;
+  dataVersion: number;
   showMilestoneLines: boolean;
   topTierMinutes: number;
   visibleMilestoneTiers: EvaluationTier[];
@@ -71,6 +72,7 @@ const DailyBarChart: React.FC<DailyBarChartProps> = React.memo(
   ({
     dailyPoints,
     todayDate,
+    dataVersion,
     showMilestoneLines,
     topTierMinutes,
     visibleMilestoneTiers,
@@ -242,7 +244,10 @@ const DailyBarChart: React.FC<DailyBarChartProps> = React.memo(
             return (
               <g
                 key={pt.date}
-                onMouseEnter={() => setHoveredIdx(idx)}
+                onMouseEnter={() => {
+                  setHoveredIdx(idx);
+                  prefetchDayDetail(pt.date, dataVersion);
+                }}
                 onClick={() => onInspectDate(pt.date)}
                 className="cursor-pointer"
               >
@@ -691,6 +696,7 @@ const DailyHoursSection: React.FC<DailyHoursSectionProps> = React.memo(
           <DailyBarChart
             dailyPoints={dailyPoints}
             todayDate={todayDate}
+            dataVersion={dataVersion}
             showMilestoneLines={showMilestoneLines}
             topTierMinutes={topTierMinutes}
             visibleMilestoneTiers={visibleMilestoneTiers}
@@ -728,6 +734,7 @@ const DailyHoursSection: React.FC<DailyHoursSectionProps> = React.memo(
                   <button
                     key={day.date}
                     type="button"
+                    onMouseEnter={() => prefetchDayDetail(day.date, dataVersion)}
                     onClick={() => onInspectDate(day.date)}
                     className="w-full py-2.5 px-2.5 rounded-lg hover:bg-[var(--bg-hover)] active:scale-[0.994] transition-all flex items-center gap-4 text-left cursor-pointer"
                   >
@@ -1159,6 +1166,7 @@ export const DashboardView: React.FC = React.memo(() => {
           height: focusMode ? "100%" : "610px",
           zIndex: 0,
           contain: "strict",
+          transform: "translateZ(0)",
         }}
       >
         <FlowingWaterCanvas
