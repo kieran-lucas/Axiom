@@ -354,8 +354,8 @@ fn setup_tray(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     let mut icon_paused: Option<Image<'static>> = None;
     if let Some(icon) = app.default_window_icon() {
         let owned = Image::new_owned(icon.rgba().to_vec(), icon.width(), icon.height());
-        icon_running = Some(badge_icon(&owned, [242, 184, 87])); // Luminous warm brass active beacon
-        icon_paused = Some(badge_icon(&owned, [168, 178, 198])); // Subtle silver pause dot
+        icon_running = Some(badge_icon(&owned, [86, 204, 242])); // Luminous Water-Breathing sky-cyan beacon
+        icon_paused = Some(badge_icon(&owned, [148, 178, 210])); // Mist-silver pause dot
         icon_idle = Some(owned.clone());
         builder = builder.icon(owned);
     }

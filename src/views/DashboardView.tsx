@@ -1050,13 +1050,13 @@ export const DashboardView: React.FC = () => {
                         <span
                           className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full"
                           style={{
-                            background: `${parsedQuickTask.subjectColor ?? "#E5A94C"}20`,
+                            background: `${parsedQuickTask.subjectColor ?? "#38BDF8"}20`,
                             color: "var(--text-primary)",
                           }}
                         >
                           <span
                             className="w-1.5 h-1.5 rounded-full"
-                            style={{ background: parsedQuickTask.subjectColor ?? "#E5A94C" }}
+                            style={{ background: parsedQuickTask.subjectColor ?? "#38BDF8" }}
                           />
                           {parsedQuickTask.subjectName}
                         </span>

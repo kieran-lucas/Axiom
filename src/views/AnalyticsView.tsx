@@ -137,7 +137,7 @@ export const AnalyticsView: React.FC = () => {
         plannedMs,
         restMs,
         tierName: `${metCount}/${chunk.length} ngày đạt mục tiêu`,
-        tierColor: metCount >= Math.ceil(chunk.length / 2) ? "#E5A94C" : "#5A94D6",
+        tierColor: metCount >= Math.ceil(chunk.length / 2) ? "#0EA5E9" : "#38BDF8",
         quality: null,
         avgMs: studyMs,
       });

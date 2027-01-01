@@ -71,11 +71,11 @@ function emptyDraft(): StandardDraft {
     dailyRestTargetMinutes: "60",
     minQualityForTopTier: "",
     tiers: [
-      { id: null, name: "Dưới mục tiêu", hours: "0", minutes: "0", color: "#717580", isTargetMet: false },
-      { id: null, name: "Tạm chấp nhận", hours: "4", minutes: "0", color: "#D49B4B", isTargetMet: true },
-      { id: null, name: "Ổn", hours: "6", minutes: "0", color: "#5B9E87", isTargetMet: true },
-      { id: null, name: "Tốt", hours: "8", minutes: "0", color: "#5A94D6", isTargetMet: true },
-      { id: null, name: "Rất tốt", hours: "10", minutes: "0", color: "#E5A94C", isTargetMet: true },
+      { id: null, name: "Dưới mục tiêu", hours: "0", minutes: "0", color: "#94A3B8", isTargetMet: false },
+      { id: null, name: "Tạm chấp nhận", hours: "4", minutes: "0", color: "#7DD3FC", isTargetMet: true },
+      { id: null, name: "Ổn", hours: "6", minutes: "0", color: "#38BDF8", isTargetMet: true },
+      { id: null, name: "Tốt", hours: "8", minutes: "0", color: "#0EA5E9", isTargetMet: true },
+      { id: null, name: "Rất tốt", hours: "10", minutes: "0", color: "#0284C7", isTargetMet: true },
     ],
   };
 }

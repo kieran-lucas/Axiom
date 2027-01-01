@@ -78,12 +78,12 @@ const MiniHudApp: React.FC = () => {
         style={{
           background:
             theme === "dark"
-              ? "linear-gradient(180deg, rgba(36, 41, 52, 0.96) 0%, rgba(23, 26, 33, 0.97) 100%)"
-              : "linear-gradient(180deg, rgba(255, 255, 255, 0.97) 0%, rgba(244, 242, 236, 0.98) 100%)",
+              ? "linear-gradient(180deg, rgba(25, 38, 56, 0.96) 0%, rgba(15, 23, 34, 0.97) 100%)"
+              : "linear-gradient(180deg, rgba(255, 255, 255, 0.97) 0%, rgba(236, 246, 254, 0.98) 100%)",
           border: `1px solid ${isRunning ? "var(--accent-border)" : "var(--border-subtle)"}`,
           boxShadow: isRunning
-            ? "inset 0 1px 0 rgba(255,255,255,0.14), 0 10px 28px rgba(0, 0, 0, 0.44), 0 0 16px var(--accent-glow)"
-            : "inset 0 1px 0 rgba(255,255,255,0.1), 0 8px 24px rgba(0, 0, 0, 0.36)",
+            ? "inset 0 1px 0 rgba(186,230,253,0.22), 0 10px 28px rgba(4, 20, 42, 0.4), 0 0 18px var(--accent-glow)"
+            : "inset 0 1px 0 rgba(186,230,253,0.14), 0 8px 24px rgba(4, 20, 42, 0.28)",
         }}
       >
         {/* Drag handle region */}

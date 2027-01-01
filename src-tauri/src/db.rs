@@ -213,7 +213,7 @@ impl Database {
                     title TEXT NOT NULL,
                     target_date TEXT NOT NULL,
                     subject_id TEXT REFERENCES subjects(id) ON DELETE SET NULL,
-                    color TEXT NOT NULL DEFAULT '#E5A94C',
+                    color TEXT NOT NULL DEFAULT '#38BDF8',
                     pinned INTEGER NOT NULL DEFAULT 1,
                     note TEXT NOT NULL DEFAULT '',
                     created_at_ms INTEGER NOT NULL
@@ -260,6 +260,32 @@ impl Database {
             .conn
             .execute("ALTER TABLE active_timer_state ADD COLUMN note TEXT NOT NULL DEFAULT ''", []);
 
+        // One-time palette refresh for untouched default seeded tiers -> KNY Light-Blue Water spectrum
+        let migrated_kny: Option<String> = self
+            .conn
+            .query_row("SELECT value FROM meta WHERE key = 'palette_kny_blue_v1'", [], |r| r.get(0))
+            .optional()
+            .unwrap_or(None);
+        if migrated_kny.is_none() {
+            let swaps = [
+                ("#717580", "#94A3B8"),
+                ("#D49B4B", "#7DD3FC"),
+                ("#5B9E87", "#38BDF8"),
+                ("#5A94D6", "#0EA5E9"),
+                ("#E5A94C", "#0284C7"),
+            ];
+            for (old_c, new_c) in swaps {
+                let _ = self.conn.execute(
+                    "UPDATE evaluation_tiers SET color = ?1 WHERE color = ?2 AND (id LIKE 'tier-sem-%' OR id LIKE 'tier-sp-%')",
+                    params![new_c, old_c],
+                );
+            }
+            let _ = self.conn.execute(
+                "INSERT OR REPLACE INTO meta (key, value) VALUES ('palette_kny_blue_v1', '1')",
+                [],
+            );
+        }
+
         self.conn
             .execute(
                 "INSERT OR REPLACE INTO meta (key, value) VALUES ('schema_version', ?1)",
@@ -286,12 +312,12 @@ impl Database {
 
         let now = time_util::now_utc_ms();
 
-        // Starter subjects (muted mineral tones, fully editable/deletable)
+        // Starter subjects (KNY Water-Breathing serene sky/mist/wisteria palette)
         let starter_subjects = [
-            ("subj-math", "Toán & Tư duy định lượng", "#E5A94C", Some(600i64), 0i64),
-            ("subj-cs", "Khoa học Máy tính", "#5A94D6", Some(600i64), 1i64),
-            ("subj-lang", "Ngoại ngữ & Đọc học thuật", "#5B9E87", Some(300i64), 2i64),
-            ("subj-research", "Nghiên cứu & Dự án", "#B87E9C", Some(420i64), 3i64),
+            ("subj-math", "Toán & Tư duy định lượng", "#38BDF8", Some(600i64), 0i64),
+            ("subj-cs", "Khoa học Máy tính", "#0EA5E9", Some(600i64), 1i64),
+            ("subj-lang", "Ngoại ngữ & Đọc học thuật", "#2DD4BF", Some(300i64), 2i64),
+            ("subj-research", "Nghiên cứu & Dự án", "#818CF8", Some(420i64), 3i64),
         ];
 
         for (id, name, color, goal, order) in starter_subjects {
@@ -321,11 +347,11 @@ impl Database {
             .map_err(|e| e.to_string())?;
 
         let sem_tiers = [
-            ("tier-sem-0", "Dưới mục tiêu", 0i64, "#717580", 0i64, 0i32),
-            ("tier-sem-1", "Khởi động", 180i64, "#D49B4B", 1i64, 0i32),
-            ("tier-sem-2", "Ổn định", 360i64, "#5B9E87", 2i64, 1i32),
-            ("tier-sem-3", "Tốt", 480i64, "#5A94D6", 3i64, 1i32),
-            ("tier-sem-4", "Xuất sắc", 600i64, "#E5A94C", 4i64, 1i32),
+            ("tier-sem-0", "Dưới mục tiêu", 0i64, "#94A3B8", 0i64, 0i32),
+            ("tier-sem-1", "Khởi động", 180i64, "#7DD3FC", 1i64, 0i32),
+            ("tier-sem-2", "Ổn định", 360i64, "#38BDF8", 2i64, 1i32),
+            ("tier-sem-3", "Tốt", 480i64, "#0EA5E9", 3i64, 1i32),
+            ("tier-sem-4", "Xuất sắc", 600i64, "#0284C7", 4i64, 1i32),
         ];
         for (tid, name, mins, color, order, met) in sem_tiers {
             self.conn
@@ -354,11 +380,11 @@ impl Database {
             .map_err(|e| e.to_string())?;
 
         let sprint_tiers = [
-            ("tier-sp-0", "Dưới mục tiêu", 0i64, "#717580", 0i64, 0i32),
-            ("tier-sp-1", "Tạm chấp nhận", 480i64, "#D49B4B", 1i64, 1i32),
-            ("tier-sp-2", "Ổn", 720i64, "#5B9E87", 2i64, 1i32),
-            ("tier-sp-3", "Tốt", 840i64, "#5A94D6", 3i64, 1i32),
-            ("tier-sp-4", "Rất tốt", 960i64, "#E5A94C", 4i64, 1i32),
+            ("tier-sp-0", "Dưới mục tiêu", 0i64, "#94A3B8", 0i64, 0i32),
+            ("tier-sp-1", "Tạm chấp nhận", 480i64, "#7DD3FC", 1i64, 1i32),
+            ("tier-sp-2", "Ổn", 720i64, "#38BDF8", 2i64, 1i32),
+            ("tier-sp-3", "Tốt", 840i64, "#0EA5E9", 3i64, 1i32),
+            ("tier-sp-4", "Rất tốt", 960i64, "#0284C7", 4i64, 1i32),
         ];
         for (tid, name, mins, color, order, met) in sprint_tiers {
             self.conn

@@ -535,7 +535,7 @@ export const PlannerView: React.FC = () => {
     const spans: Array<{ key: string; startMin: number; endMin: number; durMs: number; color: string }> = [];
     for (const sess of daySessions) {
       const subj = sess.subjectId ? subjectMap.get(sess.subjectId) : null;
-      const color = subj?.color ?? "#E5A94C";
+      const color = subj?.color ?? "#38BDF8";
       const segs =
         sess.segments.length > 0
           ? sess.segments.filter((sg) => sg.kind === "study")
@@ -920,11 +920,11 @@ export const PlannerView: React.FC = () => {
                     {parsedQuick.subjectName && (
                       <span
                         className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full"
-                        style={{ background: `${parsedQuick.subjectColor ?? "#E5A94C"}22` }}
+                        style={{ background: `${parsedQuick.subjectColor ?? "#38BDF8"}22` }}
                       >
                         <span
                           className="w-1.5 h-1.5 rounded-full"
-                          style={{ background: parsedQuick.subjectColor ?? "#E5A94C" }}
+                          style={{ background: parsedQuick.subjectColor ?? "#38BDF8" }}
                         />
                         {parsedQuick.subjectName}
                       </span>
