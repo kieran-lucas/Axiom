@@ -443,6 +443,92 @@ void main() {
 }
 `;
 
+// ----------------------------------------------------------------------------
+// 6) EASTERN CELESTIAL DRAGON MAGIC ARRAY SHADER (BÁT QUÁI LONG TRẬN)
+// ----------------------------------------------------------------------------
+const DOMAIN_FRAG = `#version 300 es
+precision highp float;
+in vec2 v_local;
+uniform float u_time;
+uniform float u_alpha;
+uniform float u_dark;
+uniform float u_tone; // 0 = azure, 1 = jade, 2 = clash
+out vec4 outColor;
+${GLSL_NOISE_LIB}
+
+void main() {
+  float r = length(v_local);
+  if (r > 1.0) discard;
+  float ang = atan(v_local.y, v_local.x);
+
+  vec3 azDeep = vec3(0.02, 0.36, 0.72);
+  vec3 azMid  = vec3(0.22, 0.80, 1.00);
+  vec3 jdDeep = vec3(0.02, 0.42, 0.30);
+  vec3 jdMid  = vec3(0.20, 0.92, 0.64);
+
+  vec3 deepCol;
+  vec3 midCol;
+  if (u_tone < 0.5) {
+    deepCol = azDeep;
+    midCol = azMid;
+  } else if (u_tone < 1.5) {
+    deepCol = jdDeep;
+    midCol = jdMid;
+  } else {
+    float sw = sin(ang * 2.0 - u_time * 2.8) * 0.5 + 0.5;
+    deepCol = mix(azDeep, jdDeep, sw);
+    midCol = mix(azMid, jdMid, sw);
+  }
+
+  // Concentric sacred formation rings
+  float dOuter  = (r - 0.90) / 0.017;
+  float dOuter2 = (r - 0.81) / 0.013;
+  float dMid    = (r - 0.58) / 0.014;
+  float dInner  = (r - 0.28) / 0.015;
+  float rings = exp(-(dOuter * dOuter)) * 1.1
+              + exp(-(dOuter2 * dOuter2)) * 0.85
+              + exp(-(dMid * dMid)) * 0.95
+              + exp(-(dInner * dInner)) * 0.8;
+
+  // Rotating Bagua / celestial trigram rune dashes between r=0.81 and r=0.90
+  float runeBand = smoothstep(0.79, 0.82, r) * smoothstep(0.91, 0.88, r);
+  float rotA = ang + u_time * 0.55;
+  float runeGlyph = smoothstep(0.15, 0.45, sin(rotA * 24.0)) * (0.55 + 0.45 * sin(rotA * 8.0));
+  float runes = runeBand * runeGlyph * 0.92;
+
+  // Counter-rotating inscribed 8-point Celestial Octagram (two rotated squares)
+  float ca1 = cos(u_time * 0.42);
+  float sa1 = sin(u_time * 0.42);
+  vec2 p1 = vec2(v_local.x * ca1 - v_local.y * sa1, v_local.x * sa1 + v_local.y * ca1);
+  float sq1 = max(abs(p1.x), abs(p1.y));
+  float dSq1 = (sq1 - 0.56) / 0.015;
+
+  float ca2 = cos(-u_time * 0.42 + 0.785398);
+  float sa2 = sin(-u_time * 0.42 + 0.785398);
+  vec2 p2 = vec2(v_local.x * ca2 - v_local.y * sa2, v_local.x * sa2 + v_local.y * ca2);
+  float sq2 = max(abs(p2.x), abs(p2.y));
+  float dSq2 = (sq2 - 0.56) / 0.015;
+  float starPoly = (exp(-(dSq1 * dSq1)) + exp(-(dSq2 * dSq2))) * smoothstep(0.84, 0.76, r);
+
+  // 8 Cardinal Dragon Pillar Nodes pulsing around the outer perimeter
+  float nodeAng = mod(ang - u_time * 0.35 + 3.1415926, 0.785398) - 0.392699;
+  float dNode = length(vec2((r - 0.855) * 9.0, nodeAng * 6.5));
+  float pillarNodes = exp(-(dNode * dNode) * 1.4) * (0.75 + 0.25 * sin(u_time * 9.0));
+
+  // Swirling volumetric elemental FBM haze inside the magic array
+  float swirl = fbm3(vec2(ang * 2.4 - u_time * 1.8, r * 4.2 - u_time * 1.4));
+  float fieldGlow = smoothstep(0.95, 0.15, r) * (0.14 + 0.24 * swirl);
+
+  float lineEnergy = clamp(rings + runes + starPoly * 0.92 + pillarNodes * 1.15, 0.0, 1.5);
+  vec3 col = mix(deepCol, midCol, clamp(lineEnergy * 0.75 + swirl * 0.45, 0.0, 1.0));
+  col = mix(col, vec3(0.98, 1.0, 1.0), clamp(max(0.0, lineEnergy - 0.45) * 0.92, 0.0, 1.0));
+
+  float a = clamp((lineEnergy * (u_dark > 0.5 ? 0.82 : 0.74) + fieldGlow * 0.55) * u_alpha, 0.0, 0.92);
+  if (a < 0.004) discard;
+  outColor = vec4(col * a, a);
+}
+`;
+
 function compileProgram(
   gl: WebGL2RenderingContext,
   vertSrc: string,
@@ -552,6 +638,17 @@ export interface DragonGlEngine {
     tone: VfxTone,
     isDark: boolean
   ) => void;
+  drawDomainSeal: (
+    vw: number,
+    vh: number,
+    x: number,
+    y: number,
+    radius: number,
+    alpha: number,
+    time: number,
+    tone: VfxTone,
+    isDark: boolean
+  ) => void;
   drawDragonSpine: (
     vw: number,
     vh: number,
@@ -593,7 +690,8 @@ export function createDragonGlEngine(
   const cloudProg = compileProgram(gl, QUAD_VERT, STORM_CLOUD_FRAG);
   const beamProg = compileProgram(gl, QUAD_VERT, BEAM_FRAG);
   const ringProg = compileProgram(gl, QUAD_VERT, RING_FRAG);
-  if (!dragonProg || !tornadoProg || !cloudProg || !beamProg || !ringProg) {
+  const domainProg = compileProgram(gl, QUAD_VERT, DOMAIN_FRAG);
+  if (!dragonProg || !tornadoProg || !cloudProg || !beamProg || !ringProg || !domainProg) {
     return null;
   }
 
@@ -674,6 +772,10 @@ export function createDragonGlEngine(
     progress: gl.getUniformLocation(ringProg, "u_progress"),
     alpha: gl.getUniformLocation(ringProg, "u_alpha"),
     mode: gl.getUniformLocation(ringProg, "u_mode"),
+  };
+  const locDomain = {
+    ...getQuadLocs(domainProg),
+    alpha: gl.getUniformLocation(domainProg, "u_alpha"),
   };
 
   const uploadTex = (tex: WebGLTexture, img: HTMLImageElement) => {
@@ -797,6 +899,22 @@ export function createDragonGlEngine(
       gl.bindVertexArray(null);
     },
 
+    drawDomainSeal(vw, vh, x, y, radius, alpha, time, tone, isDark) {
+      if (alpha <= 0.01 || radius < 16) return;
+      gl.useProgram(domainProg);
+      gl.uniform2f(locDomain.res, vw, vh);
+      gl.uniform2f(locDomain.center, x, y);
+      gl.uniform2f(locDomain.halfSize, radius, radius * 0.86);
+      gl.uniform1f(locDomain.rot, 0);
+      gl.uniform1f(locDomain.time, time);
+      gl.uniform1f(locDomain.alpha, alpha);
+      gl.uniform1f(locDomain.dark, isDark ? 1.0 : 0.0);
+      gl.uniform1f(locDomain.tone, toneToFloat(tone));
+      gl.bindVertexArray(quadVao);
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      gl.bindVertexArray(null);
+    },
+
     drawDragonSpine(
       vw,
       vh,
@@ -897,6 +1015,7 @@ export function createDragonGlEngine(
       gl.deleteProgram(cloudProg);
       gl.deleteProgram(beamProg);
       gl.deleteProgram(ringProg);
+      gl.deleteProgram(domainProg);
     },
   };
 

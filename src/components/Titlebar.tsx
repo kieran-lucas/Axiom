@@ -207,36 +207,47 @@ export const Titlebar: React.FC = React.memo(() => {
             </button>
 
             {skillMenuOpen && (
-              <div className="ax-popover absolute right-0 mt-2 w-[316px] rounded-xl p-1.5 z-50 animate-axiom-in">
+              <div className="ax-popover absolute right-0 mt-2 w-[548px] max-w-[92vw] rounded-xl p-2 z-50 animate-axiom-in">
                 <div
-                  className="px-2.5 py-1.5 flex items-center justify-between border-b mb-1"
+                  className="px-2 py-1.5 flex items-center justify-between border-b mb-1.5"
                   style={{ borderColor: "var(--border-hairline)" }}
                 >
-                  <span
-                    className="text-[11px] font-semibold uppercase tracking-[0.06em]"
-                    style={{ color: "var(--accent)" }}
-                  >
-                    Song Long Đại Chiến
-                  </span>
+                  <div className="flex items-center gap-2">
+                    <span
+                      className="text-[11px] font-semibold uppercase tracking-[0.06em]"
+                      style={{ color: "var(--accent)" }}
+                    >
+                      Thập Đại Long Kỹ
+                    </span>
+                    <span
+                      className="text-[10.5px] font-mono-num px-1.5 py-0.5 rounded"
+                      style={{
+                        background: "var(--bg-hover)",
+                        color: "var(--text-tertiary)",
+                      }}
+                    >
+                      {DRAGON_SKILLS.length} chiêu
+                    </span>
+                  </div>
                   <button
                     type="button"
                     onClick={() => castSkill("random")}
                     className="ax-btn-ghost h-6 px-2 rounded-md text-[11px] flex items-center gap-1 cursor-pointer"
                   >
-                    <Shuffle size={11} /> Đổi chiêu
+                    <Shuffle size={11} /> Đổi chiêu ngẫu nhiên
                   </button>
                 </div>
 
-                <div className="flex flex-col gap-0.5">
+                <div className="grid grid-cols-2 gap-1">
                   {DRAGON_SKILLS.map((sk) => (
                     <button
                       key={sk.id}
                       type="button"
                       onClick={() => castSkill(sk.id)}
-                      className="w-full px-2.5 py-2 rounded-lg ax-btn-ghost text-left flex items-start gap-2.5 cursor-pointer"
+                      className="w-full px-2.5 py-2 rounded-lg ax-btn-ghost text-left flex items-start gap-2 cursor-pointer"
                     >
                       <span
-                        className="mt-0.5 text-[10px] font-mono-num font-semibold px-1.5 py-0.5 rounded shrink-0"
+                        className="mt-0.5 text-[9.5px] font-mono-num font-semibold px-1.5 py-0.5 rounded shrink-0"
                         style={{
                           background: `${sk.accent}22`,
                           color: "var(--accent)",
@@ -247,13 +258,13 @@ export const Titlebar: React.FC = React.memo(() => {
                       </span>
                       <span className="min-w-0">
                         <span
-                          className="block text-[12.5px] font-medium leading-tight"
+                          className="block text-[12px] font-medium leading-tight truncate"
                           style={{ color: "var(--text-primary)" }}
                         >
                           {sk.name}
                         </span>
                         <span
-                          className="block text-[11px] mt-0.5 leading-snug"
+                          className="block text-[10.5px] mt-0.5 leading-snug line-clamp-2"
                           style={{ color: "var(--text-tertiary)" }}
                         >
                           {sk.subtitle}

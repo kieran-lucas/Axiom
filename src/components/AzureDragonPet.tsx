@@ -13,6 +13,8 @@ import {
   createVfxSpriteAtlas,
   drawAnimeImpactFlare,
   drawCalligraphicWindRibbon,
+  drawCelestialMeteor,
+  drawDimensionSlash,
   drawFractalBolt,
   populateFractalBolt,
   type FractalBolt,
@@ -21,7 +23,7 @@ import azureDragonUrl from "@/assets/azure-dragon.png";
 import jadeDragonUrl from "@/assets/jade-dragon.png";
 
 // ============================================================================
-// 5 ANIME AERIAL COMBAT MODES (SONG LONG HỖN CHIẾN)
+// 10 IMPERIAL DUAL-DRAGON ANIME COMBAT SKILLS (THẬP ĐẠI LONG KỸ)
 // Thủy Long (Azure Water-Ice) vs Bích Long (Jade Emerald Wind-Storm)
 // ============================================================================
 export type DragonSkillId =
@@ -29,7 +31,12 @@ export type DragonSkillId =
   | "beam_clash"
   | "chase_counter"
   | "pearl_clash"
-  | "storm_barrage";
+  | "storm_barrage"
+  | "meteor_cataclysm"
+  | "domain_seal"
+  | "cross_slash"
+  | "twin_cyclone"
+  | "eclipse_finale";
 
 export interface DragonSkillMeta {
   id: DragonSkillId;
@@ -44,36 +51,71 @@ export const DRAGON_SKILLS: DragonSkillMeta[] = [
     id: "chaos_dance",
     numeral: "Chiêu I",
     name: "Hỗn Chiến Loạn Vũ",
-    subtitle: "Nhảy múa xoay vòng toàn màn hình, tự né chiêu, bỏ chạy rồi bất ngờ phản công",
+    subtitle: "Nhảy múa xoay vòng toàn màn hình, tự né chiêu, bỏ chạy rồi phản công",
     accent: "#38BDF8",
   },
   {
     id: "beam_clash",
     numeral: "Chiêu II",
     name: "Song Long Đối Khí",
-    subtitle: "Phun Long Tức Băng – Phong đẩy nhau ác liệt tới khi 1 bên áp đảo hất văng đối thủ",
+    subtitle: "Phun Long Tức Băng – Phong đẩy nhau ác liệt tới khi 1 bên áp đảo",
     accent: "#0EA5E9",
   },
   {
     id: "chase_counter",
     numeral: "Chiêu III",
     name: "Hồi Mã Phản Kích",
-    subtitle: "Rượt đuổi tốc độ siêu cao, lạng lách né đạn, tạo Tàn Ảnh quay đầu phản đòn",
+    subtitle: "Rượt đuổi tốc độ cao, lạng lách né đạn, tạo Tàn Ảnh quay đầu phản đòn",
     accent: "#10B981",
   },
   {
     id: "pearl_clash",
     numeral: "Chiêu IV",
     name: "Song Long Tranh Châu",
-    subtitle: "Xoay vòng Âm Dương 360° siêu tốc quanh Long Châu kèm vòi rồng & thiên lôi",
+    subtitle: "Xoay vòng Âm Dương 360° siêu tốc quanh Long Châu kèm vòi rồng",
     accent: "#22D3EE",
   },
   {
     id: "storm_barrage",
     numeral: "Chiêu V",
     name: "Lôi Phong Mưa Chiêu",
-    subtitle: "Bão sấm chớp toàn màn hình: Thiên Lôi, Băng Thương, Phong Trảm & Lốc Xoáy",
+    subtitle: "Bão sấm chớp toàn màn hình: Thiên Lôi, Băng Thương, Phong Trảm & Lốc",
     accent: "#34D399",
+  },
+  {
+    id: "meteor_cataclysm",
+    numeral: "Chiêu VI",
+    name: "Thiên Thạch Băng Phong",
+    subtitle: "Triệu hồi mưa sao băng Băng – Ngọc lao chéo bầu trời nổ sóng xung kích",
+    accent: "#0284C7",
+  },
+  {
+    id: "domain_seal",
+    numeral: "Chiêu VII",
+    name: "Bát Quái Long Trận",
+    subtitle: "Khai mở Pháp Trận Song Long xoay khổng lồ kèm 8 trụ Thiên Lôi giáng hạ",
+    accent: "#06B6D4",
+  },
+  {
+    id: "cross_slash",
+    numeral: "Chiêu VIII",
+    name: "Thập Tự Đoạn Không",
+    subtitle: "Lướt tàn ảnh siêu thanh rạch vết kiếm xé không gian rồi vỡ tan thành sét",
+    accent: "#059669",
+  },
+  {
+    id: "twin_cyclone",
+    numeral: "Chiêu IX",
+    name: "Song Long Cuồng Bão",
+    subtitle: "Hai siêu lốc xoáy Băng – Ngọc lao vào nhau hợp nhất thành Siêu Vòi Rồng",
+    accent: "#14B8A6",
+  },
+  {
+    id: "eclipse_finale",
+    numeral: "Chiêu X",
+    name: "Thần Long Phá Thiên",
+    subtitle: "Tuyệt kỹ tối thượng: Song Pháp Trận tụ lực, lao trực diện phá tan bầu trời",
+    accent: "#38BDF8",
   },
 ];
 
@@ -107,8 +149,10 @@ const BOLT_POOL = 22;
 const PROJECTILE_POOL = 34;
 const FLARE_POOL = 14;
 const WIND_ARC_POOL = 14;
-const CYCLONE_POOL = 5;
-const WIND_RIBBON_POOL = 22;
+const CYCLONE_POOL = 6;
+const WIND_RIBBON_POOL = 24;
+const METEOR_POOL = 20;
+const SLASH_POOL = 14;
 
 const AZURE_SPINE_Y = 0.5738;
 const JADE_SPINE_Y = 0.5604;
@@ -258,6 +302,29 @@ interface WindRibbon {
   tone: VfxTone;
 }
 
+interface CelestialMeteor {
+  active: boolean;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  radius: number;
+  targetY: number;
+  tone: "azure" | "jade";
+}
+
+interface DimensionSlash {
+  active: boolean;
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+  age: number;
+  life: number;
+  shattered: boolean;
+  tone: VfxTone;
+}
+
 function wrapAngle(a: number): number {
   while (a > Math.PI) a -= Math.PI * 2;
   while (a < -Math.PI) a += Math.PI * 2;
@@ -394,24 +461,39 @@ function drawElementalPetal(
 
 const PHASE_ORDER: DragonSkillId[] = [
   "chaos_dance",
-  "storm_barrage",
+  "domain_seal",
+  "cross_slash",
+  "meteor_cataclysm",
   "beam_clash",
+  "twin_cyclone",
   "chase_counter",
+  "storm_barrage",
   "pearl_clash",
+  "eclipse_finale",
 ];
 
 function phaseDuration(p: DragonSkillId): number {
   switch (p) {
     case "chaos_dance":
-      return 12.0;
+      return 11.5;
     case "beam_clash":
       return 8.5;
     case "chase_counter":
-      return 10.5;
+      return 10.0;
     case "pearl_clash":
       return 9.2;
     case "storm_barrage":
-      return 10.5;
+      return 10.0;
+    case "meteor_cataclysm":
+      return 9.8;
+    case "domain_seal":
+      return 9.6;
+    case "cross_slash":
+      return 8.8;
+    case "twin_cyclone":
+      return 9.5;
+    case "eclipse_finale":
+      return 9.0;
   }
 }
 
@@ -498,6 +580,9 @@ export const AzureDragonPet: React.FC = React.memo(() => {
     let skyFlashX = vw * 0.5;
     let skyFlashTone: VfxTone = "azure";
     let camShake = 0;
+    let skillTimer = 0;
+    let skillBurstFired = false;
+    let slashStep = 0;
 
     const dragonLen = () => Math.max(390, Math.min(510, vw * 0.295));
     const initLen = dragonLen();
@@ -598,6 +683,27 @@ export const AzureDragonPet: React.FC = React.memo(() => {
       halfWidth: 6,
       age: 0,
       life: 0.45,
+      tone: "azure",
+    }));
+    const meteors: CelestialMeteor[] = Array.from({ length: METEOR_POOL }, () => ({
+      active: false,
+      x: 0,
+      y: 0,
+      vx: 0,
+      vy: 0,
+      radius: 14,
+      targetY: 500,
+      tone: "azure",
+    }));
+    const slashes: DimensionSlash[] = Array.from({ length: SLASH_POOL }, () => ({
+      active: false,
+      x0: 0,
+      y0: 0,
+      x1: 0,
+      y1: 0,
+      age: 0,
+      life: 0.72,
+      shattered: false,
       tone: "azure",
     }));
 
@@ -896,6 +1002,56 @@ export const AzureDragonPet: React.FC = React.memo(() => {
       }
     };
 
+    const spawnMeteor = (
+      startX: number,
+      startY: number,
+      dirAngle: number,
+      speed: number,
+      radius: number,
+      targetY: number,
+      tone: "azure" | "jade"
+    ) => {
+      for (let i = 0; i < METEOR_POOL; i++) {
+        const m = meteors[i];
+        if (!m.active) {
+          m.active = true;
+          m.x = startX;
+          m.y = startY;
+          m.vx = Math.cos(dirAngle) * speed;
+          m.vy = Math.sin(dirAngle) * speed;
+          m.radius = radius;
+          m.targetY = targetY;
+          m.tone = tone;
+          return;
+        }
+      }
+    };
+
+    const spawnSlash = (
+      x0: number,
+      y0: number,
+      x1: number,
+      y1: number,
+      tone: VfxTone,
+      life = 0.72
+    ) => {
+      for (let i = 0; i < SLASH_POOL; i++) {
+        const sl = slashes[i];
+        if (!sl.active) {
+          sl.active = true;
+          sl.x0 = x0;
+          sl.y0 = y0;
+          sl.x1 = x1;
+          sl.y1 = y1;
+          sl.age = 0;
+          sl.life = life;
+          sl.shattered = false;
+          sl.tone = tone;
+          return;
+        }
+      }
+    };
+
     const triggerClashExplosion = (cx: number, cy: number, scale: number, intensity = 1.0) => {
       spawnSkyThunder(cx, cy, scale, "clash", intensity);
       burstGaleRibbons(cx, cy, 0, 8, scale, "clash", true);
@@ -1042,6 +1198,10 @@ export const AzureDragonPet: React.FC = React.memo(() => {
 
       const idx = PHASE_ORDER.indexOf(next);
       if (idx >= 0) phaseIdx = idx;
+      stormThunderTimer = 0;
+      skillTimer = 0;
+      skillBurstFired = false;
+      slashStep = 0;
 
       const s = dragonLen() / 480;
       const midX = (azure.x + jade.x) * 0.5;
@@ -1076,6 +1236,51 @@ export const AzureDragonPet: React.FC = React.memo(() => {
         spawnCyclone(vw * 0.28, vh * 0.46, 125 * s, -10 * s, s * 1.28, "azure", 3.8);
         spawnCyclone(vw * 0.72, vh * 0.48, -125 * s, 12 * s, s * 1.28, "jade", 3.8);
         burstGaleRibbons(vw * 0.5, vh * 0.38, -0.2, 11, s, "clash", false);
+      } else if (next === "meteor_cataclysm") {
+        azure.breathActive = 0;
+        jade.breathActive = 0;
+        stormIntensity = 0.92;
+        spawnSkyThunder(vw * 0.52, vh * 0.26, s * 1.05, "clash", 0.95);
+        for (let k = 0; k < 4; k++) {
+          const isAz = k % 2 === 0;
+          spawnMeteor(
+            vw * (isAz ? 0.08 + k * 0.14 : 0.92 - k * 0.14),
+            -30,
+            isAz ? 0.92 : Math.PI - 0.92,
+            (860 + Math.random() * 240) * s,
+            (13 + Math.random() * 6) * s,
+            vh * (0.42 + Math.random() * 0.34),
+            isAz ? "azure" : "jade"
+          );
+        }
+      } else if (next === "domain_seal") {
+        azure.breathActive = 0;
+        jade.breathActive = 0;
+        stormIntensity = 0.85;
+        spawnSkyThunder(vw * 0.53, vh * 0.42, s * 1.1, "clash", 1.0);
+        spawnShockwave(vw * 0.53, vh * 0.42, 320 * s, 0.95, "clash");
+        burstGaleRibbons(vw * 0.53, vh * 0.42, 0, 10, s, "clash", true);
+      } else if (next === "cross_slash") {
+        azure.breathActive = 0;
+        jade.breathActive = 0;
+        stormIntensity = 0.88;
+        spawnSlash(vw * 0.14, vh * 0.16, vw * 0.88, vh * 0.72, "azure", 0.78);
+        spawnSlash(vw * 0.88, vh * 0.16, vw * 0.14, vh * 0.72, "jade", 0.78);
+        burstGaleRibbons(vw * 0.52, vh * 0.44, 0, 10, s, "clash", true);
+      } else if (next === "twin_cyclone") {
+        azure.breathActive = 0;
+        jade.breathActive = 0;
+        stormIntensity = 1.0;
+        spawnSkyThunder(vw * 0.28, vh * 0.42, s * 1.05, "azure", 1.0);
+        spawnSkyThunder(vw * 0.76, vh * 0.42, s * 1.05, "jade", 1.0);
+        burstGaleRibbons(vw * 0.52, vh * 0.42, 0, 12, s, "clash", true);
+      } else if (next === "eclipse_finale") {
+        azure.breathActive = 0;
+        jade.breathActive = 0;
+        stormIntensity = 1.0;
+        spawnSkyThunder(vw * 0.2, vh * 0.24, s * 1.05, "azure", 0.95);
+        spawnSkyThunder(vw * 0.84, vh * 0.24, s * 1.05, "jade", 0.95);
+        burstGaleRibbons(vw * 0.52, vh * 0.36, 0, 10, s, "clash", true);
       } else if (next === "pearl_clash") {
         azure.breathActive = 0;
         jade.breathActive = 0;
@@ -1090,9 +1295,12 @@ export const AzureDragonPet: React.FC = React.memo(() => {
 
       if (withSound) {
         if (next === "beam_clash") playUiSound("dragon_breath");
-        else if (next === "pearl_clash") playUiSound("dragon_vortex");
+        else if (next === "pearl_clash" || next === "twin_cyclone") playUiSound("dragon_vortex");
         else if (next === "storm_barrage") playUiSound("dragon_lightning");
-        else if (next === "chase_counter") playUiSound("dragon_clash");
+        else if (next === "meteor_cataclysm") playUiSound("dragon_meteor");
+        else if (next === "cross_slash") playUiSound("dragon_slash");
+        else if (next === "domain_seal") playUiSound("dragon_domain");
+        else if (next === "eclipse_finale" || next === "chase_counter") playUiSound("dragon_clash");
         else playUiSound("dragon_flux");
       }
     };
@@ -1515,6 +1723,15 @@ export const AzureDragonPet: React.FC = React.memo(() => {
       let beamClashX = vw * 0.53;
       let beamClashY = vh * 0.28;
       let pearlVisible = 0;
+      let domainAlpha = 0;
+      let domainRadius = Math.min(vw, vh) * 0.33;
+      let domainX = vw * 0.53;
+      let domainY = vh * 0.43;
+      let twinSuperAlpha = 0;
+      let twinLeftX = vw * 0.24;
+      let twinRightX = vw * 0.80;
+      let twinMegaAlpha = 0;
+      let eclipseChargeAlpha = 0;
       const pearlX = vw * 0.53 + Math.sin(globalTime * 0.9) * (vw * 0.09);
       const pearlY = vh * 0.35 + Math.cos(globalTime * 1.1) * (vh * 0.07);
 
@@ -1710,7 +1927,7 @@ export const AzureDragonPet: React.FC = React.memo(() => {
           fireDragonSkillVolley(azure, jade, scale, "homing");
           fireDragonSkillVolley(jade, azure, scale, "spread");
         }
-      } else {
+      } else if (currentPhase === "storm_barrage") {
         // `storm_barrage` — Thiên Lôi Cuồng Bão
         azure.breathActive = 0;
         jade.breathActive = 0;
@@ -1775,6 +1992,308 @@ export const AzureDragonPet: React.FC = React.memo(() => {
               r < 0.44 ? "spread" : r < 0.72 ? "cyclone" : r < 0.88 ? "lightning" : "homing"
             );
           }
+        }
+      } else if (currentPhase === "meteor_cataclysm") {
+        // Chiêu VI: Thiên Thạch Băng Phong — diagonal blazing Ice Comets & Jade Storm-Meteors!
+        azure.breathActive = 0;
+        jade.breathActive = 0;
+        stormIntensity = 0.94;
+        stormDirAngle = 0.58;
+        azure.chargeGlow = 0.68;
+        jade.chargeGlow = 0.68;
+
+        const ax = vw * 0.5 + Math.sin(globalTime * 1.45) * (vw * 0.38);
+        const ay = vh * 0.22 + Math.cos(globalTime * 2.6) * (vh * 0.11);
+        const jx = vw * 0.5 - Math.sin(globalTime * 1.62) * (vw * 0.38);
+        const jy = vh * 0.48 + Math.sin(globalTime * 2.4) * (vh * 0.14);
+        steerDragon(azure, ax, ay, 580 * scale, 6.0, dt, segLen, scale);
+        steerDragon(jade, jx, jy, 580 * scale, 6.0, dt, segLen, scale);
+
+        skillTimer += dt;
+        if (skillTimer > 0.27) {
+          skillTimer = 0;
+          const isAz = Math.random() < 0.5;
+          const sx = isAz
+            ? vw * (0.04 + Math.random() * 0.68)
+            : vw * (0.28 + Math.random() * 0.68);
+          const ang = isAz ? 0.78 + Math.random() * 0.26 : Math.PI - (0.78 + Math.random() * 0.26);
+          spawnMeteor(
+            sx,
+            -28,
+            ang,
+            (860 + Math.random() * 340) * scale,
+            (11.5 + Math.random() * 7.5) * scale,
+            vh * (0.36 + Math.random() * 0.42),
+            isAz ? "azure" : "jade"
+          );
+        }
+        stormThunderTimer += dt;
+        if (stormThunderTimer > 1.35) {
+          stormThunderTimer = 0;
+          spawnSkyThunder(
+            vw * (0.2 + Math.random() * 0.6),
+            vh * (0.34 + Math.random() * 0.34),
+            scale * 1.0,
+            Math.random() < 0.5 ? "azure" : "jade",
+            0.92
+          );
+        }
+      } else if (currentPhase === "domain_seal") {
+        // Chiêu VII: Bát Quái Long Trận — Colossal Rotating GPU Sacred Dragon Magic Array!
+        azure.breathActive = 0;
+        jade.breathActive = 0;
+        domainAlpha = Math.sin(u * Math.PI);
+        domainX = vw * 0.53;
+        domainY = vh * 0.44;
+        domainRadius = Math.min(vw * 0.34, vh * 0.39) * (0.85 + 0.15 * Math.sin(u * Math.PI));
+        stormIntensity = Math.max(stormIntensity, 0.85 * domainAlpha);
+        azure.chargeGlow = 0.72 * domainAlpha;
+        jade.chargeGlow = 0.72 * domainAlpha;
+
+        // Dragons sweep majestically around & slash through the glowing magic array!
+        const angA = globalTime * 1.95;
+        const diveMod = 1.05 + Math.sin(globalTime * 2.8) * 0.42;
+        steerDragon(
+          azure,
+          domainX + Math.cos(angA) * domainRadius * diveMod,
+          domainY + Math.sin(angA) * domainRadius * 0.82 * diveMod,
+          600 * scale,
+          6.2,
+          dt,
+          segLen,
+          scale
+        );
+        steerDragon(
+          jade,
+          domainX + Math.cos(-angA * 1.08 + Math.PI) * domainRadius * diveMod,
+          domainY + Math.sin(-angA * 1.08 + Math.PI) * domainRadius * 0.82 * diveMod,
+          600 * scale,
+          6.2,
+          dt,
+          segLen,
+          scale
+        );
+
+        // Synchronized Sky-Thunder Pillars slamming onto the 8 rotating cardinal nodes of the Seal!
+        skillTimer += dt;
+        if (skillTimer > 0.72 && domainAlpha > 0.25) {
+          skillTimer = 0;
+          const nodeIdx = Math.floor(Math.random() * 8);
+          const na = (nodeIdx * Math.PI) / 4 + globalTime * 0.35;
+          const px = domainX + Math.cos(na) * domainRadius * 0.85;
+          const py = domainY + Math.sin(na) * domainRadius * 0.86 * 0.85;
+          const tone: VfxTone = nodeIdx % 2 === 0 ? "azure" : "jade";
+          spawnSkyThunder(px, py, scale * 0.96, tone, 0.92);
+          fireDragonSkillVolley(
+            tone === "azure" ? azure : jade,
+            tone === "azure" ? jade : azure,
+            scale,
+            "spread"
+          );
+        }
+      } else if (currentPhase === "cross_slash") {
+        // Chiêu VIII: Thập Tự Đoạn Không — Supersonic Afterimage Dimension-Cut Dashes!
+        azure.breathActive = 0;
+        jade.breathActive = 0;
+        stormIntensity = 0.9;
+        azure.chargeGlow = 0.82;
+        jade.chargeGlow = 0.82;
+
+        // Every 0.9s both dragons teleport-dash across opposite screen diagonals carving dimension tears!
+        skillTimer += dt;
+        if (skillTimer > 0.92) {
+          skillTimer = 0;
+          slashStep++;
+          const m = slashStep % 4;
+          const azPts: Array<[number, number, number, number]> = [
+            [vw * 0.12, vh * 0.16, vw * 0.88, vh * 0.72],
+            [vw * 0.88, vh * 0.24, vw * 0.14, vh * 0.66],
+            [vw * 0.18, vh * 0.74, vw * 0.86, vh * 0.18],
+            [vw * 0.84, vh * 0.72, vw * 0.16, vh * 0.2],
+          ];
+          const [ax0, ay0, ax1, ay1] = azPts[m];
+          const [jx0, jy0, jx1, jy1] = azPts[(m + 2) % 4];
+          spawnSlash(ax0, ay0, ax1, ay1, "azure", 0.76);
+          spawnSlash(jx0, jy0, jx1, jy1, "jade", 0.76);
+          burstGaleRibbons(vw * 0.52, vh * 0.44, Math.atan2(ay1 - ay0, ax1 - ax0), 6, scale, "azure", false);
+          burstGaleRibbons(vw * 0.52, vh * 0.44, Math.atan2(jy1 - jy0, jx1 - jx0), 6, scale, "jade", false);
+          captureGhost(azure);
+          captureGhost(jade);
+        }
+
+        const corners: Array<[number, number]> = [
+          [vw * 0.86, vh * 0.7],
+          [vw * 0.14, vh * 0.66],
+          [vw * 0.86, vh * 0.18],
+          [vw * 0.14, vh * 0.22],
+        ];
+        const [txA, tyA] = corners[slashStep % 4];
+        const [txJ, tyJ] = corners[(slashStep + 2) % 4];
+        azure.ghostTimer -= dt;
+        jade.ghostTimer -= dt;
+        if (azure.ghostTimer <= 0) {
+          azure.ghostTimer = 0.075;
+          captureGhost(azure);
+        }
+        if (jade.ghostTimer <= 0) {
+          jade.ghostTimer = 0.075;
+          captureGhost(jade);
+        }
+        steerDragon(azure, txA, tyA, 880 * scale, 9.2, dt, segLen, scale);
+        steerDragon(jade, txJ, tyJ, 880 * scale, 9.2, dt, segLen, scale);
+      } else if (currentPhase === "twin_cyclone") {
+        // Chiêu IX: Song Long Cuồng Bão — Two Giant Super-Tornadoes Converging & Merging!
+        azure.breathActive = 0;
+        jade.breathActive = 0;
+        stormIntensity = 1.0;
+        azure.chargeGlow = 0.7;
+        jade.chargeGlow = 0.7;
+
+        const mergeT = Math.min(1, u / 0.7);
+        const easeMerge = mergeT * mergeT * (3 - 2 * mergeT);
+        twinLeftX = vw * (0.2 + easeMerge * 0.32);
+        twinRightX = vw * (0.84 - easeMerge * 0.32);
+        twinSuperAlpha = u < 0.72 ? Math.min(1, u * 6) * (1 - Math.max(0, (u - 0.62) / 0.1)) : 0;
+        twinMegaAlpha = u >= 0.66 ? Math.sin(Math.min(1, (u - 0.66) / 0.34) * Math.PI) : 0;
+
+        const cycY = vh * 0.44;
+        const orbA = globalTime * 3.6;
+        const orbR = (u < 0.7 ? 125 : 220) * scale;
+        steerDragon(
+          azure,
+          (u < 0.7 ? twinLeftX : vw * 0.52) + Math.cos(orbA) * orbR,
+          cycY + Math.sin(orbA * 1.4) * (115 * scale),
+          650 * scale,
+          7.2,
+          dt,
+          segLen,
+          scale
+        );
+        steerDragon(
+          jade,
+          (u < 0.7 ? twinRightX : vw * 0.52) + Math.cos(-orbA + Math.PI) * orbR,
+          cycY + Math.sin(-orbA * 1.4) * (115 * scale),
+          650 * scale,
+          7.2,
+          dt,
+          segLen,
+          scale
+        );
+
+        stormThunderTimer += dt;
+        if (stormThunderTimer > 0.9) {
+          stormThunderTimer = 0;
+          const isAz = Math.random() < 0.5;
+          spawnSkyThunder(
+            u < 0.7 ? (isAz ? twinLeftX : twinRightX) : vw * 0.52,
+            cycY,
+            scale * 1.05,
+            u < 0.7 ? (isAz ? "azure" : "jade") : "clash",
+            0.98
+          );
+        }
+        if (!skillBurstFired && u >= 0.7) {
+          skillBurstFired = true;
+          triggerClashExplosion(vw * 0.52, cycY, scale, 1.55);
+          spawnSkyThunder(vw * 0.44, cycY - 30 * scale, scale * 1.15, "azure", 1.15);
+          spawnSkyThunder(vw * 0.6, cycY + 20 * scale, scale * 1.15, "jade", 1.15);
+          burstGaleRibbons(vw * 0.52, cycY, 0, 14, scale, "clash", true);
+        }
+      } else {
+        // Chiêu X: `eclipse_finale` — Thần Long Phá Thiên (Ultimate Convergence Finale!)
+        azure.breathActive = 0;
+        jade.breathActive = 0;
+        stormIntensity = 1.0;
+        const cx = vw * 0.52;
+        const cy = vh * 0.43;
+
+        if (u < 0.36) {
+          // Stage 1: Ascend to opposite upper corners with Twin Celestial Magic Seals charging!
+          eclipseChargeAlpha = Math.sin((u / 0.36) * Math.PI);
+          azure.chargeGlow = 0.95;
+          jade.chargeGlow = 0.95;
+          const aimAz = Math.atan2(cy - azure.y, cx - azure.x);
+          const aimJd = Math.atan2(cy - jade.y, cx - jade.x);
+          steerDragon(azure, vw * 0.18, vh * 0.22, 680 * scale, 6.8, dt, segLen, scale, aimAz);
+          steerDragon(jade, vw * 0.86, vh * 0.22, 680 * scale, 6.8, dt, segLen, scale, aimJd);
+          stormThunderTimer += dt;
+          if (stormThunderTimer > 0.58) {
+            stormThunderTimer = 0;
+            spawnLightning(azure.x, azure.y, cx, cy, 2.4 * scale, "azure", false);
+            spawnLightning(jade.x, jade.y, cx, cy, 2.4 * scale, "jade", false);
+          }
+        } else if (u < 0.62) {
+          // Stage 2: Blistering 920 px/s Supersonic Afterimage Dive straight into the center!
+          domainAlpha = (u - 0.36) / 0.26;
+          domainX = cx;
+          domainY = cy;
+          domainRadius = Math.min(vw * 0.32, vh * 0.36) * (0.4 + 0.6 * domainAlpha);
+          azure.chargeGlow = 1.0;
+          jade.chargeGlow = 1.0;
+          azure.ghostTimer -= dt;
+          jade.ghostTimer -= dt;
+          if (azure.ghostTimer <= 0) {
+            azure.ghostTimer = 0.06;
+            captureGhost(azure);
+          }
+          if (jade.ghostTimer <= 0) {
+            jade.ghostTimer = 0.06;
+            captureGhost(jade);
+          }
+          steerDragon(azure, cx, cy, 920 * scale, 8.5, dt, segLen, scale);
+          steerDragon(jade, cx, cy, 920 * scale, 8.5, dt, segLen, scale);
+        } else {
+          // Stage 3: CATACLYSMIC SKY-SHATTERING COLLISION!
+          domainAlpha = Math.max(0, 1 - (u - 0.62) / 0.38);
+          domainX = cx;
+          domainY = cy;
+          domainRadius = Math.min(vw * 0.38, vh * 0.42);
+          if (!skillBurstFired) {
+            skillBurstFired = true;
+            azure.hitFlash = 1.0;
+            jade.hitFlash = 1.0;
+            triggerClashExplosion(cx, cy, scale, 1.7);
+            spawnSkyThunder(cx - 140 * scale, cy, scale * 1.15, "azure", 1.15);
+            spawnSkyThunder(cx + 140 * scale, cy, scale * 1.15, "jade", 1.15);
+            spawnSlash(vw * 0.12, vh * 0.14, vw * 0.9, vh * 0.74, "azure", 0.95);
+            spawnSlash(vw * 0.9, vh * 0.14, vw * 0.12, vh * 0.74, "jade", 0.95);
+            spawnCyclone(cx - 130 * scale, cy + 20 * scale, -145 * scale, 0, scale * 1.38, "azure", 3.6);
+            spawnCyclone(cx + 130 * scale, cy + 20 * scale, 145 * scale, 0, scale * 1.38, "jade", 3.6);
+            for (let m = 0; m < 6; m++) {
+              const a = (m / 6) * Math.PI * 2 + 0.3;
+              spawnMeteor(
+                cx + Math.cos(a) * 30,
+                cy + Math.sin(a) * 30,
+                a,
+                760 * scale,
+                14 * scale,
+                vh * 0.85,
+                m % 2 === 0 ? "azure" : "jade"
+              );
+            }
+          }
+          // Victory outward spiral soar
+          const outA = globalTime * 2.8;
+          steerDragon(
+            azure,
+            cx + Math.cos(outA) * (vw * 0.35),
+            cy + Math.sin(outA) * (vh * 0.25),
+            640 * scale,
+            6.0,
+            dt,
+            segLen,
+            scale
+          );
+          steerDragon(
+            jade,
+            cx + Math.cos(outA + Math.PI) * (vw * 0.35),
+            cy + Math.sin(outA + Math.PI) * (vh * 0.25),
+            640 * scale,
+            6.0,
+            dt,
+            segLen,
+            scale
+          );
         }
       }
 
@@ -2015,6 +2534,67 @@ export const AzureDragonPet: React.FC = React.memo(() => {
         if (wa.age >= wa.life) wa.active = false;
       }
 
+      // Advance Celestial Meteors (impact detonation -> shockwave + flare + shards!)
+      for (let i = 0; i < METEOR_POOL; i++) {
+        const m = meteors[i];
+        if (!m.active) continue;
+        m.x += m.vx * dt;
+        m.y += m.vy * dt;
+        if (Math.random() < dt * 26) {
+          spawnParticle(
+            m.x,
+            m.y,
+            -m.vx * 0.14 + (Math.random() - 0.5) * 70,
+            -m.vy * 0.14 + (Math.random() - 0.5) * 70,
+            (3.4 + Math.random() * 4.0) * scale,
+            0.42 + Math.random() * 0.35,
+            m.tone === "jade" ? "petal" : "crystal",
+            m.tone
+          );
+        }
+        const outOfBounds = m.x < -120 || m.x > vw + 120 || m.y < -120 || m.y > vh + 80;
+        if (outOfBounds || (m.vy > 0 && m.y >= m.targetY)) {
+          m.active = false;
+          if (!outOfBounds) {
+            spawnFlare(m.x, m.y, 48 * scale, m.tone);
+            spawnShockwave(m.x, m.y, 170 * scale, 0.62, m.tone);
+            camShake = Math.max(camShake, 3.2 * scale);
+            for (let s = 0; s < 10; s++) {
+              const a = Math.random() * Math.PI * 2;
+              const spd = (110 + Math.random() * 240) * scale;
+              spawnParticle(
+                m.x,
+                m.y,
+                Math.cos(a) * spd,
+                Math.sin(a) * spd,
+                s < 3 ? 24 * scale : (4 + Math.random() * 4.5) * scale,
+                0.55 + Math.random() * 0.45,
+                s < 3 ? "cloud" : m.tone === "jade" ? "petal" : "shard",
+                m.tone
+              );
+            }
+          }
+        }
+      }
+
+      // Advance Dimension-Slash Scars (shatter dramatically at 72% life!)
+      for (let i = 0; i < SLASH_POOL; i++) {
+        const sl = slashes[i];
+        if (!sl.active) continue;
+        sl.age += dt;
+        const p = sl.age / sl.life;
+        if (!sl.shattered && p >= 0.72) {
+          sl.shattered = true;
+          const mx = (sl.x0 + sl.x1) * 0.5;
+          const my = (sl.y0 + sl.y1) * 0.5;
+          spawnFlare(mx, my, 52 * scale, sl.tone);
+          spawnShockwave(mx, my, 185 * scale, 0.58, sl.tone);
+          spawnLightning(sl.x0, sl.y0, sl.x1, sl.y1, 2.5 * scale, sl.tone, false);
+          camShake = Math.max(camShake, 4.2 * scale);
+        }
+        if (sl.age >= sl.life) sl.active = false;
+      }
+
       const isDark = themeRef.current === "dark";
       const shakeX = camShake > 0 ? (Math.random() - 0.5) * 2 * camShake : 0;
       const shakeY = camShake > 0 ? (Math.random() - 0.5) * 2 * camShake : 0;
@@ -2038,7 +2618,102 @@ export const AzureDragonPet: React.FC = React.memo(() => {
         isDark
       );
 
-      // A2) GPU Noise-Eroded Volumetric Shockwave Wavefronts
+      // A2) GPU Sacred Celestial Dragon Magic Arrays (`domain_seal` & `eclipse_finale`)
+      if (domainAlpha > 0.02) {
+        glEngine.drawDomainSeal(
+          vw,
+          vh,
+          domainX + shakeX,
+          domainY + shakeY,
+          domainRadius,
+          domainAlpha * 0.94,
+          globalTime,
+          "clash",
+          isDark
+        );
+      }
+      if (eclipseChargeAlpha > 0.02) {
+        glEngine.drawDomainSeal(
+          vw,
+          vh,
+          azure.x + shakeX,
+          azure.y + shakeY,
+          155 * scale,
+          eclipseChargeAlpha * 0.9,
+          globalTime * 1.4,
+          "azure",
+          isDark
+        );
+        glEngine.drawDomainSeal(
+          vw,
+          vh,
+          jade.x + shakeX,
+          jade.y + shakeY,
+          155 * scale,
+          eclipseChargeAlpha * 0.9,
+          -globalTime * 1.4,
+          "jade",
+          isDark
+        );
+      }
+
+      // A2.5) GPU Converging Super-Cell Tornadoes (`twin_cyclone`)
+      if (twinSuperAlpha > 0.02) {
+        glEngine.drawTornado(
+          vw,
+          vh,
+          twinLeftX + shakeX,
+          vh * 0.45 + shakeY,
+          155 * scale,
+          230 * scale,
+          0.1,
+          globalTime * 1.25,
+          twinSuperAlpha * 0.96,
+          "azure",
+          isDark
+        );
+        glEngine.drawTornado(
+          vw,
+          vh,
+          twinRightX + shakeX,
+          vh * 0.45 + shakeY,
+          155 * scale,
+          230 * scale,
+          -0.1,
+          globalTime * 1.25 + 2.4,
+          twinSuperAlpha * 0.96,
+          "jade",
+          isDark
+        );
+      }
+      if (twinMegaAlpha > 0.02) {
+        glEngine.drawTornado(
+          vw,
+          vh,
+          vw * 0.52 + shakeX,
+          vh * 0.44 + shakeY,
+          220 * scale,
+          290 * scale,
+          Math.sin(globalTime * 2.4) * 0.08,
+          globalTime * 1.45,
+          twinMegaAlpha * 0.98,
+          "clash",
+          isDark
+        );
+        glEngine.drawClashCore(
+          vw,
+          vh,
+          vw * 0.52 + shakeX,
+          vh * 0.44 + shakeY,
+          135 * scale,
+          twinMegaAlpha * 0.92,
+          globalTime,
+          "clash",
+          isDark
+        );
+      }
+
+      // A3) GPU Noise-Eroded Volumetric Shockwave Wavefronts
       for (let i = 0; i < SHOCKWAVE_POOL; i++) {
         const sw = shockwaves[i];
         if (!sw.active) continue;
@@ -2533,6 +3208,30 @@ export const AzureDragonPet: React.FC = React.memo(() => {
           fxCtx.fill();
         }
         fxCtx.restore();
+      }
+
+      // B5.5) Blazing Celestial Ice-Comets & Emerald Storm-Meteors (`meteor_cataclysm` & `eclipse_finale`)
+      for (let i = 0; i < METEOR_POOL; i++) {
+        const m = meteors[i];
+        if (!m.active) continue;
+        drawCelestialMeteor(fxCtx, m.x, m.y, m.vx, m.vy, m.radius, m.tone, isDark, 0.96);
+      }
+
+      // B5.8) Ufotable Anime Dimension-Slash Scars (`cross_slash` & `eclipse_finale`)
+      for (let i = 0; i < SLASH_POOL; i++) {
+        const sl = slashes[i];
+        if (!sl.active) continue;
+        drawDimensionSlash(
+          fxCtx,
+          sl.x0,
+          sl.y0,
+          sl.x1,
+          sl.y1,
+          sl.age / sl.life,
+          scale,
+          sl.tone,
+          isDark
+        );
       }
 
       // B6) Ufotable Dual-Layer 8-Spike Impact Star-Flares

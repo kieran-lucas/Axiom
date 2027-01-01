@@ -476,3 +476,155 @@ export function drawAnimeImpactFlare(
   drawSpikeStar(size * 1.12, size * 0.11, "#FFFFFF", 0);
   ctx.restore();
 }
+
+// ----------------------------------------------------------------------------
+// 5) UFOTABLE ANIME DIMENSION-SLASH SCAR (THẬP TỰ ĐOẠN KHÔNG / JUDGEMENT CUT)
+// ----------------------------------------------------------------------------
+export function drawDimensionSlash(
+  ctx: CanvasRenderingContext2D,
+  x0: number,
+  y0: number,
+  x1: number,
+  y1: number,
+  progress: number, // 0..1 lifespan
+  scale: number,
+  tone: VfxTone,
+  isDark: boolean
+) {
+  const dx = x1 - x0;
+  const dy = y1 - y0;
+  const len = Math.hypot(dx, dy);
+  if (len < 12) return;
+  const ang = Math.atan2(dy, dx);
+
+  // Instantaneous whip-out (0..0.14), glowing tension hold (0.14..0.72), razor collapse (0.72..1.0)
+  const extend = Math.min(1, progress / 0.14);
+  const fade = progress < 0.72 ? 1.0 : Math.max(0, 1.0 - (progress - 0.72) / 0.28);
+  const pulse = 1.0 + Math.sin(progress * Math.PI * 6) * 0.12;
+  const curLen = len * extend;
+  const halfW = (13.5 * scale) * pulse * (0.45 + 0.55 * fade);
+
+  ctx.save();
+  ctx.translate(x0, y0);
+  ctx.rotate(ang);
+  ctx.globalAlpha = Math.min(1, fade * 1.15);
+
+  // 1) High-contrast deep outer energy slash bloom
+  const halo = ctx.createLinearGradient(0, -halfW * 2.2, 0, halfW * 2.2);
+  const isJade = tone === "jade";
+  if (isJade) {
+    halo.addColorStop(0, "rgba(16, 185, 129, 0)");
+    halo.addColorStop(0.32, isDark ? "rgba(52, 211, 153, 0.72)" : "rgba(4, 120, 87, 0.68)");
+    halo.addColorStop(0.5, "rgba(236, 253, 245, 0.96)");
+    halo.addColorStop(0.68, isDark ? "rgba(52, 211, 153, 0.72)" : "rgba(4, 120, 87, 0.68)");
+    halo.addColorStop(1, "rgba(16, 185, 129, 0)");
+  } else {
+    halo.addColorStop(0, "rgba(14, 165, 233, 0)");
+    halo.addColorStop(0.32, isDark ? "rgba(56, 189, 248, 0.72)" : "rgba(3, 105, 161, 0.68)");
+    halo.addColorStop(0.5, "rgba(240, 249, 255, 0.96)");
+    halo.addColorStop(0.68, isDark ? "rgba(56, 189, 248, 0.72)" : "rgba(3, 105, 161, 0.68)");
+    halo.addColorStop(1, "rgba(14, 165, 233, 0)");
+  }
+
+  ctx.fillStyle = halo;
+  ctx.beginPath();
+  ctx.moveTo(0, 0);
+  ctx.quadraticCurveTo(curLen * 0.5, -halfW * 2.1, curLen, 0);
+  ctx.quadraticCurveTo(curLen * 0.5, halfW * 2.1, 0, 0);
+  ctx.closePath();
+  ctx.fill();
+
+  // 2) Razor-sharp incandescent white slit down the dimension tear
+  ctx.fillStyle = "#FFFFFF";
+  ctx.beginPath();
+  ctx.moveTo(curLen * 0.04, 0);
+  ctx.quadraticCurveTo(curLen * 0.5, -halfW * 0.42, curLen * 0.96, 0);
+  ctx.quadraticCurveTo(curLen * 0.5, halfW * 0.42, curLen * 0.04, 0);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.restore();
+}
+
+// ----------------------------------------------------------------------------
+// 6) CELESTIAL GLACIAL ICE-COMET & EMERALD STORM-METEOR (THIÊN THẠCH)
+// ----------------------------------------------------------------------------
+export function drawCelestialMeteor(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  vx: number,
+  vy: number,
+  radius: number,
+  tone: "azure" | "jade",
+  isDark: boolean,
+  alpha: number
+) {
+  const spd = Math.hypot(vx, vy) || 1;
+  const ang = Math.atan2(vy, vx);
+  const tailLen = Math.max(95, Math.min(240, spd * 0.24));
+  const isJade = tone === "jade";
+
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(ang);
+  ctx.globalAlpha = alpha;
+
+  // 1) Blazing volumetric comet plasma wake tail trailing behind (-X direction)
+  const tailGrad = ctx.createLinearGradient(-tailLen, 0, radius * 0.8, 0);
+  if (isJade) {
+    tailGrad.addColorStop(0, "rgba(16, 185, 129, 0)");
+    tailGrad.addColorStop(0.45, isDark ? "rgba(52, 211, 153, 0.55)" : "rgba(4, 120, 87, 0.52)");
+    tailGrad.addColorStop(0.82, "rgba(167, 243, 208, 0.9)");
+    tailGrad.addColorStop(1, "rgba(255, 255, 255, 0.98)");
+  } else {
+    tailGrad.addColorStop(0, "rgba(14, 165, 233, 0)");
+    tailGrad.addColorStop(0.45, isDark ? "rgba(56, 189, 248, 0.55)" : "rgba(3, 105, 161, 0.52)");
+    tailGrad.addColorStop(0.82, "rgba(186, 230, 253, 0.9)");
+    tailGrad.addColorStop(1, "rgba(255, 255, 255, 0.98)");
+  }
+  ctx.fillStyle = tailGrad;
+  ctx.beginPath();
+  ctx.moveTo(radius * 0.85, 0);
+  ctx.quadraticCurveTo(-tailLen * 0.22, -radius * 1.35, -tailLen, 0);
+  ctx.quadraticCurveTo(-tailLen * 0.22, radius * 1.35, radius * 0.85, 0);
+  ctx.closePath();
+  ctx.fill();
+
+  // 2) Luminous outer atmospheric coma halo
+  const coma = ctx.createRadialGradient(0, 0, 0, 0, 0, radius * 2.4);
+  coma.addColorStop(0, "rgba(255, 255, 255, 0.98)");
+  coma.addColorStop(0.32, isJade ? "rgba(110, 231, 183, 0.86)" : "rgba(125, 211, 252, 0.86)");
+  coma.addColorStop(
+    0.62,
+    isJade
+      ? isDark
+        ? "rgba(16, 185, 129, 0.36)"
+        : "rgba(4, 120, 87, 0.38)"
+      : isDark
+        ? "rgba(14, 165, 233, 0.36)"
+        : "rgba(3, 105, 161, 0.38)"
+  );
+  coma.addColorStop(1, "rgba(14, 165, 233, 0)");
+  ctx.fillStyle = coma;
+  ctx.beginPath();
+  ctx.arc(0, 0, radius * 2.4, 0, Math.PI * 2);
+  ctx.fill();
+
+  // 3) Faceted crystalline meteor core
+  ctx.fillStyle = isJade ? "#ECFDF5" : "#F0F9FF";
+  ctx.strokeStyle = isJade ? (isDark ? "#34D399" : "#047857") : isDark ? "#38BDF8" : "#0369A1";
+  ctx.lineWidth = Math.max(1.2, radius * 0.14);
+  ctx.beginPath();
+  ctx.moveTo(radius * 1.15, 0);
+  ctx.lineTo(radius * 0.2, -radius * 0.72);
+  ctx.lineTo(-radius * 0.95, -radius * 0.42);
+  ctx.lineTo(-radius * 0.55, 0);
+  ctx.lineTo(-radius * 0.95, radius * 0.42);
+  ctx.lineTo(radius * 0.2, radius * 0.72);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.restore();
+}

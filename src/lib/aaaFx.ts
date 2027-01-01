@@ -9,7 +9,10 @@ export type UiSoundKind =
   | "dragon_lightning"
   | "dragon_vortex"
   | "dragon_blossom"
-  | "dragon_clash";
+  | "dragon_clash"
+  | "dragon_meteor"
+  | "dragon_slash"
+  | "dragon_domain";
 
 let soundEnabled = true;
 let audioCtx: AudioContext | null = null;
@@ -199,6 +202,28 @@ export function playUiSound(kind: UiSoundKind) {
         playTone(ctx, 220.0, 98.0, 0, 0.38, 0.036, "sine");
         playTone(ctx, 659.25, 987.77, 0.03, 0.22, 0.022, "triangle");
         playTone(ctx, 1318.5, 1760.0, 0.07, 0.28, 0.016, "sine");
+        break;
+      case "dragon_meteor":
+        // Descending whistling comet rush + deep seismic meteor impact
+        playFilteredNoise(ctx, "bandpass", 1450, 260, 2.6, 0, 0.56, 0.068);
+        playFilteredNoise(ctx, "lowpass", 210, 52, 0.9, 0.16, 0.72, 0.09);
+        playTone(ctx, 880.0, 185.0, 0, 0.32, 0.024, "triangle");
+        playTone(ctx, 130.81, 55.0, 0.16, 0.48, 0.042, "sine");
+        break;
+      case "dragon_slash":
+        // Blistering katana dimension-cut whip + crystalline glass-shatter overtone
+        playFilteredNoise(ctx, "highpass", 2400, 900, 1.1, 0, 0.18, 0.078);
+        playTone(ctx, 1760.0, 440.0, 0, 0.11, 0.028, "sawtooth");
+        playTone(ctx, 2349.3, 1567.98, 0.06, 0.22, 0.02, "sine");
+        playTone(ctx, 2960.0, 2093.0, 0.11, 0.26, 0.014, "triangle");
+        break;
+      case "dragon_domain":
+        // Sacred Eastern bell resonance + shimmering celestial magic array hum
+        playFilteredNoise(ctx, "bandpass", 360, 740, 3.2, 0, 0.68, 0.048);
+        playTone(ctx, 261.63, 261.63, 0, 0.58, 0.032, "sine");
+        playTone(ctx, 523.25, 524.5, 0.05, 0.52, 0.024, "triangle");
+        playTone(ctx, 783.99, 1046.5, 0.12, 0.46, 0.02, "sine");
+        playTone(ctx, 1567.98, 1572.0, 0.2, 0.5, 0.014, "sine");
         break;
     }
   } catch {
