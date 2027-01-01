@@ -126,32 +126,49 @@ vec4 blendOver(vec4 dst, vec4 src) {
   return vec4(outCol, outA);
 }
 
-vec4 sampleArt(vec2 uv) {
+// Crisp full-resolution Mip-0 sampler with subtle Contrast-Adaptive Sharpening (CAS)
+// Eliminates GPU mipmap blur caused by fract() wrap derivatives & fluid UV motion!
+vec4 sampleArtRaw(vec2 uv) {
   if (uv.y <= 0.002 || uv.y >= 0.998) return vec4(0.0);
   vec2 c = vec2(clamp(uv.x, 0.001, 0.999), clamp(uv.y, 0.002, 0.998));
-  if (uThemeLight >= 0.995) return texture(uTexLight, c);
-  if (uThemeLight <= 0.005) return texture(uTexDark, c);
-  return mix(texture(uTexDark, c), texture(uTexLight, c), uThemeLight);
+  if (uThemeLight >= 0.995) return textureLod(uTexLight, c, 0.0);
+  if (uThemeLight <= 0.005) return textureLod(uTexDark, c, 0.0);
+  return mix(textureLod(uTexDark, c, 0.0), textureLod(uTexLight, c, 0.0), uThemeLight);
 }
 
-// Single-sample razor-sharp Live2D curl-noise + whirlpool swirl deformation (zero ink ghosting!)
+vec4 sampleArt(vec2 uv) {
+  vec4 center = sampleArtRaw(uv);
+  if (center.a < 0.01) return center;
+  // Subtle 4-tap unsharp mask keeps hand-inked Hokusai contours razor-sharp in motion
+  vec2 texel = vec2(1.0 / 1344.0, 1.0 / 514.0);
+  vec3 blur = (
+    sampleArtRaw(uv + vec2(texel.x, 0.0)).rgb +
+    sampleArtRaw(uv - vec2(texel.x, 0.0)).rgb +
+    sampleArtRaw(uv + vec2(0.0, texel.y)).rgb +
+    sampleArtRaw(uv - vec2(0.0, texel.y)).rgb
+  ) * 0.25;
+  vec3 sharp = clamp(center.rgb + (center.rgb - blur) * 0.34, 0.0, 1.0);
+  return vec4(sharp, center.a);
+}
+
+// Smooth, low-frequency Live2D liquid curl + whirlpool twist (keeps ink strokes tack-sharp!)
 vec4 sampleFluidArt(vec2 uv, float t, float energy) {
-  float amp = mix(0.0044, 0.0076, energy);
+  float amp = mix(0.0018, 0.0028, energy);
 
-  // 1) Divergence-free curl-noise swirl makes internal brush lines undulate like real liquid
-  vec2 curl = curlField(uv * vec2(7.5, 4.2), t * 0.85) * (amp * 0.95);
+  // 1) Broad, silky curl-noise swirl (low spatial frequency -> zero edge smearing!)
+  vec2 curl = curlField(uv * vec2(4.2, 2.6), t * 0.72) * (amp * 0.85);
 
-  // 2) Rhythmic directional internal water ripples
+  // 2) Smooth gentle internal liquid undulation
   vec2 rip = vec2(
-    sin(uv.y * 15.0 - t * 2.35 + uv.x * 8.0) * amp * 0.65,
-    cos(uv.x * 18.0 - t * 2.00 - uv.y * 5.5) * amp * 0.60
+    sin(uv.y * 7.2 - t * 1.75 + uv.x * 4.5) * amp * 0.55,
+    cos(uv.x * 8.4 - t * 1.45 - uv.y * 3.4) * amp * 0.50
   );
 
-  // 3) Subtle living rotational twist centered on the painted uzumaki whirlpool eddy (uv ~ 0.27, 0.34)
+  // 3) Subtle living rotational twist centered on the painted uzumaki whirlpool eddy
   vec2 vOff = (uv - vec2(0.27, 0.34)) * vec2(2.2, 1.0);
   float vDist = length(vOff);
   float vMask = exp(-vDist * vDist * 14.0);
-  float twistAngle = sin(t * 1.45) * 0.14 * mix(0.7, 1.25, energy) * vMask;
+  float twistAngle = sin(t * 1.25) * 0.11 * mix(0.75, 1.15, energy) * vMask;
   float ca = cos(twistAngle);
   float sa = sin(twistAngle);
   vec2 twisted = vec2(vOff.x * ca - vOff.y * sa, vOff.x * sa + vOff.y * ca) / vec2(2.2, 1.0);
@@ -176,13 +193,12 @@ WaveSample sampleLivingWave(
   vec2 screenUv,
   float layerDepth
 ) {
-  // Multi-harmonic Gerstner wave heaving with organic rolling beat groups
-  float swellEnv = 0.72 + 0.28 * sin(xWorld * 1.55 - t * 0.48 + layerSeed * 1.3);
-  float swellAmp = mix(0.036, 0.058, energy) * mix(0.72, 1.18, layerDepth) * swellEnv;
+  // Multi-harmonic Gerstner wave heaving (smooth broad swells, zero high-frequency jitter)
+  float swellEnv = 0.76 + 0.24 * sin(xWorld * 1.45 - t * 0.42 + layerSeed * 1.3);
+  float swellAmp = mix(0.032, 0.044, energy) * mix(0.74, 1.12, layerDepth) * swellEnv;
 
-  float p1 = xWorld * 5.0 - t * 1.48 + layerSeed;
-  float p2 = xWorld * 8.8 - t * 2.15 + layerSeed * 1.85;
-  float p3 = xWorld * 14.8 - t * 3.05 + layerSeed * 3.1;
+  float p1 = xWorld * 4.6 - t * 1.28 + layerSeed;
+  float p2 = xWorld * 7.8 - t * 1.78 + layerSeed * 1.85;
 
   // Passing tidal surge when starting / resuming study timer
   float surgeDy = 0.0;
@@ -191,8 +207,8 @@ WaveSample sampleLivingWave(
     float frontX = -0.14 + uSurgeAge * 0.54;
     float dx = (screenUv.x - frontX) / 0.15;
     float env = exp(-dx * dx) * exp(-uSurgeAge * 0.64);
-    surgeDy = -env * 0.105 * mix(0.55, 1.2, layerDepth);
-    surgeDx = -env * 0.042 * smoothstep(0.0, 1.0, yLocal);
+    surgeDy = -env * 0.092 * mix(0.55, 1.15, layerDepth);
+    surgeDx = -env * 0.034 * smoothstep(0.0, 1.0, yLocal);
   }
 
   // 4-point physical decaying cursor water wake trail
@@ -203,35 +219,35 @@ WaveSample sampleLivingWave(
     if (ws > 0.004) {
       vec2 wd = (screenUv - uWakes[i].xy) * vec2(2.8, 1.45);
       float dist = length(wd);
-      float wEnv = exp(-dist * dist * 7.2) * ws * mix(0.4, 1.15, layerDepth);
-      float ring = sin(dist * 26.0 - t * 6.0);
-      wakeDy += ring * wEnv * 0.022;
-      wakeDx += (wd.x / max(dist, 0.08)) * ring * wEnv * 0.011;
+      float wEnv = exp(-dist * dist * 7.2) * ws * mix(0.4, 1.1, layerDepth);
+      float ring = sin(dist * 22.0 - t * 5.2);
+      wakeDy += ring * wEnv * 0.018;
+      wakeDx += (wd.x / max(dist, 0.08)) * ring * wEnv * 0.009;
     }
   }
 
-  float rawWave = sin(p1) * 0.60 + sin(p2) * 0.28 + sin(p3) * 0.12;
-  float rawSlope = cos(p1) * 0.60 + cos(p2) * 0.28 * 1.7 + cos(p3) * 0.12 * 2.4;
+  float rawWave = sin(p1) * 0.68 + sin(p2) * 0.32;
+  float rawSlope = cos(p1) * 0.68 + cos(p2) * 0.32 * 1.65;
 
   float dy = -rawWave * swellAmp + surgeDy + wakeDy;
 
-  // Elastic secondary follow-through crest-whip: tips of breaking Hokusai claws surge forward smoothly!
-  float crestFlex = smoothstep(0.05, 0.94, yLocal);
-  float curlLag = cos(p1 - 0.38) * 0.028 + cos(p2 - 0.26) * 0.013;
-  float dx = curlLag * crestFlex * mix(0.82, 1.38, energy) + surgeDx + wakeDx;
+  // Elastic secondary follow-through crest-whip
+  float crestFlex = smoothstep(0.08, 0.92, yLocal);
+  float curlLag = cos(p1 - 0.34) * 0.020 + cos(p2 - 0.24) * 0.009;
+  float dx = curlLag * crestFlex * mix(0.82, 1.18, energy) + surgeDx + wakeDx;
 
   float yDef = yLocal + dy;
   float xDef = xWorld + dx;
 
-  // Zero-seam infinite staggered alpha-over scrolling
+  // Crisp narrow-overlap zero-seam scrolling (78% pure single-layer crisp art, zero ghosting!)
   float uA = fract(xDef - scrollPos);
   float uB = fract(xDef - scrollPos + 0.5);
 
-  float fadeA = smoothstep(0.0, 0.21, uA) * smoothstep(1.0, 0.79, uA);
-  float fadeB = smoothstep(0.0, 0.21, uB) * smoothstep(1.0, 0.79, uB);
+  float fadeA = smoothstep(0.0, 0.11, uA) * smoothstep(1.0, 0.89, uA);
+  float fadeB = smoothstep(0.0, 0.11, uB) * smoothstep(1.0, 0.89, uB);
 
-  float yA = yDef + 0.015 * sin(uA * 6.2831 + layerSeed);
-  float yB = yDef - 0.015 * sin(uB * 6.2831 + layerSeed + 1.5);
+  float yA = yDef + 0.010 * sin(uA * 6.2831 + layerSeed);
+  float yB = yDef - 0.010 * sin(uB * 6.2831 + layerSeed + 1.5);
 
   vec4 colB = sampleFluidArt(vec2(uB, yB), t + layerSeed, energy);
   colB.a *= fadeB;
@@ -362,55 +378,54 @@ void main() {
   combined = blendOver(combined, midCol);
   combined = blendOver(combined, nearCol);
 
-  // ---- Palette Harmonization: unify raw ink outlines into Axiom's exact glacial KnY palette ----
-  // Softens stark dark ink lines slightly toward Axiom's cerulean-sapphire so waves feel native to the UI!
-  vec3 inkHarmonize = mix(vec3(0.065, 0.135, 0.230), vec3(0.055, 0.345, 0.560), uThemeLight);
-  float darkInkMask = smoothstep(0.36, 0.06, dot(combined.rgb, vec3(0.299, 0.587, 0.114)));
-  combined.rgb = mix(combined.rgb, max(combined.rgb, inkHarmonize), darkInkMask * mix(0.22, 0.42, uThemeLight));
+  // ---- Palette Harmonization: gentle tuning preserving crisp Ukiyo-e indigo ink contrast ----
+  vec3 inkHarmonize = mix(vec3(0.055, 0.120, 0.210), vec3(0.040, 0.260, 0.460), uThemeLight);
+  float darkInkMask = smoothstep(0.30, 0.04, dot(combined.rgb, vec3(0.299, 0.587, 0.114)));
+  combined.rgb = mix(combined.rgb, max(combined.rgb, inkHarmonize), darkInkMask * mix(0.10, 0.16, uThemeLight));
 
-  // ---- Soft Volumetric Sunbeam / Moonbeam Atmospheric Veil over the water ----
-  vec3 beamCol = mix(vec3(0.42, 0.82, 1.00), vec3(0.88, 0.96, 1.00), uThemeLight);
-  float beamAlpha = sunShaft * smoothstep(0.10, 0.56, uv.y) * smoothstep(1.0, 0.72, uv.y) * mix(0.09, 0.13, uThemeLight) * mix(0.8, 1.15, uEnergy);
+  // ---- Whisper-subtle Sunbeam / Moonbeam Accent (zero milky fog over ink lines!) ----
+  vec3 beamCol = mix(vec3(0.46, 0.85, 1.00), vec3(0.92, 0.98, 1.00), uThemeLight);
+  float beamAlpha = sunShaft * smoothstep(0.14, 0.58, uv.y) * smoothstep(1.0, 0.74, uv.y) * mix(0.045, 0.055, uThemeLight);
   combined = blendOver(combined, vec4(beamCol, beamAlpha));
 
-  // ---- Anisotropic Wind-Swept Sea-Mist Plumes streaming horizontally off breaking crests ----
-  vec2 mistUv = vec2(uv.x * 3.4 - uTime * (0.36 + uEnergy * 0.32), uv.y * 6.0 - uTime * 0.08);
+  // ---- Restrained Wind-Swept Mist Ribbon (kept ultra-clear so waves never look foggy while running) ----
+  vec2 mistUv = vec2(uv.x * 3.4 - uTime * (0.30 + uEnergy * 0.22), uv.y * 6.0 - uTime * 0.06);
   float m1 = fbm(mistUv);
-  float m2 = fbm(mistUv * 1.9 + vec2(-uTime * 0.28, m1 * 1.3));
-  float mistWisp = smoothstep(0.44, 0.80, m1 * 0.55 + m2 * 0.55);
-  float mistBand = exp(-pow((uv.y - 0.50) * 3.2, 2.0)) * smoothstep(0.08, 0.52, combined.a);
+  float m2 = fbm(mistUv * 1.9 + vec2(-uTime * 0.22, m1 * 1.2));
+  float mistWisp = smoothstep(0.52, 0.84, m1 * 0.55 + m2 * 0.55);
+  float mistBand = exp(-pow((uv.y - 0.50) * 3.6, 2.0)) * smoothstep(0.10, 0.55, combined.a);
   vec3 vaporCol = mix(vec3(0.60, 0.90, 1.00), vec3(0.96, 0.995, 1.00), uThemeLight);
   combined = blendOver(
     combined,
-    vec4(vaporCol, mistWisp * mistBand * mix(0.16, 0.30, uEnergy))
+    vec4(vaporCol, mistWisp * mistBand * mix(0.05, 0.09, uEnergy))
   );
 
-  // ---- Edge-to-Edge Seamless Integration (NO side pinching! Smooth bottom melt into canvas!) ----
-  float edgeBottom = smoothstep(0.0, 0.24, uv.y);
+  // ---- Edge-to-Edge Seamless Integration (smooth bottom melt into canvas!) ----
+  float edgeBottom = smoothstep(0.0, 0.22, uv.y);
   float edgeTop = smoothstep(1.0, 0.92, uv.y);
 
-  // Gentle atmospheric color melt into --bg-canvas along the lower water edge
-  float bottomMelt = smoothstep(0.0, 0.28, uv.y);
-  combined.rgb = mix(canvasRgb, combined.rgb, 0.25 + 0.75 * bottomMelt);
+  // Smooth bottom color melt into --bg-canvas along the lower water edge
+  float bottomMelt = smoothstep(0.0, 0.26, uv.y);
+  combined.rgb = mix(canvasRgb, combined.rgb, 0.28 + 0.72 * bottomMelt);
 
-  // Softly cushion behind the central numerals while framing full rich waves on both flanks & lower stage
-  vec2 digitDist = (uv - vec2(0.5, 0.62)) * vec2(1.48, 2.20);
+  // Tight gentle cushion ONLY behind the exact center digits (keeps surrounding waves crisp & vivid!)
+  vec2 digitDist = (uv - vec2(0.5, 0.62)) * vec2(1.78, 2.55);
   float centerClarity = mix(
-    mix(0.46, 0.34, uThemeLight),
+    mix(0.64, 0.56, uThemeLight),
     1.0,
-    smoothstep(0.18, 0.78, length(digitDist))
+    smoothstep(0.16, 0.72, length(digitDist))
   );
 
   float masterAlpha = mix(
-    mix(0.76, 0.90, uEnergy),
-    mix(0.66, 0.82, uEnergy),
+    mix(0.86, 0.96, uEnergy),
+    mix(0.82, 0.94, uEnergy),
     uThemeLight
   );
 
   float finalAlpha = clamp(
     combined.a * edgeBottom * edgeTop * centerClarity * masterAlpha * uReady,
     0.0,
-    0.94
+    0.98
   );
   fragColor = vec4(combined.rgb, finalAlpha);
 }
@@ -426,16 +441,6 @@ interface SprayDroplet {
   length: number;
   width: number;
   alpha: number;
-}
-
-interface SilkStream {
-  yRatio: number;
-  amp: number;
-  freq: number;
-  speed: number;
-  seed: number;
-  width: number;
-  phase: number;
 }
 
 function compileShader(gl: WebGL2RenderingContext, type: number, src: string): WebGLShader | null {
@@ -585,8 +590,7 @@ export const FlowingWaterCanvas: React.FC<FlowingWaterCanvasProps> = React.memo(
         gl.bindTexture(gl.TEXTURE_2D, tex);
         gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, 1);
         gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
-        gl.generateMipmap(gl.TEXTURE_2D);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
@@ -630,7 +634,7 @@ export const FlowingWaterCanvas: React.FC<FlowingWaterCanvasProps> = React.memo(
       const resize = () => {
         cachedRect = glCanvas.getBoundingClientRect();
         rectDirty = false;
-        dpr = Math.min(window.devicePixelRatio || 1, 1.75);
+        dpr = Math.min(window.devicePixelRatio || 1, 2.0);
         cssW = Math.max(1, cachedRect.width);
         cssH = Math.max(1, cachedRect.height);
         width = Math.max(1, Math.round(cssW * dpr));
@@ -704,20 +708,14 @@ export const FlowingWaterCanvas: React.FC<FlowingWaterCanvasProps> = React.memo(
 
       window.addEventListener("pointermove", onPointerMove, { passive: true });
 
-      // Physics-simulated wind-carried ocean spray streaks + delicate calligraphic current silk
-      const MAX_SPRAY = 58;
+      // Physics-simulated wind-carried ocean spray flecks
+      const MAX_SPRAY = 52;
       const droplets: SprayDroplet[] = [];
       for (let i = 0; i < MAX_SPRAY; i++) {
         const d = spawnSprayDroplet(cssW, cssH, runningRef.current ? 1 : 0);
         d.life = Math.random() * d.maxLife;
         droplets.push(d);
       }
-
-      const streams: SilkStream[] = [
-        { yRatio: 0.44, amp: 0.036, freq: 0.0054, speed: 1.08, seed: 0.8, width: 2.1, phase: 0.05 },
-        { yRatio: 0.58, amp: 0.042, freq: 0.0046, speed: 1.38, seed: 2.9, width: 2.5, phase: 0.42 },
-        { yRatio: 0.70, amp: 0.032, freq: 0.0041, speed: 1.72, seed: 5.1, width: 1.9, phase: 0.76 },
-      ];
 
       let rafId = 0;
       let lastTs = performance.now();
@@ -746,8 +744,9 @@ export const FlowingWaterCanvas: React.FC<FlowingWaterCanvasProps> = React.memo(
         }
 
         if (!reducedMotion) {
-          animTime += dt * (1.05 + energy * 0.68);
-          scroll += dt * (0.042 + energy * 0.048);
+          animTime += dt * (0.95 + energy * 0.45);
+          // Crisp, readable ocean current speed (prevents eye motion-blur while studying!)
+          scroll += dt * (0.032 + energy * 0.028);
         }
         if (surgeAgeRef.current < 10) {
           surgeAgeRef.current += dt;
@@ -785,53 +784,7 @@ export const FlowingWaterCanvas: React.FC<FlowingWaterCanvasProps> = React.memo(
               }
             }
 
-            // 2A) Ultra-delicate silk water-current filaments weaving between the waves
-            for (let si = 0; si < streams.length; si++) {
-              const st = streams[si];
-              const segSpan = cssW * 0.42;
-              const cycleW = cssW + segSpan;
-              const headX =
-                ((animTime * (74 + si * 28) * (0.78 + energy * 0.42) + st.phase * cycleW) %
-                  cycleW) -
-                segSpan * 0.25;
-              const tailX = headX - segSpan;
-              const baseY = st.yRatio * cssH;
-              const ampPx = st.amp * cssH * (0.85 + energy * 0.25);
-
-              fxCtx.save();
-              fxCtx.beginPath();
-              const steps = 28;
-              for (let k = 0; k <= steps; k++) {
-                const u = k / steps;
-                const x = tailX + segSpan * u;
-                const ph = x * st.freq - animTime * st.speed + st.seed;
-                const y =
-                  baseY +
-                  Math.sin(ph) * ampPx +
-                  Math.sin(ph * 1.9 + st.seed) * ampPx * 0.28;
-                if (k === 0) fxCtx.moveTo(x, y);
-                else fxCtx.lineTo(x, y);
-              }
-              const sGrad = fxCtx.createLinearGradient(tailX, baseY, headX, baseY);
-              const peakA = (light ? 0.44 : 0.38) * (0.75 + energy * 0.35) * readyAlpha;
-              sGrad.addColorStop(0.0, "rgba(186, 230, 253, 0)");
-              sGrad.addColorStop(
-                0.35,
-                light ? `rgba(56, 189, 248, ${(peakA * 0.65).toFixed(3)})` : `rgba(56, 189, 248, ${(peakA * 0.72).toFixed(3)})`
-              );
-              sGrad.addColorStop(
-                0.78,
-                light ? `rgba(255, 255, 255, ${peakA.toFixed(3)})` : `rgba(224, 242, 254, ${peakA.toFixed(3)})`
-              );
-              sGrad.addColorStop(1.0, "rgba(255, 255, 255, 0)");
-              fxCtx.strokeStyle = sGrad;
-              fxCtx.lineWidth = st.width;
-              fxCtx.lineCap = "round";
-              fxCtx.stroke();
-              fxCtx.restore();
-            }
-
-            // 2B) Physics-driven fine breaking-crest spray streaks (velocity-aligned, gravity + wind)
+            // Physics-driven crisp breaking-crest water spray flecks (velocity-aligned, gravity + wind)
             const activeCount = Math.round(32 + energy * (MAX_SPRAY - 32));
             const gravity = 78; // gentle realistic arc descent
             fxCtx.save();
