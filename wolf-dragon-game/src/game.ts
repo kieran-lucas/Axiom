@@ -20,8 +20,12 @@ import {
   type DynamicLight,
   type SpineNode,
 } from "./aaaRendererGl";
-import { SilverfangRig, type WolfAnimState } from "./wolfRig";
-import { drawArticulatedEnemy, type EnemyKind } from "./enemyRig";
+import {
+  AnimeAssetBank,
+  drawAnimeAuraHalo,
+  drawLive2DAnimeSprite,
+  type WolfSpritePose,
+} from "./animeSpriteRenderer";
 import {
   ensureAdaptiveMusic,
   playAirSlam,
@@ -43,6 +47,7 @@ import {
 } from "./audio";
 
 export type RelicId = "might" | "haste" | "dragon";
+type EnemyKind = "raider" | "brute" | "boss";
 
 export interface HudSnapshot {
   mode: "title" | "playing" | "relic" | "gameover";
@@ -72,9 +77,11 @@ interface WolfAfterimage {
   x: number;
   y: number;
   facing: 1 | -1;
-  state: WolfAnimState;
+  pose: WolfSpritePose;
   sqX: number;
   sqY: number;
+  rot: number;
+  shearX: number;
   age: number;
   life: number;
 }
@@ -303,7 +310,8 @@ export class SilverfangGame {
   private groundY = 620;
 
   private bgImg = new Image();
-  private wolfRig = new SilverfangRig();
+  private assets = new AnimeAssetBank();
+  private eyeTrail: Array<{ x: number; y: number; age: number }> = [];
   private stars: Array<{ x: number; y: number; r: number; phase: number; bright: boolean }> = [];
   private petals: AmbientPetal[] = [];
   private shootingStars: ShootingStar[] = [];
@@ -536,7 +544,7 @@ export class SilverfangGame {
     this.wolf.vy = 0;
     this.wolf.facing = 1;
     this.wolf.grounded = true;
-    this.wolfRig.resetPhysics(this.wolf.x, this.wolf.y, 1);
+    this.eyeTrail = [];
 
     // Put Imperial Silver Dragon into majestic live sky patrol above the Full Moon!
     const d = this.dragon;
@@ -632,7 +640,7 @@ export class SilverfangGame {
     w.sqXv = 0;
     w.sqY = 1;
     w.sqYv = 0;
-    this.wolfRig.resetPhysics(w.x, w.y, 1);
+    this.eyeTrail = [];
 
     // Gracefully ascend title patrol dragon into the sky!
     if (this.dragon.active && this.dragon.phase === "titlePatrol") {
@@ -1595,41 +1603,122 @@ export class SilverfangGame {
     return best;
   }
 
-  private computeWolfAnimState(): { state: WolfAnimState; prog: number } {
+  private computeWolfPoseInfo(): {
+    pose: WolfSpritePose;
+    targetH: number;
+    pivotX: number;
+    rot: number;
+    shearX: number;
+    breathAmp: number;
+    waveAmp: number;
+  } {
     const w = this.wolf;
-    if (this.mode === "title") return { state: "title", prog: 0 };
-    if (w.howlLockTimer > 0) return { state: "howl", prog: 1 - w.howlLockTimer / 0.96 };
-    if (w.hurtTimer > 0) return { state: "hurt", prog: 1 - w.hurtTimer / 0.28 };
-    if (w.isAirSlam) return { state: "airSlam", prog: 0.5 };
-    if (w.slamLandTimer > 0) return { state: "slamLand", prog: 1 - w.slamLandTimer / 0.28 };
-    if (w.parryTimer > 0 || w.parrySuccessFlash > 0) return { state: "parry", prog: 0.5 };
-    if (w.dashTimer > 0) return { state: "dash", prog: 1 - w.dashTimer / 0.2 };
+    if (this.mode === "title") {
+      return { pose: "idle", targetH: 234, pivotX: 0.48, rot: 0, shearX: 0, breathAmp: 4.5, waveAmp: 2.2 };
+    }
+    if (w.howlLockTimer > 0) {
+      return { pose: "howl", targetH: 248, pivotX: 0.48, rot: -0.05 * w.facing, shearX: -8, breathAmp: 5.5, waveAmp: 3.6 };
+    }
+    if (w.hurtTimer > 0) {
+      return { pose: "idle", targetH: 224, pivotX: 0.48, rot: -0.18 * w.facing, shearX: -14, breathAmp: 0, waveAmp: 0 };
+    }
+    if (w.isAirSlam) {
+      return { pose: "run", targetH: 214, pivotX: 0.48, rot: 0.56 * w.facing, shearX: 16, breathAmp: 0, waveAmp: 2.5 };
+    }
+    if (w.slamLandTimer > 0) {
+      return { pose: "punch", targetH: 200, pivotX: 0.38, rot: 0.28 * w.facing, shearX: 16, breathAmp: 0, waveAmp: 1.5 };
+    }
+    if (w.parryTimer > 0 || w.parrySuccessFlash > 0) {
+      return { pose: "idle", targetH: 224, pivotX: 0.48, rot: -0.08 * w.facing, shearX: -8, breathAmp: 2, waveAmp: 1.2 };
+    }
+    if (w.dashTimer > 0) {
+      return { pose: "run", targetH: 214, pivotX: 0.46, rot: 0.14 * w.facing, shearX: 24, breathAmp: 0, waveAmp: 3.0 };
+    }
     if (w.attackTimer > 0) {
       const prog = 1 - Math.max(0, w.attackTimer / Math.max(0.01, w.attackDur));
-      if (w.isRushAttack) return { state: "rush", prog };
-      if (!w.grounded && w.airComboStep > 0) return { state: "airKick", prog };
-      const map: WolfAnimState[] = ["jab", "cross", "flurry", "uppercut", "finisher"];
-      return { state: map[Math.min(4, Math.max(0, w.comboStep - 1))], prog };
+      if (w.isRushAttack) {
+        return { pose: "punch", targetH: 218, pivotX: 0.36, rot: 0.1 * w.facing, shearX: 26, breathAmp: 0, waveAmp: 2.8 };
+      }
+      if (!w.grounded && w.airComboStep > 0) {
+        return {
+          pose: w.airComboStep === 2 ? "run" : "punch",
+          targetH: 218,
+          pivotX: 0.4,
+          rot: (w.airComboStep === 3 ? 0.22 : -0.18) * w.facing,
+          shearX: 18,
+          breathAmp: 0,
+          waveAmp: 2.0,
+        };
+      }
+      // 5 Distinct Anime Choreography Variations on REAL anime sprites!
+      if (w.comboStep === 5 && w.finisherPendingHit) {
+        // Coiled anticipation pullback!
+        return { pose: "idle", targetH: 220, pivotX: 0.5, rot: -0.16 * w.facing, shearX: -18, breathAmp: 0, waveAmp: 3.2 };
+      }
+      if (w.comboStep === 5) {
+        // Moon-Breaker Heavy Explosive Extension!
+        return { pose: "punch", targetH: 236, pivotX: 0.34, rot: 0.08 * w.facing, shearX: 26, breathAmp: 0, waveAmp: 3.2 };
+      }
+      if (w.comboStep === 4) {
+        // Rising Dragon Uppercut (soaring upward tilt!)
+        return { pose: "punch", targetH: 224, pivotX: 0.39, rot: -0.46 * w.facing, shearX: 14, breathAmp: 0, waveAmp: 2.5 };
+      }
+      if (w.comboStep === 3) {
+        // Blistering Flurry Barrage high-frequency kinetic punch!
+        const jit = Math.sin(this.time * 68) * 0.07;
+        return { pose: "punch", targetH: 216, pivotX: 0.37, rot: jit * w.facing, shearX: 18 + Math.cos(this.time * 68) * 6, breathAmp: 0, waveAmp: 3.0 };
+      }
+      if (w.comboStep === 2) {
+        // Low-stance heavy power cross!
+        return { pose: "punch", targetH: 216, pivotX: 0.36, rot: 0.14 * w.facing, shearX: 22 * (1 - prog * 0.4), breathAmp: 0, waveAmp: 2.0 };
+      }
+      // Hit 1: Crisp straight lead jab
+      return { pose: "punch", targetH: 214, pivotX: 0.38, rot: 0.04 * w.facing, shearX: 14 * (1 - prog * 0.4), breathAmp: 0, waveAmp: 1.4 };
     }
     if (!w.grounded) {
-      if (w.doubleFlipTimer > 0) return { state: "doubleFlip", prog: 1 - w.doubleFlipTimer / 0.34 };
-      return { state: w.vy < 0 ? "jumpRise" : "jumpFall", prog: 0.5 };
+      if (w.doubleFlipTimer > 0) {
+        const flipProg = 1 - w.doubleFlipTimer / 0.34;
+        return { pose: "run", targetH: 212, pivotX: 0.48, rot: flipProg * Math.PI * 2 * w.facing, shearX: 8, breathAmp: 0, waveAmp: 2.0 };
+      }
+      return {
+        pose: "run",
+        targetH: 216,
+        pivotX: 0.48,
+        rot: (w.vy < 0 ? -0.14 : 0.12) * w.facing,
+        shearX: 10,
+        breathAmp: 0,
+        waveAmp: 2.2,
+      };
     }
-    if (Math.abs(w.vx) > 35) return { state: "run", prog: 0 };
-    return { state: "idle", prog: 0 };
+    if (Math.abs(w.vx) > 38) {
+      // Predatory anime sprint using real wolf-run.png + stride shear bounce!
+      const stride = Math.sin(w.runCycle);
+      return {
+        pose: "run",
+        targetH: 214,
+        pivotX: 0.46,
+        rot: (0.04 + stride * 0.04) * w.facing,
+        shearX: 12 + stride * 5,
+        breathAmp: 0,
+        waveAmp: 2.8,
+      };
+    }
+    return { pose: "idle", targetH: 228, pivotX: 0.48, rot: 0, shearX: 0, breathAmp: 4.2, waveAmp: 1.8 };
   }
 
   private spawnAfterimage() {
-    const { state } = this.computeWolfAnimState();
+    const info = this.computeWolfPoseInfo();
     this.afterimages.push({
       x: this.wolf.x,
       y: this.wolf.y,
       facing: this.wolf.facing,
-      state,
+      pose: info.pose,
       sqX: this.wolf.sqX,
       sqY: this.wolf.sqY,
+      rot: info.rot,
+      shearX: info.shearX,
       age: 0,
-      life: 0.22,
+      life: 0.24,
     });
   }
 
@@ -1753,8 +1842,6 @@ export class SilverfangGame {
 
     if (this.mode === "title") {
       this.updateDragon(dt);
-      const { state, prog } = this.computeWolfAnimState();
-      this.wolfRig.update(dt, this.time, state, this.wolf.x, this.wolf.y, 0, 0, 1, 0, prog, this.groundY, false);
       return;
     }
 
@@ -1767,22 +1854,20 @@ export class SilverfangGame {
     this.updateBossRunes(dt);
     this.updateVfx(dt);
 
-    // Update 18-Bone Articulated Skeletal Wolf Rig + Verlet Tail/Sashes/Eye Trail!
-    const { state, prog } = this.computeWolfAnimState();
-    this.wolfRig.update(
-      dt,
-      this.time,
-      state,
-      this.wolf.x,
-      this.wolf.y,
-      this.wolf.vx,
-      this.wolf.vy,
-      this.wolf.facing,
-      this.wolf.runCycle,
-      prog,
-      this.groundY,
-      this.dragon.active && this.dragon.phase !== "titlePatrol"
-    );
+    // Track luminous anime cyan eye-trail during high-speed dashes, combos & Dragon power!
+    const fast = Math.hypot(this.wolf.vx, this.wolf.vy) > 360 || this.wolf.attackTimer > 0 || this.wolf.howlLockTimer > 0 || (this.dragon.active && this.dragon.phase !== "titlePatrol");
+    if (fast) {
+      this.eyeTrail.push({
+        x: this.wolf.x + this.wolf.facing * 26,
+        y: this.wolf.y - 166,
+        age: 0,
+      });
+      if (this.eyeTrail.length > 14) this.eyeTrail.shift();
+    }
+    for (let i = this.eyeTrail.length - 1; i >= 0; i--) {
+      this.eyeTrail[i].age += dt;
+      if (this.eyeTrail[i].age > 0.24) this.eyeTrail.splice(i, 1);
+    }
 
     const desiredLead = (this.vw * 0.5 - this.wolf.x) * 0.068;
     this.camLeadX += (desiredLead - this.camLeadX) * Math.min(1, realDt * 5.5);
@@ -2597,17 +2682,21 @@ export class SilverfangGame {
       this.drawShadow(ctx, en.x, this.groundY, 56 * en.scale, 12 * en.scale, en.dead ? en.deathTimer * 1.4 : 1);
     }
 
-    // Subtle Wet-Stone Courtyard Mirror Reflection of Articulated Wolf!
-    const { state } = this.computeWolfAnimState();
+    // Subtle Wet-Stone Courtyard Mirror Reflection of REAL Anime Wolf!
+    const wInfo = this.computeWolfPoseInfo();
+    const wImg = this.assets.getWolfImage(wInfo.pose);
+    const runBounce = this.wolf.grounded && wInfo.pose === "run" ? -Math.abs(Math.sin(this.wolf.runCycle)) * 8 : 0;
     const airFade = Math.max(0, 1 - (this.groundY - this.wolf.y) / 210);
-    if (airFade > 0.05) {
+    if (airFade > 0.05 && wImg.complete && wImg.naturalWidth > 0) {
+      const refW = (wImg.naturalWidth / wImg.naturalHeight) * wInfo.targetH;
       ctx.save();
       ctx.beginPath();
       ctx.rect(-200, this.groundY + 2, vw + 400, vh - this.groundY + 120);
       ctx.clip();
-      ctx.translate(0, this.groundY * 2 + 4);
-      ctx.scale(1, -0.34);
-      this.wolfRig.draw(ctx, this.wolf.x, this.groundY + (this.groundY - this.wolf.y) * 0.4, this.wolf.facing, this.wolf.sqX, this.wolf.sqY, state, this.time, 0, false, 0.16 * airFade, true);
+      ctx.translate(this.wolf.x, this.groundY + (this.groundY - this.wolf.y) * 0.35 + 4);
+      ctx.scale(this.wolf.facing * this.wolf.sqX, -0.34 * this.wolf.sqY);
+      ctx.globalAlpha = 0.16 * airFade;
+      ctx.drawImage(wImg, -refW * wInfo.pivotX, -wInfo.targetH + 8, refW, wInfo.targetH);
       ctx.restore();
     }
 
@@ -2627,38 +2716,107 @@ export class SilverfangGame {
       ctx.restore();
     }
 
-    // Articulated Afterimages
+    // Luminous Anime Wolf Afterimages (100% real anime art!)
     for (const af of this.afterimages) {
-      const a = (1 - af.age / af.life) * 0.34;
-      this.wolfRig.draw(ctx, af.x, af.y, af.facing, af.sqX, af.sqY, af.state, this.time, 0, true, a, true);
+      const a = (1 - af.age / af.life) * 0.44;
+      drawLive2DAnimeSprite(ctx, this.assets.getWolfImage(af.pose), {
+        x: af.x,
+        y: af.y,
+        facing: af.facing,
+        targetH: af.pose === "howl" ? 248 : af.pose === "idle" ? 228 : 216,
+        pivotX: af.pose === "punch" ? 0.37 : 0.48,
+        footLiftY: 8,
+        scaleX: af.sqX,
+        scaleY: af.sqY,
+        rot: af.rot,
+        breathAmp: 0,
+        shearX: af.shearX,
+        waveAmp: 0,
+        waveFreq: 5,
+        time: this.time,
+        alpha: a,
+        hitFlash: 0,
+        ghost: true,
+      });
     }
 
-    // 3 Distinct Articulated Demon Archetypes!
+    // 100% Real Hand-Painted Anime Demons & Winged-Aura Boss!
     for (const en of this.enemies) {
-      drawArticulatedEnemy(ctx, {
-        kind: en.kind,
+      const windFrac = en.attackState === "windup" ? 1 - Math.max(0, en.stateTimer / Math.max(0.01, en.stateDur)) : 0;
+      const walkBob = !en.dead && Math.abs(en.vx) > 25 && en.y >= this.groundY - 2 ? -Math.abs(Math.sin(en.stridePhase)) * 7 : 0;
+
+      // Boss / Brute / Windup Anime Energy Aura & Sekiro Parry Glint `✦`!
+      if (!en.dead) {
+        if (en.kind === "boss") {
+          drawAnimeAuraHalo(ctx, en.x, en.y - 125 * en.scale, 138 * en.scale, this.time, en.enraged ? "enraged" : "crimson");
+        } else if (en.kind === "brute") {
+          drawAnimeAuraHalo(ctx, en.x, en.y - 105 * en.scale, 96 * en.scale, this.time, "crimson");
+        }
+        if (en.attackState === "windup") {
+          ctx.save();
+          ctx.globalCompositeOperation = "lighter";
+          const gx = en.x + en.facing * 24 * en.scale;
+          const gy = en.y - 156 * en.scale;
+          const sr = (16 + windFrac * 28) * en.scale;
+          ctx.fillStyle = windFrac > 0.62 ? "#ffffff" : "#fda4af";
+          ctx.beginPath();
+          ctx.moveTo(gx, gy - sr);
+          ctx.lineTo(gx + sr * 0.18, gy - sr * 0.18);
+          ctx.lineTo(gx + sr, gy);
+          ctx.lineTo(gx + sr * 0.18, gy + sr * 0.18);
+          ctx.lineTo(gx, gy + sr);
+          ctx.lineTo(gx - sr * 0.18, gy + sr * 0.18);
+          ctx.lineTo(gx - sr, gy);
+          ctx.lineTo(gx - sr * 0.18, gy - sr * 0.18);
+          ctx.closePath();
+          ctx.fill();
+          ctx.restore();
+        }
+      }
+
+      const enShear =
+        en.attackState === "windup"
+          ? -18 * windFrac
+          : en.attackState === "strike"
+            ? 26
+            : Math.abs(en.vx) > 25
+              ? 10
+              : 0;
+      const enRot = en.dead
+        ? -en.facing * 0.52 * (1 - en.deathTimer / 0.62)
+        : en.stunTimer > 0
+          ? -en.facing * 0.16
+          : en.attackState === "windup"
+            ? -en.facing * 0.12 * windFrac
+            : en.attackState === "strike"
+              ? en.facing * 0.14
+              : 0;
+
+      // enemy-shadow.png natively faces LEFT, so pass facing = -en.facing!
+      drawLive2DAnimeSprite(ctx, this.assets.enemyShadow, {
         x: en.x,
-        y: en.y,
-        vx: en.vx,
-        facing: en.facing,
-        scale: en.scale,
-        stridePhase: en.stridePhase,
-        attackState: en.attackState,
-        attackPattern: en.attackPattern,
-        windFrac: en.attackState === "windup" ? 1 - Math.max(0, en.stateTimer / Math.max(0.01, en.stateDur)) : 0,
-        stunTimer: en.stunTimer,
+        y: en.y + walkBob,
+        facing: en.facing === 1 ? -1 : 1,
+        targetH: 218 * en.scale,
+        pivotX: 0.5,
+        footLiftY: 10,
+        scaleX: en.squashX,
+        scaleY: en.squashY,
+        rot: enRot,
+        breathAmp: en.dead ? 0 : 3.8 * en.scale,
+        shearX: -enShear, // Inverted because sprite faces left locally
+        waveAmp: en.kind === "boss" ? 3.2 : 1.5,
+        waveFreq: 5.5,
+        time: this.time + en.id * 0.7,
+        alpha: en.dead ? Math.max(0, en.deathTimer / 0.62) : 1.0,
         hitFlash: en.hitFlash,
-        squashX: en.squashX,
-        squashY: en.squashY,
-        enraged: en.enraged,
-        dead: en.dead,
-        deathTimer: en.deathTimer,
-        time: this.time,
+        ghost: false,
       });
+
       if (!en.dead && en.kind !== "boss" && en.hp < en.maxHp) {
-        const bw = 64 * en.scale;
+        const bw = 68 * en.scale;
         const bx = en.x - bw * 0.5;
-        const by = en.y - 196 * en.scale;
+        const by = en.y - 216 * en.scale;
         ctx.fillStyle = "rgba(4, 9, 20, 0.85)";
         ctx.fillRect(bx - 1, by - 1, bw + 2, 7);
         ctx.fillStyle = "#f43f5e";
@@ -2666,23 +2824,80 @@ export class SilverfangGame {
       }
     }
 
-    // 18-Bone Articulated Muscular Grey Wolf Hero!
+    // 100% Real Hand-Painted Handsome Anime Grey Wolf Hero w/ Live2D Mesh Motion!
     const powered =
       (this.dragon.active && this.dragon.phase !== "titlePatrol") ||
       this.wolf.howlLockTimer > 0 ||
       this.wolf.soul >= 100;
-    this.wolfRig.draw(
-      ctx,
-      this.wolf.x,
-      this.wolf.y,
-      this.wolf.facing,
-      this.wolf.sqX,
-      this.wolf.sqY,
-      state,
-      this.time,
-      this.wolf.hitFlash,
-      powered
-    );
+    if (powered) {
+      drawAnimeAuraHalo(ctx, this.wolf.x, this.wolf.y - 112, 134, this.time, this.dragon.active && this.dragon.phase !== "titlePatrol" ? "cyan" : "silver");
+    }
+
+    // Hit 3 (Bạo Vũ Liên Hoàn): 3 Luminous Anime Multi-Punch Fan Echoes behind Wolf!
+    if (this.wolf.attackTimer > 0 && this.wolf.comboStep === 3 && !this.wolf.isRushAttack) {
+      for (const angOff of [-0.17, 0.16]) {
+        drawLive2DAnimeSprite(ctx, this.assets.wolfPunch, {
+          x: this.wolf.x + this.wolf.facing * 24,
+          y: this.wolf.y,
+          facing: this.wolf.facing,
+          targetH: 218,
+          pivotX: 0.36,
+          footLiftY: 8,
+          scaleX: this.wolf.sqX,
+          scaleY: this.wolf.sqY,
+          rot: angOff * this.wolf.facing,
+          breathAmp: 0,
+          shearX: 22,
+          waveAmp: 0,
+          waveFreq: 8,
+          time: this.time,
+          alpha: 0.42,
+          hitFlash: 0,
+          ghost: true,
+        });
+      }
+    }
+
+    drawLive2DAnimeSprite(ctx, wImg, {
+      x: this.wolf.x,
+      y: this.wolf.y + runBounce,
+      facing: this.wolf.facing,
+      targetH: wInfo.targetH,
+      pivotX: wInfo.pivotX,
+      footLiftY: 8,
+      scaleX: this.wolf.sqX,
+      scaleY: this.wolf.sqY,
+      rot: wInfo.rot,
+      breathAmp: wInfo.breathAmp,
+      shearX: wInfo.shearX,
+      waveAmp: wInfo.waveAmp,
+      waveFreq: 6.2,
+      time: this.time,
+      alpha: 1.0,
+      hitFlash: this.wolf.hitFlash,
+      ghost: false,
+    });
+
+    // Luminous Anime Cyan Eye-Trail Ribbon!
+    if (this.eyeTrail.length >= 2) {
+      ctx.save();
+      ctx.globalCompositeOperation = "lighter";
+      ctx.lineCap = "round";
+      for (let i = 1; i < this.eyeTrail.length; i++) {
+        const a = (i / this.eyeTrail.length) * (1 - this.eyeTrail[i].age / 0.24);
+        if (a <= 0.01) continue;
+        ctx.beginPath();
+        ctx.moveTo(this.eyeTrail[i - 1].x, this.eyeTrail[i - 1].y);
+        ctx.lineTo(this.eyeTrail[i].x, this.eyeTrail[i].y);
+        ctx.strokeStyle = `rgba(56, 189, 248, ${(a * 0.78).toFixed(3)})`;
+        ctx.lineWidth = 4.0 * (i / this.eyeTrail.length);
+        ctx.stroke();
+        ctx.strokeStyle = `rgba(240, 249, 255, ${(a * 0.92).toFixed(3)})`;
+        ctx.lineWidth = 1.5 * (i / this.eyeTrail.length);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
 
     // Lunar Parry Hexagonal Barrier
     if (this.wolf.parryTimer > 0 || this.wolf.parrySuccessFlash > 0) {
