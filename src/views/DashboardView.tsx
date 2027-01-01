@@ -220,10 +220,10 @@ const DailyHoursSection: React.FC<DailyHoursSectionProps> = React.memo(
       : null;
 
     return (
-      <div className="flex flex-col gap-7 pb-10">
-        {/* 4-Column Borderless Hairline Summary Ribbon */}
+      <div className="flex flex-col gap-7 pb-10 relative z-10">
+        {/* 4-Column Frosted Crystal-Glass Summary Ribbon bridging the ocean tide & analytics */}
         <div
-          className="grid grid-cols-2 lg:grid-cols-4 gap-5 lg:gap-0 lg:divide-x"
+          className="ax-water-glass rounded-2xl px-6 py-4 grid grid-cols-2 lg:grid-cols-4 gap-5 lg:gap-0 lg:divide-x"
           style={{ borderColor: "var(--border-hairline)" }}
         >
           <div className="lg:pr-6">
@@ -1047,12 +1047,27 @@ export const DashboardView: React.FC = React.memo(() => {
 
   return (
     <div
-      className="h-full overflow-y-auto overflow-x-hidden"
+      className="h-full overflow-y-auto overflow-x-hidden relative"
       style={{ backgroundImage: "var(--bg-canvas-glow)" }}
     >
+      {/* Unified Edge-to-Edge Living KnY Water Atmosphere spanning Hero -> Frosted KPI Strip */}
       <div
-        className={`max-w-[1260px] mx-auto px-8 xl:px-10 transition-all duration-300 flex flex-col ${
-          focusMode ? "min-h-full justify-center py-10" : "py-6 gap-7"
+        className="pointer-events-none select-none absolute inset-x-0 top-0 overflow-hidden"
+        style={{
+          height: focusMode ? "100%" : "610px",
+          zIndex: 0,
+        }}
+      >
+        <FlowingWaterCanvas
+          running={isRunning}
+          theme={resolvedTheme}
+          pulseTrigger={waterPulse}
+        />
+      </div>
+
+      <div
+        className={`relative z-10 max-w-[1260px] mx-auto px-8 xl:px-10 transition-all duration-300 flex flex-col ${
+          focusMode ? "min-h-full justify-center py-10" : "pt-5 pb-6 gap-6"
         }`}
       >
         {/* Quiet Recovery Banner */}
@@ -1120,26 +1135,11 @@ export const DashboardView: React.FC = React.memo(() => {
         )}
 
         {/* ================================================================
-            HERO CHRONOGRAPH STAGE & REAL-TIME AAA FLOWING WATER SURFACE
+            HERO CHRONOGRAPH STAGE FLOATING SEAMLESSLY OVER LIVING WATER
             ================================================================ */}
-        <section
-          className={`relative ${focusMode ? "py-4" : "pt-2 pb-8 border-b"}`}
-          style={{ borderColor: "var(--border-hairline)" }}
-        >
-          {/* Full-bleed WebGL2 realistic optical flowing water surface behind the chronograph */}
-          <div
-            className="pointer-events-none select-none absolute inset-y-0 left-1/2 -translate-x-1/2 w-screen overflow-hidden"
-            style={{ zIndex: 0 }}
-          >
-            <FlowingWaterCanvas
-              running={isRunning}
-              theme={resolvedTheme}
-              pulseTrigger={waterPulse}
-            />
-          </div>
-
+        <section className={`relative ${focusMode ? "py-4" : "pt-1 pb-2"}`}>
           {/* Minimal Top Context Bar */}
-          <div className="relative z-10 flex items-center justify-between gap-4 mb-6">
+          <div className="relative z-10 flex items-center justify-between gap-4 mb-5">
             <div
               className="flex items-center gap-2.5 text-[12.5px]"
               style={{ color: "var(--text-secondary)" }}
@@ -1305,8 +1305,8 @@ export const DashboardView: React.FC = React.memo(() => {
             </div>
           </div>
 
-          {/* Calibrated Vernier Milestone Gauge */}
-          <div className="relative z-10 mt-8 max-w-[880px] mx-auto">
+          {/* Calibrated Vernier Milestone Gauge floating in translucent crystal glass over the tide */}
+          <div className="relative z-10 mt-7 max-w-[880px] mx-auto ax-water-glass rounded-2xl px-6 pt-4 pb-1">
             <div className="flex items-baseline justify-between gap-4 mb-3 text-[12.5px]">
               <div className="flex items-center gap-2">
                 <span

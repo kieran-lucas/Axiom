@@ -311,52 +311,66 @@ void main() {
   float sunShaft = clamp(rayA * 0.65 + rayB * 0.45, 0.0, 1.0) * smoothstep(0.05, 0.92, uv.y);
 
   // ---- LAYER 1: Distant Horizon Swell (higher, mistier, distinctly scaled) ----
-  float farBandH = 0.76;
-  float farY = (uv.y - 0.16) / farBandH;
-  float farX = uv.x * (screenAspect / (texAspect * farBandH)) * 0.74 + 0.43;
+  float farBandH = 0.60;
+  float farY = (uv.y - 0.25) / farBandH;
+  float farX = uv.x * (screenAspect / (texAspect * farBandH)) * 0.72 + 0.43;
 
   vec4 farCol = vec4(0.0);
   if (farY > -0.10 && farY < 1.10) {
     WaveSample farS = sampleLivingWave(farX, farY, uScroll * 0.34, uTime * 0.68, uEnergy, 2.7, uv, 0.15);
     farCol = relightWaterLayer(farS.col, farS.lift, farS.slope, uv, uTime * 0.7, uEnergy, 0.15, sunShaft);
-    vec3 mistTint = mix(vec3(0.08, 0.22, 0.40), vec3(0.72, 0.90, 0.995), uThemeLight);
-    farCol.rgb = mix(farCol.rgb, mistTint, mix(0.46, 0.48, uThemeLight));
-    farCol.a *= mix(0.44, 0.38, uThemeLight) * mix(0.88, 1.08, uEnergy);
+    vec3 mistTint = mix(vec3(0.075, 0.18, 0.32), vec3(0.76, 0.91, 0.995), uThemeLight);
+    farCol.rgb = mix(farCol.rgb, mistTint, mix(0.48, 0.54, uThemeLight));
+    farCol.a *= mix(0.40, 0.34, uThemeLight) * mix(0.88, 1.06, uEnergy);
   }
 
   // ---- LAYER 2: Primary Mid Hero Ufotable KnY Wave Scroll ----
-  float midBandH = 0.85;
-  float midY = (uv.y - 0.01) / midBandH;
-  float midX = uv.x * (screenAspect / (texAspect * midBandH)) * 0.94;
+  float midBandH = 0.66;
+  float midY = (uv.y - 0.14) / midBandH;
+  float midX = uv.x * (screenAspect / (texAspect * midBandH)) * 0.92;
 
   vec4 midCol = vec4(0.0);
   if (midY > -0.10 && midY < 1.10) {
     WaveSample midS = sampleLivingWave(midX, midY, uScroll * 0.88, uTime * 0.98, uEnergy, 0.0, uv, 0.65);
     midCol = relightWaterLayer(midS.col, midS.lift, midS.slope, uv, uTime, uEnergy, 0.65, sunShaft);
-    midCol.a *= mix(0.86, 0.96, uEnergy);
+    midCol.a *= mix(0.82, 0.94, uEnergy);
   }
 
   // ---- LAYER 3: Fast Foreground Rush (distinct scale/offset so zero duplicate crests!) ----
-  float nearBandH = 0.56;
-  float nearY = (uv.y + 0.08) / nearBandH;
-  float nearX = uv.x * (screenAspect / (texAspect * nearBandH)) * 0.68 + 0.71;
+  float nearBandH = 0.46;
+  float nearY = (uv.y - 0.06) / nearBandH;
+  float nearX = uv.x * (screenAspect / (texAspect * nearBandH)) * 0.66 + 0.71;
 
   vec4 nearCol = vec4(0.0);
   if (nearY > -0.10 && nearY < 1.10) {
     WaveSample nearS = sampleLivingWave(nearX, nearY, uScroll * 1.54, uTime * 1.32, uEnergy, 5.4, uv, 1.0);
     nearCol = relightWaterLayer(nearS.col, nearS.lift, nearS.slope, uv, uTime * 1.25, uEnergy, 1.0, sunShaft);
-    vec3 foreDeep = mix(vec3(0.035, 0.13, 0.27), vec3(0.04, 0.38, 0.74), uThemeLight);
-    nearCol.rgb = mix(nearCol.rgb, foreDeep, 0.13);
-    nearCol.a *= mix(0.64, 0.82, uEnergy) * smoothstep(0.68, 0.20, uv.y);
+    vec3 foreDeep = mix(vec3(0.045, 0.14, 0.27), vec3(0.06, 0.44, 0.78), uThemeLight);
+    nearCol.rgb = mix(nearCol.rgb, foreDeep, 0.14);
+    nearCol.a *= mix(0.60, 0.76, uEnergy) * smoothstep(0.62, 0.18, uv.y);
   }
 
-  // Composite 3 parallax water planes back-to-front
-  vec4 combined = blendOver(farCol, midCol);
+  // ---- Continuous Calm Deep-Water Atmospheric Wash tying waves seamlessly to the UI below ----
+  // Soft glacial azure tide directly beneath the waves that melts cleanly into --bg-canvas
+  vec3 canvasRgb = mix(vec3(0.059, 0.090, 0.133), vec3(0.949, 0.973, 0.992), uThemeLight);
+  vec3 tideWashRgb = mix(vec3(0.068, 0.155, 0.255), vec3(0.795, 0.918, 0.992), uThemeLight);
+  float tideBand = smoothstep(0.0, 0.26, uv.y) * smoothstep(0.82, 0.28, uv.y);
+  vec4 ambientTide = vec4(tideWashRgb, tideBand * mix(0.32, 0.36, uThemeLight));
+
+  // Composite ambient aquatic tide + 3 parallax water planes back-to-front
+  vec4 combined = blendOver(ambientTide, farCol);
+  combined = blendOver(combined, midCol);
   combined = blendOver(combined, nearCol);
 
+  // ---- Palette Harmonization: unify raw ink outlines into Axiom's exact glacial KnY palette ----
+  // Softens stark dark ink lines slightly toward Axiom's cerulean-sapphire so waves feel native to the UI!
+  vec3 inkHarmonize = mix(vec3(0.065, 0.135, 0.230), vec3(0.055, 0.345, 0.560), uThemeLight);
+  float darkInkMask = smoothstep(0.36, 0.06, dot(combined.rgb, vec3(0.299, 0.587, 0.114)));
+  combined.rgb = mix(combined.rgb, max(combined.rgb, inkHarmonize), darkInkMask * mix(0.22, 0.42, uThemeLight));
+
   // ---- Soft Volumetric Sunbeam / Moonbeam Atmospheric Veil over the water ----
-  vec3 beamCol = mix(vec3(0.42, 0.82, 1.00), vec3(0.86, 0.96, 1.00), uThemeLight);
-  float beamAlpha = sunShaft * smoothstep(0.06, 0.55, uv.y) * smoothstep(1.0, 0.68, uv.y) * mix(0.10, 0.14, uThemeLight) * mix(0.8, 1.15, uEnergy);
+  vec3 beamCol = mix(vec3(0.42, 0.82, 1.00), vec3(0.88, 0.96, 1.00), uThemeLight);
+  float beamAlpha = sunShaft * smoothstep(0.10, 0.56, uv.y) * smoothstep(1.0, 0.72, uv.y) * mix(0.09, 0.13, uThemeLight) * mix(0.8, 1.15, uEnergy);
   combined = blendOver(combined, vec4(beamCol, beamAlpha));
 
   // ---- Anisotropic Wind-Swept Sea-Mist Plumes streaming horizontally off breaking crests ----
@@ -364,35 +378,39 @@ void main() {
   float m1 = fbm(mistUv);
   float m2 = fbm(mistUv * 1.9 + vec2(-uTime * 0.28, m1 * 1.3));
   float mistWisp = smoothstep(0.44, 0.80, m1 * 0.55 + m2 * 0.55);
-  float mistBand = exp(-pow((uv.y - 0.54) * 2.9, 2.0)) * smoothstep(0.04, 0.50, combined.a);
+  float mistBand = exp(-pow((uv.y - 0.50) * 3.2, 2.0)) * smoothstep(0.08, 0.52, combined.a);
   vec3 vaporCol = mix(vec3(0.60, 0.90, 1.00), vec3(0.96, 0.995, 1.00), uThemeLight);
   combined = blendOver(
     combined,
-    vec4(vaporCol, mistWisp * mistBand * mix(0.18, 0.34, uEnergy))
+    vec4(vaporCol, mistWisp * mistBand * mix(0.16, 0.30, uEnergy))
   );
 
-  // ---- Seamless Edge Feathering & Gentle Central Digit Clarity ----
-  float edgeX = smoothstep(0.0, 0.045, uv.x) * smoothstep(1.0, 0.955, uv.x);
-  float edgeBottom = smoothstep(0.0, 0.12, uv.y);
-  float edgeTop = smoothstep(1.0, 0.88, uv.y);
+  // ---- Edge-to-Edge Seamless Integration (NO side pinching! Smooth bottom melt into canvas!) ----
+  float edgeBottom = smoothstep(0.0, 0.24, uv.y);
+  float edgeTop = smoothstep(1.0, 0.92, uv.y);
 
-  vec2 digitDist = (uv - vec2(0.5, 0.53)) * vec2(1.55, 2.25);
+  // Gentle atmospheric color melt into --bg-canvas along the lower water edge
+  float bottomMelt = smoothstep(0.0, 0.28, uv.y);
+  combined.rgb = mix(canvasRgb, combined.rgb, 0.25 + 0.75 * bottomMelt);
+
+  // Softly cushion behind the central numerals while framing full rich waves on both flanks & lower stage
+  vec2 digitDist = (uv - vec2(0.5, 0.62)) * vec2(1.48, 2.20);
   float centerClarity = mix(
-    mix(0.54, 0.46, uThemeLight),
+    mix(0.46, 0.34, uThemeLight),
     1.0,
-    smoothstep(0.20, 0.78, length(digitDist))
+    smoothstep(0.18, 0.78, length(digitDist))
   );
 
   float masterAlpha = mix(
-    mix(0.84, 0.95, uEnergy),
-    mix(0.78, 0.92, uEnergy),
+    mix(0.76, 0.90, uEnergy),
+    mix(0.66, 0.82, uEnergy),
     uThemeLight
   );
 
   float finalAlpha = clamp(
-    combined.a * edgeX * edgeBottom * edgeTop * centerClarity * masterAlpha * uReady,
+    combined.a * edgeBottom * edgeTop * centerClarity * masterAlpha * uReady,
     0.0,
-    0.96
+    0.94
   );
   fragColor = vec4(combined.rgb, finalAlpha);
 }
@@ -467,7 +485,7 @@ function spawnSprayDroplet(w: number, h: number, energy: number, burst = false):
   } else {
     x = w * 0.34 + Math.random() * w * 0.32;
   }
-  const y = h * (0.44 + Math.random() * 0.36);
+  const y = h * (0.34 + Math.random() * 0.38);
   const wind = (62 + Math.random() * 88) * (0.78 + energy * 0.48) * (burst ? 1.35 : 1.0);
   const loft = -(24 + Math.random() * 44) * (0.75 + energy * 0.35) * (burst ? 1.4 : 1.0);
   return {
@@ -696,9 +714,9 @@ export const FlowingWaterCanvas: React.FC<FlowingWaterCanvasProps> = React.memo(
       }
 
       const streams: SilkStream[] = [
-        { yRatio: 0.56, amp: 0.042, freq: 0.0054, speed: 1.08, seed: 0.8, width: 2.3, phase: 0.05 },
-        { yRatio: 0.72, amp: 0.050, freq: 0.0046, speed: 1.38, seed: 2.9, width: 2.8, phase: 0.42 },
-        { yRatio: 0.83, amp: 0.036, freq: 0.0041, speed: 1.72, seed: 5.1, width: 2.1, phase: 0.76 },
+        { yRatio: 0.44, amp: 0.036, freq: 0.0054, speed: 1.08, seed: 0.8, width: 2.1, phase: 0.05 },
+        { yRatio: 0.58, amp: 0.042, freq: 0.0046, speed: 1.38, seed: 2.9, width: 2.5, phase: 0.42 },
+        { yRatio: 0.70, amp: 0.032, freq: 0.0041, speed: 1.72, seed: 5.1, width: 1.9, phase: 0.76 },
       ];
 
       let rafId = 0;
@@ -836,10 +854,16 @@ export const FlowingWaterCanvas: React.FC<FlowingWaterCanvasProps> = React.memo(
 
               const progress = d.life / d.maxLife;
               const fade = Math.sin(progress * Math.PI);
+              // Smooth vertical fade near top & bottom bounds so spray never clips at edges
+              const yNorm = d.y / cssH;
+              const edgeFade =
+                Math.min(1, Math.max(0, yNorm / 0.14)) *
+                Math.min(1, Math.max(0, (0.92 - yNorm) / 0.18));
               // Soften spray near the exact center digits so text stays crisp
               const cxDist = Math.abs(d.x / cssW - 0.5);
               const centerSoft = Math.min(1, Math.max(0.22, (cxDist - 0.1) * 3.5));
-              const alpha = d.alpha * fade * centerSoft * readyAlpha * (0.75 + energy * 0.35);
+              const alpha =
+                d.alpha * fade * edgeFade * centerSoft * readyAlpha * (0.75 + energy * 0.35);
               if (alpha < 0.02) continue;
 
               const speedMag = Math.hypot(d.vx, d.vy) || 1;
