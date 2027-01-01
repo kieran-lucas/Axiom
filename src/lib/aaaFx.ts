@@ -13,6 +13,7 @@ export type UiSoundKind =
 
 let soundEnabled = true;
 let audioCtx: AudioContext | null = null;
+let noiseBuffer: AudioBuffer | null = null;
 let installed = false;
 
 export function setUiSoundEnabled(enabled: boolean) {
@@ -72,6 +73,54 @@ function playTone(
   osc.stop(now + duration + 0.02);
 }
 
+function getNoiseBuffer(ctx: AudioContext): AudioBuffer {
+  if (noiseBuffer && noiseBuffer.sampleRate === ctx.sampleRate) {
+    return noiseBuffer;
+  }
+  const len = Math.floor(ctx.sampleRate * 1.3);
+  const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+  const data = buf.getChannelData(0);
+  for (let i = 0; i < len; i++) {
+    data[i] = Math.random() * 2 - 1;
+  }
+  noiseBuffer = buf;
+  return buf;
+}
+
+function playFilteredNoise(
+  ctx: AudioContext,
+  filterType: BiquadFilterType,
+  freqStart: number,
+  freqEnd: number,
+  q: number,
+  startOffset: number,
+  duration: number,
+  peakGain: number
+) {
+  const now = ctx.currentTime + startOffset;
+  const src = ctx.createBufferSource();
+  src.buffer = getNoiseBuffer(ctx);
+
+  const filter = ctx.createBiquadFilter();
+  filter.type = filterType;
+  filter.Q.setValueAtTime(q, now);
+  filter.frequency.setValueAtTime(Math.max(40, freqStart), now);
+  if (freqEnd !== freqStart) {
+    filter.frequency.exponentialRampToValueAtTime(Math.max(40, freqEnd), now + duration);
+  }
+
+  const gain = ctx.createGain();
+  gain.gain.setValueAtTime(0.0001, now);
+  gain.gain.linearRampToValueAtTime(peakGain, now + Math.min(0.035, duration * 0.22));
+  gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+
+  src.connect(filter);
+  filter.connect(gain);
+  gain.connect(ctx.destination);
+  src.start(now);
+  src.stop(now + duration + 0.03);
+}
+
 /**
  * Ultra-subtle synthesized crystal-water AAA UI audio feedback (0 KB external assets).
  */
@@ -105,25 +154,32 @@ export function playUiSound(kind: UiSoundKind) {
         playTone(ctx, 1046.5, 1052, 0.116, 0.32, 0.018, "sine");
         break;
       case "dragon_flux":
-        // Cascading Water-Breathing pentatonic ripple
+        // Swirling storm gust + Water-Breathing pentatonic ripple
+        playFilteredNoise(ctx, "bandpass", 420, 960, 2.2, 0, 0.42, 0.045);
         playTone(ctx, 392.0, 587.33, 0, 0.26, 0.024, "sine");
         playTone(ctx, 587.33, 880.0, 0.07, 0.28, 0.022, "triangle");
         playTone(ctx, 783.99, 1174.66, 0.14, 0.34, 0.018, "sine");
         break;
       case "dragon_breath":
-        // Glacial crystalline resonance swell
+        // Pressurized gale roar + thunderous sub-swell + glacial resonance
+        playFilteredNoise(ctx, "bandpass", 280, 1150, 1.4, 0, 0.65, 0.06);
+        playFilteredNoise(ctx, "lowpass", 190, 75, 0.9, 0.06, 0.55, 0.055);
         playTone(ctx, 293.66, 440.0, 0, 0.36, 0.026, "triangle");
         playTone(ctx, 880.0, 1318.5, 0.09, 0.42, 0.018, "sine");
         playTone(ctx, 1318.5, 1760.0, 0.18, 0.38, 0.014, "sine");
         break;
       case "dragon_lightning":
-        // Crisp celestial thunder-spark arpeggio
-        playTone(ctx, 1480.0, 520.0, 0, 0.08, 0.024, "sawtooth");
-        playTone(ctx, 1174.66, 1760.0, 0.055, 0.16, 0.02, "triangle");
-        playTone(ctx, 261.63, 196.0, 0.04, 0.32, 0.028, "sine");
+        // Crackling thunderbolt snap + deep rolling thunder rumble + gale burst
+        playFilteredNoise(ctx, "highpass", 1900, 620, 0.8, 0, 0.14, 0.075);
+        playFilteredNoise(ctx, "lowpass", 220, 58, 0.8, 0.03, 0.88, 0.095);
+        playTone(ctx, 1480.0, 420.0, 0, 0.09, 0.026, "sawtooth");
+        playTone(ctx, 110.0, 46.0, 0.02, 0.42, 0.04, "sine");
+        playTone(ctx, 1174.66, 1760.0, 0.06, 0.18, 0.018, "triangle");
         break;
       case "dragon_vortex":
-        // Imperial ascending celestial dragon pearl chord
+        // Howling swirling cyclone tornado + distant thunder + celestial pearl chord
+        playFilteredNoise(ctx, "bandpass", 260, 880, 2.8, 0, 0.72, 0.065);
+        playFilteredNoise(ctx, "lowpass", 160, 65, 0.9, 0.12, 0.58, 0.05);
         playTone(ctx, 329.63, 493.88, 0, 0.3, 0.024, "sine");
         playTone(ctx, 493.88, 659.25, 0.08, 0.34, 0.022, "sine");
         playTone(ctx, 659.25, 987.77, 0.16, 0.38, 0.02, "triangle");
@@ -137,8 +193,10 @@ export function playUiSound(kind: UiSoundKind) {
         playTone(ctx, 2093.0, 2100.0, 0.21, 0.34, 0.012, "sine");
         break;
       case "dragon_clash":
-        // Resonant twin-dragon elemental clash chime (Azure + Jade harmonic impact)
-        playTone(ctx, 220.0, 146.83, 0, 0.34, 0.03, "sine");
+        // Shockwave thunderboom + howling wind slash + twin-dragon harmonic impact
+        playFilteredNoise(ctx, "lowpass", 260, 62, 0.85, 0, 0.65, 0.085);
+        playFilteredNoise(ctx, "bandpass", 520, 1280, 1.9, 0.04, 0.45, 0.05);
+        playTone(ctx, 220.0, 98.0, 0, 0.38, 0.036, "sine");
         playTone(ctx, 659.25, 987.77, 0.03, 0.22, 0.022, "triangle");
         playTone(ctx, 1318.5, 1760.0, 0.07, 0.28, 0.016, "sine");
         break;

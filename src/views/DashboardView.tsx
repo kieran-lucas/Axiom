@@ -674,7 +674,7 @@ export const DashboardView: React.FC = React.memo(() => {
       );
       if (completing) {
         summonAzureDragon({
-          skill: Math.random() < 0.5 ? "dive_clash" : "storm_barrage",
+          skill: Math.random() < 0.5 ? "chase_counter" : "storm_barrage",
           energized: true,
           withSound: false,
         });
