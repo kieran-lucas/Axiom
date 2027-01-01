@@ -1,17 +1,25 @@
 // ============================================================================
-// SILVERFANG: LUNA DRAGON — WEBGL2 SILVER DRAGON & VOLUMETRIC SHADER ENGINE
-// Renders the summoned Imperial Silver Dragon (Ngân Long) via 56-segment GPU
-// spine skinning + Silver Celestial Summoning Seal + Lunar Plasma Breath + Shockwaves.
+// SILVERFANG: LUNA DRAGON — WEBGL2 AAA SILVER DRAGON & VOLUMETRIC SHADER ENGINE
+// 64-Segment GPU Spine-Skinned Metallic Silver Dragon + Volumetric Lunar Tempest
+// + Counter-Rotating Celestial Seal + Helical Plasma Beam + Camera-Locked World Space
 // ============================================================================
 
-export const DRAGON_SEGMENTS = 56;
-export const DRAGON_HEAD_RIGID = 9;
+export const DRAGON_SEGMENTS = 64;
+export const DRAGON_HEAD_RIGID = 10;
 export const SILVER_DRAGON_SPINE_Y = 0.548;
 
 export interface SpineNode {
   x: number;
   y: number;
   angle: number;
+}
+
+export interface CameraTransform {
+  x: number;    // World offset X (center/shake)
+  y: number;    // World offset Y (center/shake)
+  zoom: number; // Camera zoom (1.0 = normal, 1.07 = finisher/summon zoom)
+  cx: number;   // Screen pivot X (vw * 0.5)
+  cy: number;   // Screen pivot Y (vh * 0.5)
 }
 
 const GLSL_NOISE = `
@@ -48,9 +56,12 @@ precision highp float;
 in vec2 a_pos;
 in vec2 a_uv;
 uniform vec2 u_res;
+uniform vec4 u_cam; // xy = offset, z = zoom, w = unused
+uniform vec2 u_pivot;
 out vec2 v_uv;
 void main() {
-  vec2 clip = (a_pos / u_res) * 2.0 - 1.0;
+  vec2 p = (a_pos - u_pivot) * u_cam.z + u_pivot + u_cam.xy;
+  vec2 clip = (p / u_res) * 2.0 - 1.0;
   gl_Position = vec4(clip.x, -clip.y, 0.0, 1.0);
   v_uv = a_uv;
 }
@@ -68,16 +79,34 @@ out vec4 outColor;
 void main() {
   vec4 c = texture(u_tex, v_uv);
   if (c.a < 0.004) discard;
-  vec3 silverAura = vec3(0.76, 0.90, 1.0);
+
+  vec3 silverAura = vec3(0.76, 0.91, 1.0);
+  vec3 cyanCore   = vec3(0.45, 0.86, 1.0);
+
   if (u_ghost > 0.5) {
-    vec3 gRgb = mix(c.rgb, silverAura * c.a, 0.82);
-    outColor = vec4(gRgb * u_alpha, c.a * u_alpha);
+    float edgeFade = smoothstep(0.0, 0.2, v_uv.x);
+    vec3 gRgb = mix(c.rgb, mix(cyanCore, silverAura, 0.55) * c.a, 0.85);
+    float ga = c.a * u_alpha * (0.65 + 0.35 * edgeFade);
+    outColor = vec4(gRgb * (ga / max(c.a, 0.001)), ga);
     return;
   }
-  float shimmerWave = sin(v_uv.x * 18.0 + u_time * 8.0) * 0.5 + 0.5;
-  float spec = shimmerWave * shimmerWave * shimmerWave * shimmerWave * 0.22;
-  float headGlow = smoothstep(0.68, 0.96, v_uv.x) * u_charge * 0.52;
-  vec3 lit = min(c.rgb + silverAura * (spec + headGlow + 0.06) * c.a, vec3(c.a));
+
+  // Flowing metallic moonlight sheen traveling down the dragon's silver scales
+  float wave1 = sin(v_uv.x * 22.0 - u_time * 9.5) * 0.5 + 0.5;
+  float wave2 = sin(v_uv.x * 9.0 + v_uv.y * 8.0 + u_time * 4.2) * 0.5 + 0.5;
+  float w1sq = wave1 * wave1;
+  float spec = (w1sq * w1sq) * 0.26 + (wave2 * wave2) * 0.09;
+
+  // Rim highlight along dorsal mane & belly edge
+  float edgeDist = abs(v_uv.y - 0.5) * 2.0;
+  float rim = smoothstep(0.55, 0.96, edgeDist) * (0.14 + u_charge * 0.22);
+
+  // Head & spinal lunar energy glow when charging breath or lightning
+  float spineVein = exp(-((v_uv.y - 0.52) * 8.0) * ((v_uv.y - 0.52) * 8.0)) * u_charge * 0.24;
+  float headGlow = smoothstep(0.66, 0.96, v_uv.x) * u_charge * 0.56;
+
+  vec3 boost = silverAura * (spec + rim + 0.06) + cyanCore * (headGlow + spineVein);
+  vec3 lit = min(c.rgb + boost * c.a, vec3(c.a));
   outColor = vec4(lit * u_alpha, c.a * u_alpha);
 }
 `;
@@ -89,14 +118,17 @@ uniform vec2 u_res;
 uniform vec2 u_center;
 uniform vec2 u_half;
 uniform float u_rot;
+uniform vec4 u_cam;
+uniform vec2 u_pivot;
 out vec2 v_local;
 out vec2 v_uv;
 void main() {
   vec2 s = a_unit * u_half;
   float c = cos(u_rot);
   float sn = sin(u_rot);
-  vec2 pos = u_center + vec2(s.x * c - s.y * sn, s.x * sn + s.y * c);
-  vec2 clip = (pos / u_res) * 2.0 - 1.0;
+  vec2 worldPos = u_center + vec2(s.x * c - s.y * sn, s.x * sn + s.y * c);
+  vec2 p = (worldPos - u_pivot) * u_cam.z + u_pivot + u_cam.xy;
+  vec2 clip = (p / u_res) * 2.0 - 1.0;
   gl_Position = vec4(clip.x, -clip.y, 0.0, 1.0);
   v_local = a_unit;
   v_uv = a_unit * 0.5 + 0.5;
@@ -115,34 +147,40 @@ void main() {
   if (r > 1.0) discard;
   float ang = atan(v_local.y, v_local.x);
 
-  float d1 = (r - 0.90) / 0.018;
-  float d2 = (r - 0.80) / 0.014;
-  float d3 = (r - 0.56) / 0.015;
-  float d4 = (r - 0.28) / 0.015;
-  float rings = exp(-(d1*d1))*1.2 + exp(-(d2*d2))*0.85 + exp(-(d3*d3))*0.95 + exp(-(d4*d4))*0.8;
+  // Concentric razor-sharp celestial rings
+  float d1 = (r - 0.93) / 0.015;
+  float d2 = (r - 0.83) / 0.012;
+  float d3 = (r - 0.62) / 0.014;
+  float d4 = (r - 0.34) / 0.013;
+  float rings = exp(-(d1*d1))*1.3 + exp(-(d2*d2))*0.95 + exp(-(d3*d3))*1.05 + exp(-(d4*d4))*0.85;
 
-  float runeBand = smoothstep(0.79, 0.82, r) * smoothstep(0.91, 0.88, r);
-  float rotA = ang + u_time * 0.85;
-  float runes = runeBand * smoothstep(0.15, 0.45, sin(rotA * 24.0)) * 0.95;
+  // Dual counter-rotating runic inscription bands
+  float bandOut = smoothstep(0.82, 0.85, r) * smoothstep(0.94, 0.91, r);
+  float runesOut = bandOut * smoothstep(0.08, 0.42, sin((ang + u_time * 0.9) * 28.0)) * 1.05;
+  float bandIn = smoothstep(0.36, 0.39, r) * smoothstep(0.46, 0.43, r);
+  float runesIn = bandIn * smoothstep(0.1, 0.45, sin((ang - u_time * 1.45) * 16.0)) * 0.9;
 
-  float c1 = cos(u_time * 0.55); float s1 = sin(u_time * 0.55);
+  // Interlocking rotating octagram star
+  float c1 = cos(u_time * 0.62); float s1 = sin(u_time * 0.62);
   vec2 p1 = vec2(v_local.x * c1 - v_local.y * s1, v_local.x * s1 + v_local.y * c1);
-  float dq1 = (max(abs(p1.x), abs(p1.y)) - 0.55) / 0.016;
-  float c2 = cos(-u_time * 0.55 + 0.7854); float s2 = sin(-u_time * 0.55 + 0.7854);
+  float dq1 = (max(abs(p1.x), abs(p1.y)) - 0.58) / 0.014;
+  float c2 = cos(-u_time * 0.62 + 0.7854); float s2 = sin(-u_time * 0.62 + 0.7854);
   vec2 p2 = vec2(v_local.x * c2 - v_local.y * s2, v_local.x * s2 + v_local.y * c2);
-  float dq2 = (max(abs(p2.x), abs(p2.y)) - 0.55) / 0.016;
-  float star = (exp(-(dq1*dq1)) + exp(-(dq2*dq2))) * smoothstep(0.84, 0.75, r);
+  float dq2 = (max(abs(p2.x), abs(p2.y)) - 0.58) / 0.014;
+  float star = (exp(-(dq1*dq1)) + exp(-(dq2*dq2))) * smoothstep(0.86, 0.76, r);
 
-  float swirl = fbm3(vec2(ang * 2.5 - u_time * 2.4, r * 4.2 - u_time * 1.6));
-  float mist = smoothstep(0.96, 0.12, r) * (0.16 + 0.28 * swirl);
+  // Inner lunar vortex mist
+  float swirl = fbm3(vec2(ang * 2.5 - u_time * 2.8, r * 4.5 - u_time * 1.8));
+  float mist = smoothstep(0.98, 0.08, r) * (0.20 + 0.34 * swirl);
+  float coreBloom = exp(-(r * 4.2) * (r * 4.2)) * (0.55 + 0.25 * sin(u_time * 8.0));
 
-  float energy = clamp(rings + runes + star, 0.0, 1.5);
-  vec3 deepSilver = vec3(0.38, 0.62, 0.92);
-  vec3 brightSilver = vec3(0.85, 0.94, 1.0);
-  vec3 col = mix(deepSilver, brightSilver, clamp(energy * 0.75 + swirl * 0.4, 0.0, 1.0));
-  col = mix(col, vec3(1.0), clamp(max(0.0, energy - 0.45), 0.0, 1.0));
+  float energy = clamp(rings + runesOut + runesIn + star + coreBloom, 0.0, 1.7);
+  vec3 deepSilver = vec3(0.32, 0.62, 0.96);
+  vec3 brightSilver = vec3(0.84, 0.95, 1.0);
+  vec3 col = mix(deepSilver, brightSilver, clamp(energy * 0.72 + swirl * 0.38, 0.0, 1.0));
+  col = mix(col, vec3(1.0), clamp(max(0.0, energy - 0.48), 0.0, 1.0));
 
-  float a = clamp((energy * 0.88 + mist * 0.55) * u_alpha, 0.0, 0.95);
+  float a = clamp((energy * 0.9 + mist * 0.58) * u_alpha, 0.0, 0.96);
   if (a < 0.004) discard;
   outColor = vec4(col * a, a);
 }
@@ -159,26 +197,39 @@ ${GLSL_NOISE}
 void main() {
   float x = v_uv.x;
   float y = v_local.y;
-  float cone = mix(0.22, 1.0, pow(max(0.0001, x), 0.58));
+  float cone = mix(0.20, 1.05, pow(max(0.0001, x), 0.54));
   float ny = y / cone;
   float absNy = abs(ny);
-  if (absNy > 1.25) discard;
+  if (absNy > 1.3) discard;
 
-  float turb = fbm3(vec2(x * 6.5 - u_time * 12.0, ny * 2.8));
-  float radial = exp(-(absNy * absNy) * (2.4 + (1.0 - turb) * 1.5));
-  float core = exp(-(absNy * absNy) * 14.0) * (0.78 + 0.22 * sin(x * 30.0 - u_time * 34.0));
-  float h1 = sin(x * 14.0 - u_time * 26.0) * 0.44;
-  float h2 = sin(x * 14.0 - u_time * 26.0 + 3.14159) * 0.44;
-  float d1 = (ny - h1) * 7.2;
-  float d2 = (ny - h2) * 7.2;
-  float strand = exp(-(d1 * d1)) + exp(-(d2 * d2));
+  // Domain-warped high-velocity plasma turbulence
+  float warp = fbm3(vec2(x * 4.0 - u_time * 9.0, ny * 2.2));
+  float turb = fbm3(vec2(x * 7.5 - u_time * 15.0 + warp * 0.8, ny * 3.1));
 
-  float env = smoothstep(0.0, 0.05, x) * smoothstep(1.0, 0.78, x);
-  vec3 outer = vec3(0.42, 0.68, 0.98);
-  vec3 mid   = vec3(0.82, 0.93, 1.0);
-  vec3 col = mix(outer, mid, clamp(radial * (0.65 + turb * 0.6), 0.0, 1.0));
-  col = mix(col, vec3(1.0), clamp(core * 1.15 + strand * 0.65, 0.0, 1.0));
-  float a = clamp((radial * (0.6 + turb * 0.55) + core * 0.95 + strand * 0.55) * env * u_power, 0.0, 0.98);
+  float radial = exp(-(absNy * absNy) * (2.2 + (1.0 - turb) * 1.4));
+  float core = exp(-(absNy * absNy) * 15.0) * (0.82 + 0.18 * sin(x * 36.0 - u_time * 42.0));
+
+  // Twin counter-rotating helical lunar ribbons
+  float h1 = sin(x * 16.0 - u_time * 28.0) * 0.46;
+  float h2 = sin(x * 16.0 - u_time * 28.0 + 3.14159) * 0.46;
+  float h3 = sin(x * 26.0 - u_time * 38.0 + 1.57) * 0.25;
+  float d1 = (ny - h1) * 7.5;
+  float d2 = (ny - h2) * 7.5;
+  float d3 = (ny - h3) * 9.0;
+  float strand = exp(-(d1 * d1)) + exp(-(d2 * d2)) + exp(-(d3 * d3)) * 0.55;
+
+  // Intense muzzle star flare at dragon jaw (x ~ 0.04)
+  float mx = (x - 0.03) * 9.0;
+  float my = y * 3.4;
+  float muzzle = exp(-(mx * mx + my * my)) * 1.25;
+
+  float env = smoothstep(0.0, 0.04, x) * smoothstep(1.0, 0.76, x);
+  vec3 outer = vec3(0.34, 0.68, 1.0);
+  vec3 mid   = vec3(0.80, 0.94, 1.0);
+  vec3 col = mix(outer, mid, clamp(radial * (0.65 + turb * 0.65), 0.0, 1.0));
+  col = mix(col, vec3(1.0), clamp(core * 1.2 + strand * 0.7 + muzzle, 0.0, 1.0));
+
+  float a = clamp(((radial * (0.62 + turb * 0.58) + core * 0.98 + strand * 0.6) * env + muzzle * 0.85) * u_power, 0.0, 0.99);
   if (a < 0.004) discard;
   outColor = vec4(col * a, a);
 }
@@ -190,28 +241,68 @@ in vec2 v_local;
 uniform float u_time;
 uniform float u_progress;
 uniform float u_alpha;
-uniform float u_tint; // 0 = silver-ice, 1 = crimson-boss
+uniform float u_tint; // 0 = silver-ice, 1 = crimson-boss, 2 = gold-cyan parry/perfect-dodge
 out vec4 outColor;
 ${GLSL_NOISE}
 void main() {
   float r = length(v_local);
   if (r > 1.0) discard;
   float ang = atan(v_local.y, v_local.x);
-  float ringR = mix(0.14, 0.92, u_progress);
+  float ringR = mix(0.12, 0.94, u_progress);
   float dist = r - ringR;
-  float turb = fbm3(vec2(ang * 4.0 + u_time * 2.5, r * 6.0 - u_progress * 4.0));
-  float en = dist / (0.045 + u_progress * 0.025);
+  float turb = fbm3(vec2(ang * 4.5 + u_time * 3.0, r * 6.5 - u_progress * 4.5));
+  float en = dist / (0.04 + u_progress * 0.025);
   float edge = exp(-(en * en));
-  float wake = smoothstep(-0.24, 0.0, dist) * smoothstep(0.05, -0.02, dist) * smoothstep(0.28, 0.78, turb);
-  float energy = edge * (0.7 + turb * 0.45) + wake * 0.55;
+  float innerRim = exp(-(((dist + 0.075) / 0.022) * ((dist + 0.075) / 0.022))) * 0.45;
+  float wake = smoothstep(-0.26, 0.0, dist) * smoothstep(0.05, -0.02, dist) * smoothstep(0.25, 0.78, turb);
+  float energy = edge * (0.76 + turb * 0.45) + wake * 0.58 + innerRim;
 
-  vec3 cDeep = u_tint > 0.5 ? vec3(0.75, 0.12, 0.28) : vec3(0.45, 0.72, 0.98);
-  vec3 cBright = u_tint > 0.5 ? vec3(1.0, 0.72, 0.78) : vec3(0.92, 0.97, 1.0);
+  vec3 cDeep = vec3(0.42, 0.74, 1.0);
+  vec3 cBright = vec3(0.92, 0.98, 1.0);
+  if (u_tint > 1.5) {
+    cDeep = vec3(0.22, 0.88, 0.98);
+    cBright = vec3(0.96, 1.0, 0.86);
+  } else if (u_tint > 0.5) {
+    cDeep = vec3(0.82, 0.12, 0.30);
+    cBright = vec3(1.0, 0.76, 0.82);
+  }
   vec3 col = mix(cDeep, cBright, clamp(edge, 0.0, 1.0));
-  col = mix(col, vec3(1.0), clamp(edge * edge * 0.85, 0.0, 1.0));
-  float fade = (1.0 - u_progress) * (1.0 - u_progress * 0.5);
-  float a = clamp(energy * fade * u_alpha, 0.0, 0.95);
+  col = mix(col, vec3(1.0), clamp(edge * edge * 0.9, 0.0, 1.0));
+  float fade = (1.0 - u_progress) * (1.0 - u_progress * 0.45);
+  float a = clamp(energy * fade * u_alpha, 0.0, 0.96);
   if (a < 0.004) discard;
+  outColor = vec4(col * a, a);
+}
+`;
+
+const MIST_FRAG = `#version 300 es
+precision highp float;
+in vec2 v_uv;
+uniform float u_time;
+uniform float u_intensity;
+uniform float u_flash;
+out vec4 outColor;
+${GLSL_NOISE}
+void main() {
+  if (u_intensity <= 0.004) discard;
+  vec2 uv = v_uv;
+  // Swirling high-altitude lunar storm cloud canopy (concentrated in upper sky + horizon mist)
+  vec2 p1 = vec2(uv.x * 3.8 - u_time * 0.24, uv.y * 2.4);
+  float warp = fbm3(p1 + vec2(u_time * 0.12, -u_time * 0.07));
+  float cloud = fbm3(p1 * 1.4 + vec2(warp * 1.3, warp * 0.6));
+  float topMask = smoothstep(0.68, 0.05, uv.y);
+  float botMask = smoothstep(0.62, 0.86, uv.y) * smoothstep(1.0, 0.80, uv.y) * 0.55;
+  float mask = clamp(topMask + botMask, 0.0, 1.0);
+
+  float density = smoothstep(0.32, 0.78, cloud) * mask * u_intensity;
+  if (density < 0.004) discard;
+
+  vec3 darkStorm = vec3(0.08, 0.15, 0.28);
+  vec3 silverEdge = vec3(0.66, 0.84, 1.0);
+  float ridge = smoothstep(0.45, 0.82, cloud);
+  vec3 col = mix(darkStorm, silverEdge, ridge * 0.65 + u_flash * 0.6);
+  col = mix(col, vec3(0.95, 0.99, 1.0), u_flash * ridge * 0.85);
+  float a = clamp(density * (0.42 + u_flash * 0.35), 0.0, 0.72);
   outColor = vec4(col * a, a);
 }
 `;
@@ -245,9 +336,11 @@ function compile(gl: WebGL2RenderingContext, vsSrc: string, fsSrc: string): WebG
 export interface SilverGlRenderer {
   readonly ready: boolean;
   clear: (pw: number, ph: number) => void;
+  setCamera: (cam: CameraTransform) => void;
+  drawTempestMist: (vw: number, vh: number, intensity: number, flash: number, time: number) => void;
   drawSeal: (vw: number, vh: number, x: number, y: number, rx: number, ry: number, alpha: number, time: number) => void;
   drawBeam: (vw: number, vh: number, x0: number, y0: number, x1: number, y1: number, halfW: number, power: number, time: number) => void;
-  drawShockwave: (vw: number, vh: number, x: number, y: number, radius: number, progress: number, alpha: number, time: number, crimson?: boolean) => void;
+  drawShockwave: (vw: number, vh: number, x: number, y: number, radius: number, progress: number, alpha: number, time: number, tint?: 0 | 1 | 2) => void;
   drawSilverDragon: (
     vw: number,
     vh: number,
@@ -278,7 +371,8 @@ export function createSilverGlRenderer(
   const pSeal = compile(gl, QUAD_VERT, SEAL_FRAG);
   const pBeam = compile(gl, QUAD_VERT, BEAM_FRAG);
   const pRing = compile(gl, QUAD_VERT, RING_FRAG);
-  if (!pDragon || !pSeal || !pBeam || !pRing) return null;
+  const pMist = compile(gl, QUAD_VERT, MIST_FRAG);
+  if (!pDragon || !pSeal || !pBeam || !pRing || !pMist) return null;
 
   const dVao = gl.createVertexArray();
   const dVbo = gl.createBuffer();
@@ -309,6 +403,7 @@ export function createSilverGlRenderer(
   let texReady = false;
   let texW = 1291;
   let texH = 373;
+  let cam: CameraTransform = { x: 0, y: 0, zoom: 1, cx: 640, cy: 360 };
 
   const img = new Image();
   img.onload = () => {
@@ -328,6 +423,8 @@ export function createSilverGlRenderer(
 
   const uDrag = {
     res: gl.getUniformLocation(pDragon, "u_res"),
+    cam: gl.getUniformLocation(pDragon, "u_cam"),
+    pivot: gl.getUniformLocation(pDragon, "u_pivot"),
     alpha: gl.getUniformLocation(pDragon, "u_alpha"),
     time: gl.getUniformLocation(pDragon, "u_time"),
     charge: gl.getUniformLocation(pDragon, "u_charge"),
@@ -335,6 +432,8 @@ export function createSilverGlRenderer(
   };
   const qLocs = (p: WebGLProgram) => ({
     res: gl.getUniformLocation(p, "u_res"),
+    cam: gl.getUniformLocation(p, "u_cam"),
+    pivot: gl.getUniformLocation(p, "u_pivot"),
     center: gl.getUniformLocation(p, "u_center"),
     half: gl.getUniformLocation(p, "u_half"),
     rot: gl.getUniformLocation(p, "u_rot"),
@@ -348,6 +447,11 @@ export function createSilverGlRenderer(
     alpha: gl.getUniformLocation(pRing, "u_alpha"),
     tint: gl.getUniformLocation(pRing, "u_tint"),
   };
+  const uMist = {
+    ...qLocs(pMist),
+    intensity: gl.getUniformLocation(pMist, "u_intensity"),
+    flash: gl.getUniformLocation(pMist, "u_flash"),
+  };
 
   return {
     get ready() {
@@ -360,10 +464,31 @@ export function createSilverGlRenderer(
       gl.enable(gl.BLEND);
       gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     },
+    setCamera(nextCam) {
+      cam = nextCam;
+    },
+    drawTempestMist(vw, vh, intensity, flash, time) {
+      if (intensity <= 0.005) return;
+      gl.useProgram(pMist);
+      gl.uniform2f(uMist.res, vw, vh);
+      gl.uniform4f(uMist.cam, 0, 0, 1, 0);
+      gl.uniform2f(uMist.pivot, vw * 0.5, vh * 0.5);
+      gl.uniform2f(uMist.center, vw * 0.5, vh * 0.5);
+      gl.uniform2f(uMist.half, vw * 0.5, vh * 0.5);
+      gl.uniform1f(uMist.rot, 0);
+      gl.uniform1f(uMist.time, time);
+      gl.uniform1f(uMist.intensity, intensity);
+      gl.uniform1f(uMist.flash, flash);
+      gl.bindVertexArray(qVao);
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      gl.bindVertexArray(null);
+    },
     drawSeal(vw, vh, x, y, rx, ry, alpha, time) {
       if (alpha <= 0.01) return;
       gl.useProgram(pSeal);
       gl.uniform2f(uSeal.res, vw, vh);
+      gl.uniform4f(uSeal.cam, cam.x, cam.y, cam.zoom, 0);
+      gl.uniform2f(uSeal.pivot, cam.cx, cam.cy);
       gl.uniform2f(uSeal.center, x, y);
       gl.uniform2f(uSeal.half, rx, ry);
       gl.uniform1f(uSeal.rot, 0);
@@ -381,6 +506,8 @@ export function createSilverGlRenderer(
       if (len < 12) return;
       gl.useProgram(pBeam);
       gl.uniform2f(uBeam.res, vw, vh);
+      gl.uniform4f(uBeam.cam, cam.x, cam.y, cam.zoom, 0);
+      gl.uniform2f(uBeam.pivot, cam.cx, cam.cy);
       gl.uniform2f(uBeam.center, (x0 + x1) * 0.5, (y0 + y1) * 0.5);
       gl.uniform2f(uBeam.half, len * 0.5, halfW);
       gl.uniform1f(uBeam.rot, Math.atan2(dy, dx));
@@ -390,17 +517,19 @@ export function createSilverGlRenderer(
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
       gl.bindVertexArray(null);
     },
-    drawShockwave(vw, vh, x, y, radius, progress, alpha, time, crimson = false) {
+    drawShockwave(vw, vh, x, y, radius, progress, alpha, time, tint = 0) {
       if (alpha <= 0.01 || radius < 8) return;
       gl.useProgram(pRing);
       gl.uniform2f(uRing.res, vw, vh);
+      gl.uniform4f(uRing.cam, cam.x, cam.y, cam.zoom, 0);
+      gl.uniform2f(uRing.pivot, cam.cx, cam.cy);
       gl.uniform2f(uRing.center, x, y);
       gl.uniform2f(uRing.half, radius, radius);
       gl.uniform1f(uRing.rot, 0);
       gl.uniform1f(uRing.time, time);
       gl.uniform1f(uRing.progress, progress);
       gl.uniform1f(uRing.alpha, alpha);
-      gl.uniform1f(uRing.tint, crimson ? 1.0 : 0.0);
+      gl.uniform1f(uRing.tint, tint);
       gl.bindVertexArray(qVao);
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
       gl.bindVertexArray(null);
@@ -447,6 +576,8 @@ export function createSilverGlRenderer(
 
       gl.useProgram(pDragon);
       gl.uniform2f(uDrag.res, vw, vh);
+      gl.uniform4f(uDrag.cam, cam.x, cam.y, cam.zoom, 0);
+      gl.uniform2f(uDrag.pivot, cam.cx, cam.cy);
       gl.uniform1f(uDrag.alpha, alpha);
       gl.uniform1f(uDrag.time, time);
       gl.uniform1f(uDrag.charge, charge);

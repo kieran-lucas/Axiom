@@ -8,18 +8,21 @@
   </head>
   <body>
     <div id="game-root">
-      <!-- WebGL2 GPU Volumetric & Silver Dragon Spine Canvas -->
+      <!-- WebGL2 GPU Volumetric Tempest & 64-Segment Silver Dragon Spine Canvas -->
       <canvas id="gl-canvas"></canvas>
-      <!-- High-Craft 2D Brawler, Wolf Hero, Enemies, Slashes & Lightning Canvas -->
+      <!-- High-Craft 2D Parallax Temple Arena, Wolf Hero, Enemies & Combat VFX -->
       <canvas id="game-canvas"></canvas>
 
-      <!-- Minimalist AAA Diegetic HUD -->
+      <!-- Minimalist AAA Diegetic Combat HUD -->
       <div id="hud">
         <div class="hud-top">
           <!-- Wolf Vitality & Dragon Soul Bars -->
           <div class="hero-panel">
             <div class="hero-title-row">
-              <span class="hero-name">SILVERFANG</span>
+              <div class="hero-id">
+                <span class="hero-emblem" aria-hidden="true">◆</span>
+                <span class="hero-name">SILVERFANG</span>
+              </div>
               <span id="wave-badge" class="wave-badge">ĐỢT 1</span>
             </div>
             <div class="bar-wrap hp-wrap">
@@ -29,33 +32,40 @@
             </div>
             <div class="bar-wrap soul-wrap">
               <div id="soul-fill" class="bar-fill soul-fill"></div>
-              <span id="soul-text" class="bar-label">LONG HỒN · SẴN SÀNG [R]</span>
+              <span id="soul-text" class="bar-label">LONG HỒN 100% · SẴN SÀNG [R]</span>
             </div>
           </div>
 
-          <!-- Stylish DMC-Grade Combo Counter -->
-          <div id="combo-panel" class="combo-panel hidden">
-            <div id="combo-rank" class="combo-rank">S</div>
-            <div class="combo-meta">
-              <div id="combo-count" class="combo-count">12 HIT</div>
-              <div id="combo-label" class="combo-label">LIÊN HOÀN QUYỀN</div>
+          <!-- Center Stage: Stylish DMC-Grade Combo Counter + Tactical Callout -->
+          <div class="hud-center-stack">
+            <div id="combo-panel" class="combo-panel hidden">
+              <div id="combo-rank" class="combo-rank">S</div>
+              <div class="combo-meta">
+                <div id="combo-count" class="combo-count">12 HIT</div>
+                <div id="combo-label" class="combo-label">LIÊN HOÀN QUYỀN</div>
+              </div>
+            </div>
+            <div id="callout-badge" class="callout-badge hidden">
+              <div id="callout-title" class="callout-title">PHẢN ĐÒN HOÀN HẢO</div>
+              <div id="callout-sub" class="callout-sub">+10 HP · +22% LONG HỒN</div>
             </div>
           </div>
 
-          <!-- Score & Quick Controls -->
+          <!-- Score & Quick Utility Strip -->
           <div class="score-panel">
             <div class="score-row">
-              <span class="score-caption">ĐIỂM</span>
+              <span class="score-caption">ĐIỂM CHIẾN CÔNG</span>
               <span id="score-val" class="score-val">0</span>
             </div>
             <div class="score-row sub">
-              <span>HẠ GỤC</span>
-              <span id="ko-val">0</span>
+              <span>HẠ GỤC · MAX COMBO</span>
+              <span id="ko-val">0 · 0</span>
             </div>
             <div class="hud-actions">
-              <button id="btn-sound" class="hud-btn" title="Bật / tắt âm thanh">Âm thanh: BẬT</button>
+              <button id="btn-moves" class="hud-btn" title="Bảng chiêu thức / Tạm dừng [Esc]">Chiêu [Esc]</button>
+              <button id="btn-sound" class="hud-btn" title="Bật / tắt âm thanh">Âm: BẬT</button>
               <button id="btn-fullscreen" class="hud-btn" title="Toàn màn hình [F]">Full [F]</button>
-              <button id="btn-restart" class="hud-btn" title="Chơi lại từ đầu">Chơi lại</button>
+              <button id="btn-restart" class="hud-btn" title="Chơi lại từ đầu">Reset</button>
             </div>
           </div>
         </div>
@@ -71,15 +81,45 @@
           </div>
         </div>
 
-        <!-- Bottom Action Dock (Keyboard + Clickable Ultimate) -->
+        <!-- Bottom Interactive Skill Dock + Ultimate Summon Button -->
         <div class="hud-bottom">
-          <div class="controls-strip">
-            <span class="ctrl"><kbd>A</kbd><kbd>D</kbd> Di chuyển</span>
-            <span class="ctrl"><kbd>W</kbd>/<kbd>Space</kbd> Nhảy</span>
-            <span class="ctrl"><kbd>J</kbd>/<kbd>Click</kbd> Đấm liên hoàn</span>
-            <span class="ctrl"><kbd>L</kbd>/<kbd>R-Click</kbd> Lang Trảo Xung Kích</span>
-            <span class="ctrl"><kbd>Shift</kbd>/<kbd>K</kbd> Lướt né</span>
+          <div class="skill-dock">
+            <div class="move-hint-pill">
+              <kbd>A</kbd><kbd>D</kbd> Chạy · <kbd>W</kbd>/<kbd>Space</kbd> Nhảy đúp
+            </div>
+            <button id="slot-punch" class="skill-slot" type="button" title="Đấm liên hoàn 5 chiêu / Không trung / S+J Trụy kích">
+              <span class="slot-key">J</span>
+              <span class="slot-info">
+                <strong>Liên Hoàn</strong>
+                <small>Click · S+J Đập đất</small>
+              </span>
+            </button>
+            <button id="slot-rush" class="skill-slot" type="button" title="Lang Trảo Xung Kích [L / Chuột phải]">
+              <div id="cd-rush" class="slot-cd"></div>
+              <span class="slot-key">L</span>
+              <span class="slot-info">
+                <strong>Lang Trảo</strong>
+                <small>R-Click · Xuyên phá</small>
+              </span>
+            </button>
+            <button id="slot-parry" class="skill-slot" type="button" title="Ngân Thuẫn Phản Đòn [E]">
+              <div id="cd-parry" class="slot-cd"></div>
+              <span class="slot-key">E</span>
+              <span class="slot-info">
+                <strong>Phản Đòn</strong>
+                <small>Canh tia đỏ ✦</small>
+              </span>
+            </button>
+            <button id="slot-dash" class="skill-slot" type="button" title="Lướt Né Hủy Chiêu [Shift / K]">
+              <div id="cd-dash" class="slot-cd"></div>
+              <span class="slot-key">⇧</span>
+              <span class="slot-info">
+                <strong>Lướt Né</strong>
+                <small>Chậm thời gian</small>
+              </span>
+            </button>
           </div>
+
           <button id="btn-summon" class="summon-btn ready" type="button">
             <span class="summon-key">R</span>
             <span class="summon-text">
@@ -90,17 +130,65 @@
         </div>
       </div>
 
+      <!-- Wave Announcement Banner (Non-Blocking) -->
+      <div id="wave-banner" class="wave-banner hidden">
+        <div id="wave-banner-sub" class="wave-banner-sub">NGUYỆT QUANG THÁNH ĐIỆN · KHỞI CHIẾN</div>
+        <div id="wave-banner-title" class="wave-banner-title">ĐỢT 1</div>
+      </div>
+
       <!-- Cinematic Ultimate Banner ("NGÂN LONG GIÁNG THẾ") -->
       <div id="ultimate-banner" class="ultimate-banner hidden">
-        <div class="ult-sub">TUYỆT KỸ TRIỆU HỒI</div>
+        <div class="ult-sub">TUYỆT KỸ TRIỆU HỒI · HOÀNG GIA NGÂN LONG</div>
         <div class="ult-title">NGÂN LONG GIÁNG THẾ</div>
       </div>
 
-      <!-- Game Over / Victory Overlay -->
+      <!-- Pause & AAA Move-List Drawer [Esc] -->
+      <div id="pause-overlay" class="overlay hidden">
+        <div class="overlay-card movelist-card">
+          <div class="overlay-kicker">BẢNG CHIÊU THỨC · SILVERFANG</div>
+          <h1 class="mythic-title">TẠM DỪNG CHIẾN ĐẤU</h1>
+          <div class="movelist-grid">
+            <div class="move-row">
+              <span class="move-keys"><kbd>J</kbd> × 5 / <kbd>L-Click</kbd></span>
+              <span class="move-desc"><strong>Ngân Quyền 5 Chiêu</strong> — Liên hoàn đấm → Bạo Vũ đa ảnh → Thượng Câu → Phá Nguyệt Trọng Quyền</span>
+            </div>
+            <div class="move-row">
+              <span class="move-keys"><kbd>W</kbd> → <kbd>J</kbd> × 3</span>
+              <span class="move-desc"><strong>Không Trung Liên Kích</strong> — Treo mình trên không tung combo hất địch</span>
+            </div>
+            <div class="move-row">
+              <span class="move-keys">Trên không + <kbd>S</kbd>+<kbd>J</kbd></span>
+              <span class="move-desc"><strong>Thiên Lang Trụy Kích</strong> — Lao thiên thạch nứt mặt đất, hất tung toàn bộ địch quanh vùng</span>
+            </div>
+            <div class="move-row">
+              <span class="move-keys"><kbd>L</kbd> / <kbd>R-Click</kbd></span>
+              <span class="move-desc"><strong>Lang Trảo Xung Kích</strong> — Lướt đấm siêu tốc xuyên thủng đội hình</span>
+            </div>
+            <div class="move-row">
+              <span class="move-keys"><kbd>E</kbd> (khi thấy tia ✦)</span>
+              <span class="move-desc"><strong>Phản Đòn Hoàn Hảo</strong> — Hồi +10 HP, +22% Long Hồn, làm choáng toàn bộ kẻ địch gần</span>
+            </div>
+            <div class="move-row">
+              <span class="move-keys"><kbd>Shift</kbd> / <kbd>K</kbd></span>
+              <span class="move-desc"><strong>Lướt Tránh Hoàn Hảo</strong> — Hủy mọi độ trễ đòn; lướt sát đòn địch kích hoạt làm chậm thời gian +25% Long Hồn</span>
+            </div>
+            <div class="move-row highlight">
+              <span class="move-keys"><kbd>R</kbd> / <kbd>Q</kbd></span>
+              <span class="move-desc"><strong>NGÂN LONG GIÁNG THẾ</strong> — Hú gọi Pháp Trận & Rồng Bạc WebGL2 phun Plasma, giáng sấm sét toàn sân và hộ vệ 8s</span>
+            </div>
+          </div>
+          <div class="overlay-btn-row">
+            <button id="btn-resume" class="play-again-btn" type="button">TIẾP TỤC CHIẾN [ESC]</button>
+            <button id="btn-pause-restart" class="secondary-btn" type="button">CHƠI LẠI TỪ ĐẦU</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Game Over Overlay -->
       <div id="overlay" class="overlay hidden">
         <div class="overlay-card">
           <div id="overlay-kicker" class="overlay-kicker">TRẬN CHIẾN KẾT THÚC</div>
-          <h1 id="overlay-title">SILVERFANG GỤC NGÃ</h1>
+          <h1 id="overlay-title" class="mythic-title">SILVERFANG GỤC NGÃ</h1>
           <p id="overlay-stats">Đạt Đợt 3 · 18 Hạ gục · 4,850 điểm · Max Combo 32 Hit</p>
           <button id="btn-play-again" class="play-again-btn" type="button">CHIẾN TIẾP [ENTER]</button>
         </div>

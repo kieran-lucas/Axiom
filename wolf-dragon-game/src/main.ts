@@ -1,3 +1,16 @@
+// Bundled Offline Vietnamese AAA Typography (0ms load, crisp Vietnamese diacritics!)
+import "@fontsource/chakra-petch/600.css";
+import "@fontsource/chakra-petch/700.css";
+import "@fontsource/chakra-petch/700-italic.css";
+import "@fontsource/cormorant-garamond/600.css";
+import "@fontsource/cormorant-garamond/700.css";
+import "@fontsource/be-vietnam-pro/400.css";
+import "@fontsource/be-vietnam-pro/600.css";
+import "@fontsource/be-vietnam-pro/700.css";
+import "@fontsource/be-vietnam-pro/800.css";
+import "@fontsource/jetbrains-mono/600.css";
+import "@fontsource/jetbrains-mono/700.css";
+
 import { SilverfangGame, type HudSnapshot } from "./game";
 import { isMuted, setMuted } from "./audio";
 
@@ -19,23 +32,45 @@ const elComboRank = document.getElementById("combo-rank") as HTMLDivElement;
 const elComboCount = document.getElementById("combo-count") as HTMLDivElement;
 const elComboLabel = document.getElementById("combo-label") as HTMLDivElement;
 
+const elCallout = document.getElementById("callout-badge") as HTMLDivElement;
+const elCalloutTitle = document.getElementById("callout-title") as HTMLDivElement;
+const elCalloutSub = document.getElementById("callout-sub") as HTMLDivElement;
+
 const elBossPanel = document.getElementById("boss-panel") as HTMLDivElement;
 const elBossName = document.getElementById("boss-name") as HTMLSpanElement;
 const elBossHpNum = document.getElementById("boss-hp-num") as HTMLSpanElement;
 const elBossHpFill = document.getElementById("boss-hp-fill") as HTMLDivElement;
 
+const elWaveBanner = document.getElementById("wave-banner") as HTMLDivElement;
+const elWaveBannerSub = document.getElementById("wave-banner-sub") as HTMLDivElement;
+const elWaveBannerTitle = document.getElementById("wave-banner-title") as HTMLDivElement;
+
+const elSlotPunch = document.getElementById("slot-punch") as HTMLButtonElement;
+const elSlotRush = document.getElementById("slot-rush") as HTMLButtonElement;
+const elSlotParry = document.getElementById("slot-parry") as HTMLButtonElement;
+const elSlotDash = document.getElementById("slot-dash") as HTMLButtonElement;
+const elCdRush = document.getElementById("cd-rush") as HTMLDivElement;
+const elCdParry = document.getElementById("cd-parry") as HTMLDivElement;
+const elCdDash = document.getElementById("cd-dash") as HTMLDivElement;
+
 const elSummonBtn = document.getElementById("btn-summon") as HTMLButtonElement;
 const elSummonSub = document.getElementById("summon-sub") as HTMLElement;
 const elUltBanner = document.getElementById("ultimate-banner") as HTMLDivElement;
 
+const elPauseOverlay = document.getElementById("pause-overlay") as HTMLDivElement;
 const elOverlay = document.getElementById("overlay") as HTMLDivElement;
 const elOverlayStats = document.getElementById("overlay-stats") as HTMLParagraphElement;
+
+const elBtnMoves = document.getElementById("btn-moves") as HTMLButtonElement;
 const elBtnSound = document.getElementById("btn-sound") as HTMLButtonElement;
 const elBtnFullscreen = document.getElementById("btn-fullscreen") as HTMLButtonElement;
 const elBtnRestart = document.getElementById("btn-restart") as HTMLButtonElement;
+const elBtnResume = document.getElementById("btn-resume") as HTMLButtonElement;
+const elBtnPauseRestart = document.getElementById("btn-pause-restart") as HTMLButtonElement;
 const elBtnPlayAgain = document.getElementById("btn-play-again") as HTMLButtonElement;
 
 let prevCombo = 0;
+let prevCalloutText = "";
 
 function comboRankFor(c: number): string {
   if (c >= 35) return "SSS";
@@ -53,7 +88,9 @@ function updateHud(s: HudSnapshot) {
   elHpTrail.style.width = hpPct;
   elHpText.textContent = `${s.hp} / ${s.maxHp}`;
 
-  const soulPct = s.dragonActive ? `${Math.max(0, Math.min(100, (s.dragonTimeLeft / 11.4) * 100)).toFixed(1)}%` : `${s.soul}%`;
+  const soulPct = s.dragonActive
+    ? `${Math.max(0, Math.min(100, (s.dragonTimeLeft / 12.6) * 100)).toFixed(1)}%`
+    : `${s.soul}%`;
   elSoulFill.style.width = soulPct;
   const ready = !s.dragonActive && s.soul >= 100;
   elSoulWrap.classList.toggle("ready", ready);
@@ -65,7 +102,15 @@ function updateHud(s: HudSnapshot) {
 
   elWave.textContent = `ĐỢT ${s.wave}`;
   elScore.textContent = s.score.toLocaleString("vi-VN");
-  elKo.textContent = String(s.kills);
+  elKo.textContent = `${s.kills} · ${s.maxCombo} HIT`;
+
+  // Live Skill Cooldown Sweeps
+  elCdRush.style.height = `${Math.round(s.rushCooldownFrac * 100)}%`;
+  elSlotRush.classList.toggle("cooling", s.rushCooldownFrac > 0.02);
+  elCdParry.style.height = `${Math.round(s.parryCooldownFrac * 100)}%`;
+  elSlotParry.classList.toggle("cooling", s.parryCooldownFrac > 0.02);
+  elCdDash.style.height = `${Math.round(s.dashCooldownFrac * 100)}%`;
+  elSlotDash.classList.toggle("cooling", s.dashCooldownFrac > 0.02);
 
   // Combo Rank
   if (s.combo >= 2) {
@@ -79,12 +124,36 @@ function updateHud(s: HudSnapshot) {
       elComboPanel.classList.remove("pop");
       void elComboPanel.offsetWidth;
       elComboPanel.classList.add("pop");
-      setTimeout(() => elComboPanel.classList.remove("pop"), 95);
+      setTimeout(() => elComboPanel.classList.remove("pop"), 90);
     }
   } else {
     elComboPanel.classList.add("hidden");
   }
   prevCombo = s.combo;
+
+  // Tactical Callout (Perfect Dodge / Parry / Boss KO)
+  if (s.callout) {
+    elCallout.classList.remove("hidden");
+    elCallout.classList.toggle("tone-crimson", s.callout.tone === "crimson");
+    if (s.callout.text !== prevCalloutText) {
+      elCalloutTitle.textContent = s.callout.text;
+      elCalloutSub.textContent = s.callout.sub;
+      prevCalloutText = s.callout.text;
+    }
+  } else {
+    elCallout.classList.add("hidden");
+    prevCalloutText = "";
+  }
+
+  // Wave Banner
+  if (s.waveBanner && !s.ultBannerVisible) {
+    elWaveBanner.classList.remove("hidden");
+    elWaveBanner.classList.toggle("boss-wave", s.waveBanner.isBoss);
+    elWaveBannerSub.textContent = s.waveBanner.sub;
+    elWaveBannerTitle.textContent = s.waveBanner.title;
+  } else {
+    elWaveBanner.classList.add("hidden");
+  }
 
   // Boss HUD
   if (s.boss) {
@@ -103,9 +172,10 @@ function updateHud(s: HudSnapshot) {
     ? `Ngân Long đang chiến đấu (${s.dragonTimeLeft.toFixed(1)}s)`
     : ready
       ? "Bấm R hoặc click để gọi Rồng Bạc!"
-      : `Đánh combo tích Long Hồn (${s.soul}%)`;
+      : `Đánh combo / Phản đòn tích Long Hồn (${s.soul}%)`;
 
   elUltBanner.classList.toggle("hidden", !s.ultBannerVisible);
+  elPauseOverlay.classList.toggle("hidden", !s.paused || s.gameOver);
 
   // Game Over
   if (s.gameOver) {
@@ -119,12 +189,27 @@ function updateHud(s: HudSnapshot) {
 const game = new SilverfangGame(glCanvas, gameCanvas, updateHud);
 game.start();
 
-elSummonBtn.addEventListener("click", () => game.triggerDragonSummon());
-elBtnFullscreen.addEventListener("click", () => game.toggleFullscreen());
-elBtnRestart.addEventListener("click", () => game.reset());
-elBtnPlayAgain.addEventListener("click", () => game.reset());
-elBtnSound.addEventListener("click", () => {
+function bindHudClick(btn: HTMLButtonElement, fn: () => void) {
+  btn.addEventListener("click", () => {
+    btn.blur();
+    fn();
+  });
+}
+
+bindHudClick(elSlotPunch, () => game.triggerPunchCombo());
+bindHudClick(elSlotRush, () => game.triggerLunarRush());
+bindHudClick(elSlotParry, () => game.triggerParry());
+bindHudClick(elSlotDash, () => game.triggerDash());
+bindHudClick(elSummonBtn, () => game.triggerDragonSummon());
+
+bindHudClick(elBtnMoves, () => game.togglePause());
+bindHudClick(elBtnResume, () => game.togglePause());
+bindHudClick(elBtnPauseRestart, () => game.reset());
+bindHudClick(elBtnFullscreen, () => game.toggleFullscreen());
+bindHudClick(elBtnRestart, () => game.reset());
+bindHudClick(elBtnPlayAgain, () => game.reset());
+bindHudClick(elBtnSound, () => {
   const next = !isMuted();
   setMuted(next);
-  elBtnSound.textContent = next ? "Âm thanh: TẮT" : "Âm thanh: BẬT";
+  elBtnSound.textContent = next ? "Âm: TẮT" : "Âm: BẬT";
 });
