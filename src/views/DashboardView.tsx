@@ -32,6 +32,7 @@ import {
   todayISO,
 } from "@/lib/format";
 import { ChronoDigits } from "@/components/ChronoDigits";
+import { FlowingWaterCanvas } from "@/components/FlowingWaterCanvas";
 import { SessionEditModal } from "@/components/SessionEditModal";
 import { DayInspectorDrawer } from "@/components/DayInspectorDrawer";
 import type {
@@ -911,7 +912,7 @@ const DailyHoursSection: React.FC<DailyHoursSectionProps> = React.memo(
 // MAIN STREAMLINED WORKSPACE: STUDY TIMER + MILESTONES + DAILY HOURS
 // ============================================================================
 export const DashboardView: React.FC = React.memo(() => {
-  const { dashboard, settings, updateSettings, dataVersion } = useAppData();
+  const { dashboard, settings, resolvedTheme, updateSettings, dataVersion } = useAppData();
   const { timer } = useTimer();
   const { focusMode, setFocusMode, setMilestonesOpen, notify } = useUiShell();
 
@@ -920,6 +921,7 @@ export const DashboardView: React.FC = React.memo(() => {
   const [sessionModalOpen, setSessionModalOpen] = useState(false);
   const [inspectDate, setInspectDate] = useState<string | null>(null);
   const [timerBusy, setTimerBusy] = useState(false);
+  const [waterPulse, setWaterPulse] = useState(0);
 
   const liveEval = useMemo(() => {
     const base = dashboard?.todayEval;
@@ -1006,6 +1008,7 @@ export const DashboardView: React.FC = React.memo(() => {
 
   const handleStart = () =>
     runTimerAction("start", async () => {
+      setWaterPulse((p) => p + 1);
       await api.timerStart(null, null);
     });
 
@@ -1016,6 +1019,7 @@ export const DashboardView: React.FC = React.memo(() => {
 
   const handleResume = () =>
     runTimerAction("start", async () => {
+      setWaterPulse((p) => p + 1);
       await api.timerResume();
     });
 
@@ -1043,7 +1047,7 @@ export const DashboardView: React.FC = React.memo(() => {
 
   return (
     <div
-      className="h-full overflow-y-auto"
+      className="h-full overflow-y-auto overflow-x-hidden"
       style={{ backgroundImage: "var(--bg-canvas-glow)" }}
     >
       <div
@@ -1116,24 +1120,26 @@ export const DashboardView: React.FC = React.memo(() => {
         )}
 
         {/* ================================================================
-            HERO CHRONOGRAPH STAGE & TODAY'S GOAL MILESTONE GAUGE
+            HERO CHRONOGRAPH STAGE & REAL-TIME AAA FLOWING WATER SURFACE
             ================================================================ */}
         <section
           className={`relative ${focusMode ? "py-4" : "pt-2 pb-8 border-b"}`}
           style={{ borderColor: "var(--border-hairline)" }}
         >
-          {/* Ambient water-light wash ONLY while studying */}
+          {/* Full-bleed WebGL2 realistic optical flowing water surface behind the chronograph */}
           <div
-            className="pointer-events-none absolute -top-12 left-1/2 -translate-x-1/2 w-[680px] h-[310px] rounded-full blur-3xl transition-opacity duration-700"
-            style={{
-              background:
-                "radial-gradient(ellipse at 50% 45%, var(--accent-glow) 0%, transparent 72%)",
-              opacity: isRunning ? 1 : 0,
-            }}
-          />
+            className="pointer-events-none select-none absolute inset-y-0 left-1/2 -translate-x-1/2 w-screen overflow-hidden"
+            style={{ zIndex: 0 }}
+          >
+            <FlowingWaterCanvas
+              running={isRunning}
+              theme={resolvedTheme}
+              pulseTrigger={waterPulse}
+            />
+          </div>
 
           {/* Minimal Top Context Bar */}
-          <div className="relative flex items-center justify-between gap-4 mb-6">
+          <div className="relative z-10 flex items-center justify-between gap-4 mb-6">
             <div
               className="flex items-center gap-2.5 text-[12.5px]"
               style={{ color: "var(--text-secondary)" }}
@@ -1169,16 +1175,17 @@ export const DashboardView: React.FC = React.memo(() => {
           </div>
 
           {/* Centerpiece Rolling Horological Chronograph */}
-          <div className="relative flex flex-col items-center text-center my-3">
+          <div className="relative z-10 flex flex-col items-center text-center my-3">
             <div className="flex items-center gap-2 mb-3 text-[12.5px]">
               <span
-                className={`w-2 h-2 rounded-full ${isRunning ? "animate-axiom-breathe" : ""}`}
+                className="w-2 h-2 rounded-full"
                 style={{
                   background: isRunning
                     ? "var(--accent)"
                     : isPaused
                       ? "var(--text-secondary)"
                       : "var(--text-tertiary)",
+                  boxShadow: isRunning ? "0 0 8px var(--accent)" : "none",
                 }}
               />
               <span
@@ -1299,7 +1306,7 @@ export const DashboardView: React.FC = React.memo(() => {
           </div>
 
           {/* Calibrated Vernier Milestone Gauge */}
-          <div className="mt-8 max-w-[880px] mx-auto">
+          <div className="relative z-10 mt-8 max-w-[880px] mx-auto">
             <div className="flex items-baseline justify-between gap-4 mb-3 text-[12.5px]">
               <div className="flex items-center gap-2">
                 <span
@@ -1368,16 +1375,9 @@ export const DashboardView: React.FC = React.memo(() => {
                         : "none",
                   }}
                 >
-                  {isRunning && liveEval.progressRatio > 0.02 && (
-                    <span className="absolute inset-0 overflow-hidden rounded-full pointer-events-none">
-                      <span className="ax-gauge-flow" />
-                    </span>
-                  )}
                   {liveEval.progressRatio > 0.005 && (
                     <span
-                      className={`absolute right-0 top-1/2 -translate-y-1/2 translate-x-1/2 w-2.5 h-2.5 rounded-full ${
-                        isRunning ? "animate-axiom-breathe" : ""
-                      }`}
+                      className="absolute right-0 top-1/2 -translate-y-1/2 translate-x-1/2 w-2.5 h-2.5 rounded-full"
                       style={{
                         background: liveEval.currentTierColor,
                         boxShadow: `0 0 0 2px var(--bg-canvas), 0 0 10px ${liveEval.currentTierColor}`,

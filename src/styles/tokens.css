@@ -288,104 +288,6 @@ select:focus-visible,
   animation: axiom-water-drift 7.5s ease-in-out infinite;
 }
 
-/* Subtle flowing-time stream along ukiyo-e curves (evokes steady passage of time) */
-@keyframes axiom-time-stream {
-  from {
-    stroke-dashoffset: 0;
-  }
-  to {
-    stroke-dashoffset: -760;
-  }
-}
-
-.ax-time-stream {
-  stroke-dasharray: 86 674;
-  animation: axiom-time-stream 6.4s linear infinite;
-}
-
-.ax-time-stream-slow {
-  stroke-dasharray: 54 706;
-  animation: axiom-time-stream 9.6s linear infinite;
-  animation-delay: -3.2s;
-}
-
-.ax-time-paused {
-  animation-play-state: paused !important;
-}
-
-/* Gentle hourglass-mist motes drifting smoothly through time */
-@keyframes axiom-time-mote {
-  0% {
-    transform: translate3d(0, 14px, 0) scale(0.75);
-    opacity: 0;
-  }
-  18% {
-    opacity: var(--mote-op, 0.38);
-  }
-  78% {
-    opacity: var(--mote-op, 0.38);
-  }
-  100% {
-    transform: translate3d(var(--mote-dx, 26px), -42px, 0) scale(1.05);
-    opacity: 0;
-  }
-}
-
-.ax-time-mote {
-  animation: axiom-time-mote var(--mote-dur, 11s) linear infinite;
-  animation-delay: var(--mote-delay, 0s);
-  will-change: transform, opacity;
-}
-
-/* Soft horological 1Hz colon pulse while time is flowing */
-@keyframes axiom-colon-pulse {
-  0%,
-  100% {
-    opacity: 1;
-  }
-  50% {
-    opacity: 0.36;
-  }
-}
-
-.ax-colon-pulse {
-  animation: axiom-colon-pulse 1s ease-in-out infinite;
-}
-
-/* Delicate travelling shimmer along the active daily milestone gauge */
-@keyframes axiom-gauge-flow {
-  0% {
-    transform: translate3d(-120%, 0, 0);
-    opacity: 0;
-  }
-  20% {
-    opacity: 0.72;
-  }
-  80% {
-    opacity: 0.72;
-  }
-  100% {
-    transform: translate3d(260%, 0, 0);
-    opacity: 0;
-  }
-}
-
-.ax-gauge-flow {
-  position: absolute;
-  inset: 0;
-  width: 38%;
-  border-radius: 9999px;
-  pointer-events: none;
-  background: linear-gradient(
-    90deg,
-    transparent 0%,
-    rgba(255, 255, 255, 0.65) 50%,
-    transparent 100%
-  );
-  animation: axiom-gauge-flow 3.8s linear infinite;
-  will-change: transform, opacity;
-}
-
 /* Direction-aware, interruptible tab transitions (triggered without React unmount) */
 @keyframes axiom-pane-right {
   from {
@@ -841,9 +743,7 @@ select:focus-visible,
     transition-duration: 0.01ms !important;
   }
   .ax-water-ripple,
-  .ax-start-aura,
-  .ax-time-mote,
-  .ax-gauge-flow {
+  .ax-start-aura {
     display: none !important;
   }
 }

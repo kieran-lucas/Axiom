@@ -98,9 +98,10 @@ export const Titlebar: React.FC = React.memo(() => {
             title="Chỉnh sửa hoặc đổi các mốc mục tiêu"
           >
             <span
-              className={`w-1.5 h-1.5 rounded-full shrink-0 ${isRunning ? "animate-axiom-breathe" : ""}`}
+              className="w-1.5 h-1.5 rounded-full shrink-0"
               style={{
                 background: isRunning ? "var(--accent)" : dashboard.todayEval.currentTierColor,
+                boxShadow: isRunning ? "0 0 6px var(--accent)" : "none",
               }}
             />
             <span className="truncate">{dashboard.activeStandard.name}</span>
