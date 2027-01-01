@@ -1,0 +1,16 @@
+{
+  "name": "silverfang-luna-dragon",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Silverfang: Luna Dragon — AAA 2D Action Brawler featuring a Silver-Grey Wolf martial artist with 5-hit melee combos and a WebGL2 spine-skinned Silver Dragon summon",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --port 5179 --open",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview --port 5179"
+  },
+  "devDependencies": {
+    "typescript": "^5.8.3",
+    "vite": "^8.0.0"
+  }
+}
