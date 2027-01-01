@@ -13,12 +13,14 @@ import {
   RotateCcw,
 } from "lucide-react";
 import { api } from "@/lib/api";
-import { useAxiom } from "@/context/AxiomContext";
+import { useAppData, useUiShell } from "@/context/AxiomContext";
+import { playUiSound } from "@/lib/aaaFx";
 import { formatBytes, formatTimeHM, toLocalISO } from "@/lib/format";
 import type { AppSettings, StorageInfo, SystemLogEntry } from "@/types/axiom";
 
-export const SettingsView: React.FC = () => {
-  const { settings, subjects, updateSettings, refreshAll, notify } = useAxiom();
+export const SettingsView: React.FC<{ isActive?: boolean }> = React.memo(({ isActive = true }) => {
+  const { settings, subjects, updateSettings, refreshAll } = useAppData();
+  const { notify } = useUiShell();
   const [draft, setDraft] = useState<AppSettings>(settings);
   const [storage, setStorage] = useState<StorageInfo | null>(null);
   const [logs, setLogs] = useState<SystemLogEntry[]>([]);
@@ -42,8 +44,10 @@ export const SettingsView: React.FC = () => {
   }, []);
 
   useEffect(() => {
-    loadDiagnostics();
-  }, [loadDiagnostics]);
+    if (isActive) {
+      loadDiagnostics();
+    }
+  }, [isActive, loadDiagnostics]);
 
   const persistPatch = async (patch: Partial<AppSettings>, message?: string) => {
     const next = { ...draft, ...patch };
@@ -156,10 +160,10 @@ export const SettingsView: React.FC = () => {
 
   return (
     <div
-      className="h-full overflow-y-auto ax-view-enter"
+      className="h-full overflow-y-auto"
       style={{ backgroundImage: "var(--bg-canvas-glow)" }}
     >
-      <div className="max-w-[820px] mx-auto px-8 py-6 flex flex-col gap-8 pb-12">
+      <div className="max-w-[940px] mx-auto px-8 xl:px-10 py-6 flex flex-col gap-8 pb-12">
         <div className="pb-5 border-b" style={{ borderColor: "var(--border-hairline)" }}>
           <h1 className="text-[20px] font-semibold tracking-[-0.02em]">Cài đặt hệ thống</h1>
           <p className="text-[12.5px] mt-0.5" style={{ color: "var(--text-secondary)" }}>
@@ -195,8 +199,11 @@ export const SettingsView: React.FC = () => {
                 <button
                   key={val}
                   type="button"
-                  onClick={() => persistPatch({ theme: val })}
-                  className="h-7 px-3 rounded-md text-[12px] cursor-pointer"
+                  onClick={() => {
+                    playUiSound("tap");
+                    persistPatch({ theme: val });
+                  }}
+                  className="ax-segment-btn h-7 px-3 rounded-md text-[12px] cursor-pointer"
                   style={{
                     background: draft.theme === val ? "var(--bg-active)" : "transparent",
                     color: draft.theme === val ? "var(--text-primary)" : "var(--text-secondary)",
@@ -503,7 +510,7 @@ export const SettingsView: React.FC = () => {
       </div>
     </div>
   );
-};
+});
 
 interface ToggleRowProps {
   title: string;
@@ -524,19 +531,23 @@ const ToggleRow: React.FC<ToggleRowProps> = ({ title, subtitle, checked, onChang
       type="button"
       role="switch"
       aria-checked={checked}
-      onClick={() => onChange(!checked)}
-      className="relative w-10 h-5.5 rounded-full transition-colors shrink-0 mt-0.5 cursor-pointer"
+      onClick={() => {
+        playUiSound("tap");
+        onChange(!checked);
+      }}
+      className="relative w-10 h-5.5 rounded-full transition-colors duration-150 shrink-0 mt-0.5 cursor-pointer active:scale-95"
       style={{
         background: checked ? "var(--accent)" : "var(--bg-active)",
-        boxShadow: "inset 0 1px 3px rgba(0, 0, 0, 0.35)",
+        boxShadow: "inset 0 1px 3px rgba(0, 0, 0, 0.25)",
         border: `1px solid ${checked ? "var(--accent-border)" : "var(--border-subtle)"}`,
       }}
     >
       <span
-        className="block w-4 h-4 rounded-full bg-white transition-transform duration-150"
+        className="block w-4 h-4 rounded-full bg-white"
         style={{
-          transform: checked ? "translateX(20px)" : "translateX(2px)",
-          boxShadow: "0 1px 3px rgba(0, 0, 0, 0.35)",
+          transform: checked ? "translate3d(20px, 0, 0)" : "translate3d(2px, 0, 0)",
+          transition: "transform 200ms var(--ease-spring)",
+          boxShadow: "0 1px 3px rgba(0, 0, 0, 0.32)",
         }}
       />
     </button>

@@ -198,15 +198,15 @@ const MiniHudApp: React.FC = () => {
           </button>
         </div>
 
-        {/* 2.5px glowing bottom daily tier progress filament */}
+        {/* 2.5px glowing bottom daily tier progress filament (GPU scaleX only) */}
         <div
-          className="absolute bottom-0 left-0 right-0 h-[2.5px]"
+          className="absolute bottom-0 left-0 right-0 h-[2.5px] overflow-hidden"
           style={{ background: "var(--border-hairline)" }}
         >
           <div
-            className="h-full transition-[width] duration-300"
+            className="w-full h-full origin-left transition-transform duration-300"
             style={{
-              width: `${progressPct}%`,
+              transform: `scaleX(${Math.max(0, Math.min(1, progressPct / 100)).toFixed(4)})`,
               background: tierColor,
               boxShadow: progressPct > 0 ? `0 0 8px ${tierColor}` : "none",
             }}

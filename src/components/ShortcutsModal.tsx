@@ -1,19 +1,22 @@
 import React, { useEffect } from "react";
 import { X, Keyboard } from "lucide-react";
-import { useAxiom } from "@/context/AxiomContext";
+import { useAppData } from "@/context/AxiomContext";
 
 interface ShortcutsModalProps {
   open: boolean;
   onClose: () => void;
 }
 
-export const ShortcutsModal: React.FC<ShortcutsModalProps> = ({ open, onClose }) => {
-  const { settings } = useAxiom();
+export const ShortcutsModal: React.FC<ShortcutsModalProps> = React.memo(({ open, onClose }) => {
+  const { settings } = useAppData();
 
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape") {
+        e.stopPropagation();
+        onClose();
+      }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -24,6 +27,7 @@ export const ShortcutsModal: React.FC<ShortcutsModalProps> = ({ open, onClose })
   const inApp = [
     ["Ctrl K", "Mở bảng lệnh nhanh (Command Palette)"],
     ["Space", "Bắt đầu / Tạm dừng / Tiếp tục bộ đếm"],
+    ["F11", "Bật / Tắt chế độ toàn màn hình (Immersive)"],
     ["Z", "Bật / Tắt chế độ tập trung tối giản (Zen Focus)"],
     ["N", "Thêm nhanh nhiệm vụ mới"],
     ["[ / ] / T", "Lùi / tiến ngày (tuần) & về Hôm nay trong Kế hoạch"],
@@ -54,8 +58,10 @@ export const ShortcutsModal: React.FC<ShortcutsModalProps> = ({ open, onClose })
       onClick={onClose}
     >
       <div
-        className="w-full max-w-[580px] rounded-2xl overflow-hidden animate-axiom-in ax-glass"
+        className="w-full max-w-[600px] rounded-2xl overflow-hidden animate-axiom-in ax-glass"
         onClick={(e) => e.stopPropagation()}
+        role="dialog"
+        aria-label="Phím tắt & Cú pháp nhập nhanh"
       >
         <div
           className="px-5 py-3.5 border-b flex items-center justify-between"
@@ -76,7 +82,10 @@ export const ShortcutsModal: React.FC<ShortcutsModalProps> = ({ open, onClose })
 
         <div className="p-5 grid grid-cols-1 md:grid-cols-2 gap-6">
           <div className="flex flex-col gap-2">
-            <div className="text-[11px] uppercase tracking-[0.07em] font-medium mb-1" style={{ color: "var(--text-tertiary)" }}>
+            <div
+              className="text-[11px] uppercase tracking-[0.07em] font-medium mb-1"
+              style={{ color: "var(--text-tertiary)" }}
+            >
               Trong ứng dụng
             </div>
             {inApp.map(([k, desc]) => (
@@ -89,7 +98,10 @@ export const ShortcutsModal: React.FC<ShortcutsModalProps> = ({ open, onClose })
 
           <div className="flex flex-col gap-5">
             <div className="flex flex-col gap-2">
-              <div className="text-[11px] uppercase tracking-[0.07em] font-medium mb-1" style={{ color: "var(--text-tertiary)" }}>
+              <div
+                className="text-[11px] uppercase tracking-[0.07em] font-medium mb-1"
+                style={{ color: "var(--text-tertiary)" }}
+              >
                 Toàn hệ thống Windows
               </div>
               {globalKeys.map(([k, desc]) => (
@@ -100,8 +112,14 @@ export const ShortcutsModal: React.FC<ShortcutsModalProps> = ({ open, onClose })
               ))}
             </div>
 
-            <div className="flex flex-col gap-2 pt-3 border-t" style={{ borderColor: "var(--border-hairline)" }}>
-              <div className="text-[11px] uppercase tracking-[0.07em] font-medium mb-1" style={{ color: "var(--text-tertiary)" }}>
+            <div
+              className="flex flex-col gap-2 pt-3 border-t"
+              style={{ borderColor: "var(--border-hairline)" }}
+            >
+              <div
+                className="text-[11px] uppercase tracking-[0.07em] font-medium mb-1"
+                style={{ color: "var(--text-tertiary)" }}
+              >
                 Nhập nhanh nhiệm vụ thông minh
               </div>
               {smartSyntax.map(([k, desc]) => (
@@ -118,4 +136,4 @@ export const ShortcutsModal: React.FC<ShortcutsModalProps> = ({ open, onClose })
       </div>
     </div>
   );
-};
+});

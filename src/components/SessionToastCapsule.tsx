@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from "react";
 import { Check, MessageSquarePlus, Undo2, X } from "lucide-react";
 import { api } from "@/lib/api";
-import { useAxiom } from "@/context/AxiomContext";
+import { useAppData, useUiShell } from "@/context/AxiomContext";
+import { playUiSound } from "@/lib/aaaFx";
 import { formatDurationCompact } from "@/lib/format";
 import type { StudySession } from "@/types/axiom";
 
@@ -19,7 +20,8 @@ export const SessionToastCapsule: React.FC<SessionToastCapsuleProps> = ({
   session,
   onDismiss,
 }) => {
-  const { subjects, refreshAll, notify } = useAxiom();
+  const { subjects } = useAppData();
+  const { notify } = useUiShell();
   const [rating, setRating] = useState<number | null>(null);
   const [noteOpen, setNoteOpen] = useState(false);
   const [note, setNote] = useState("");
@@ -45,10 +47,10 @@ export const SessionToastCapsule: React.FC<SessionToastCapsuleProps> = ({
     : null;
 
   const handleRate = async (q: number) => {
+    playUiSound("tap");
     setRating(q);
     try {
       await api.patchSessionFeedback(session.id, q, null);
-      await refreshAll();
     } catch (err) {
       notify(String(err), "error");
     }
@@ -58,7 +60,6 @@ export const SessionToastCapsule: React.FC<SessionToastCapsuleProps> = ({
     e.preventDefault();
     try {
       await api.patchSessionFeedback(session.id, rating, note.trim());
-      await refreshAll();
       notify("Đã lưu ghi chú phiên học", "accent");
       onDismiss();
     } catch (err) {
@@ -69,7 +70,6 @@ export const SessionToastCapsule: React.FC<SessionToastCapsuleProps> = ({
   const handleUndo = async () => {
     try {
       await api.deleteSession(session.id);
-      await refreshAll();
       onDismiss();
       notify("Đã hoàn tác phiên học vừa lưu");
     } catch (err) {

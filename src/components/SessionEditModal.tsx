@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { X, Trash2 } from "lucide-react";
 import { api } from "@/lib/api";
-import { useAxiom } from "@/context/AxiomContext";
+import { useAppData, useUiShell } from "@/context/AxiomContext";
 import { toLocalISO } from "@/lib/format";
 import type { StudySession } from "@/types/axiom";
 
@@ -26,7 +26,8 @@ export const SessionEditModal: React.FC<SessionEditModalProps> = ({
   onClose,
   onSaved,
 }) => {
-  const { subjects, notify, refreshAll } = useAxiom();
+  const { subjects } = useAppData();
+  const { notify } = useUiShell();
   const [startStr, setStartStr] = useState("");
   const [endStr, setEndStr] = useState("");
   const [pausedMins, setPausedMins] = useState("0");
@@ -59,6 +60,18 @@ export const SessionEditModal: React.FC<SessionEditModalProps> = ({
     }
   }, [open, session, defaultDate]);
 
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.stopPropagation();
+        onClose();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open, onClose]);
+
   if (!open) return null;
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -81,7 +94,6 @@ export const SessionEditModal: React.FC<SessionEditModalProps> = ({
         qualityRating: quality,
         note: note.trim(),
       });
-      await refreshAll();
       onSaved?.();
       onClose();
       notify(session ? "Đã cập nhật phiên học" : "Đã ghi nhận phiên học thủ công", "accent");
@@ -98,7 +110,6 @@ export const SessionEditModal: React.FC<SessionEditModalProps> = ({
     setSaving(true);
     try {
       await api.deleteSession(deleted.id);
-      await refreshAll();
       onSaved?.();
       onClose();
       notify("Đã xóa phiên học", "neutral", {
@@ -114,7 +125,6 @@ export const SessionEditModal: React.FC<SessionEditModalProps> = ({
             qualityRating: deleted.qualityRating,
             note: deleted.note,
           });
-          await refreshAll();
           onSaved?.();
         },
       });

@@ -1,7 +1,9 @@
 use crate::analytics;
 use crate::models::*;
 use crate::time_util;
-use crate::{emit_all_updates, reregister_shortcuts, toggle_mini_window_inner, AppState};
+use crate::{
+    emit_all_updates, emit_timer_only, reregister_shortcuts, toggle_mini_window_inner, AppState,
+};
 use std::fs;
 use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_autostart::ManagerExt;
@@ -97,7 +99,7 @@ pub fn timer_start(
             let _ = win.show();
         }
     }
-    emit_all_updates(&app, &snap);
+    emit_timer_only(&app, &snap);
     Ok(snap)
 }
 
@@ -108,7 +110,7 @@ pub fn timer_pause(app: AppHandle, state: State<'_, AppState>) -> Result<TimerSn
         let mut db = state.db.lock();
         engine.pause(&mut db)?
     };
-    emit_all_updates(&app, &snap);
+    emit_timer_only(&app, &snap);
     Ok(snap)
 }
 
@@ -119,7 +121,7 @@ pub fn timer_resume(app: AppHandle, state: State<'_, AppState>) -> Result<TimerS
         let mut db = state.db.lock();
         engine.resume(&mut db)?
     };
-    emit_all_updates(&app, &snap);
+    emit_timer_only(&app, &snap);
     Ok(snap)
 }
 
@@ -131,7 +133,7 @@ pub fn timer_toggle(app: AppHandle, state: State<'_, AppState>) -> Result<TimerS
         let default_subj = db.get_settings().ok().and_then(|s| s.default_subject_id);
         engine.toggle_start_pause(&mut db, default_subj)?
     };
-    emit_all_updates(&app, &snap);
+    emit_timer_only(&app, &snap);
     Ok(snap)
 }
 
@@ -163,7 +165,7 @@ pub fn timer_update_context(
         let mut db = state.db.lock();
         engine.update_active_context(&mut db, subject_id, task_id)?
     };
-    emit_all_updates(&app, &snap);
+    emit_timer_only(&app, &snap);
     Ok(snap)
 }
 
@@ -208,7 +210,7 @@ pub fn timer_dismiss_recovery(
         engine.dismiss_recovery();
         engine.snapshot(&db)?
     };
-    emit_all_updates(&app, &snap);
+    emit_timer_only(&app, &snap);
     Ok(snap)
 }
 

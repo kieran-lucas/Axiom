@@ -1,12 +1,13 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { X, Plus, Trash2, Archive, RotateCcw, Check } from "lucide-react";
 import { api } from "@/lib/api";
-import { useAxiom } from "@/context/AxiomContext";
+import { useAppData, useUiShell } from "@/context/AxiomContext";
 import { MINERAL_PALETTE } from "@/lib/format";
 import type { Subject } from "@/types/axiom";
 
-export const SubjectManagerModal: React.FC = () => {
-  const { subjectModalOpen, setSubjectModalOpen, subjects, refreshAll, notify } = useAxiom();
+export const SubjectManagerModal: React.FC = React.memo(() => {
+  const { subjects } = useAppData();
+  const { subjectModalOpen, setSubjectModalOpen, notify } = useUiShell();
   const [name, setName] = useState("");
   const [color, setColor] = useState(MINERAL_PALETTE[0]);
   const [goalHours, setGoalHours] = useState("");
@@ -14,6 +15,18 @@ export const SubjectManagerModal: React.FC = () => {
   const [editName, setEditName] = useState("");
   const [editColor, setEditColor] = useState(MINERAL_PALETTE[0]);
   const [editGoalHours, setEditGoalHours] = useState("");
+
+  useEffect(() => {
+    if (!subjectModalOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.stopPropagation();
+        setSubjectModalOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [subjectModalOpen, setSubjectModalOpen]);
 
   if (!subjectModalOpen) return null;
 
@@ -27,7 +40,6 @@ export const SubjectManagerModal: React.FC = () => {
       await api.createSubject({ name: name.trim(), color, weeklyGoalMinutes });
       setName("");
       setGoalHours("");
-      await refreshAll();
       notify("Đã thêm môn học mới", "accent");
     } catch (err) {
       notify(String(err), "error");
@@ -55,7 +67,6 @@ export const SubjectManagerModal: React.FC = () => {
         archived: s.archived,
       });
       setEditingId(null);
-      await refreshAll();
     } catch (err) {
       notify(String(err), "error");
     }
@@ -70,7 +81,6 @@ export const SubjectManagerModal: React.FC = () => {
         weeklyGoalMinutes: s.weeklyGoalMinutes,
         archived: !s.archived,
       });
-      await refreshAll();
     } catch (err) {
       notify(String(err), "error");
     }
@@ -79,7 +89,6 @@ export const SubjectManagerModal: React.FC = () => {
   const handleDelete = async (s: Subject) => {
     try {
       await api.deleteSubject(s.id);
-      await refreshAll();
       notify(`Đã xóa "${s.name}"`);
     } catch (err) {
       notify(String(err), "error");
@@ -287,4 +296,4 @@ export const SubjectManagerModal: React.FC = () => {
       </div>
     </div>
   );
-};
+});

@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
 import {
   Clock,
   CalendarRange,
@@ -11,11 +11,11 @@ import {
   PanelLeftOpen,
   FolderKanban,
 } from "lucide-react";
-import { useAxiom } from "@/context/AxiomContext";
+import { useAppData, useTimer, useUiShell } from "@/context/AxiomContext";
 import { useLiveClock } from "@/hooks/useLiveClock";
 import { playUiSound } from "@/lib/aaaFx";
 import { formatClockHMS } from "@/lib/format";
-import type { NavTab } from "@/types/axiom";
+import type { NavTab, Subject, TimerSnapshot } from "@/types/axiom";
 
 const NAV_ITEMS: Array<{
   id: NavTab;
@@ -29,28 +29,72 @@ const NAV_ITEMS: Array<{
   { id: "standards", label: "Tiêu chuẩn", shortcut: "Alt 4", icon: SlidersHorizontal },
 ];
 
-export const Sidebar: React.FC = () => {
-  const {
-    activeTab,
-    setActiveTab,
-    focusMode,
-    timer,
-    subjects,
-    settings,
-    resolvedTheme,
-    updateSettings,
-    setSubjectModalOpen,
-  } = useAxiom();
-  const [collapsed, setCollapsed] = useState(false);
+/**
+ * Isolated 1Hz Live Timer Capsule inside Sidebar.
+ * Prevents the entire Sidebar (nav items, subjects, theme controls) from re-rendering every second!
+ */
+const SidebarTimerCapsule: React.FC<{
+  timer: TimerSnapshot;
+  subject: Subject | undefined;
+  collapsed: boolean;
+  onOpenDashboard: () => void;
+}> = React.memo(({ timer, subject, collapsed, onOpenDashboard }) => {
   const live = useLiveClock(timer);
-  const activeNavIndex = NAV_ITEMS.findIndex((n) => n.id === activeTab);
+  const isRunning = timer.status === "running";
 
-  const activeSubjects = subjects.filter((s) => !s.archived);
-  const currentSubject = subjects.find((s) => s.id === timer?.subjectId);
+  return (
+    <button
+      type="button"
+      onClick={onOpenDashboard}
+      className="mb-1 px-2.5 py-2 rounded-xl text-left transition-all cursor-pointer active:scale-[0.98]"
+      style={{
+        background: isRunning ? "var(--accent-soft)" : "var(--bg-surface)",
+        border: `1px solid ${isRunning ? "var(--accent-border)" : "var(--border-hairline)"}`,
+        boxShadow: "var(--bevel-top)",
+      }}
+      title="Quay lại bộ đếm thời gian"
+    >
+      <div className="flex items-center gap-2">
+        <span
+          className={`w-2 h-2 rounded-full shrink-0 ${isRunning ? "animate-axiom-breathe" : ""}`}
+          style={{ background: isRunning ? "var(--accent)" : "var(--text-tertiary)" }}
+        />
+        {!collapsed && (
+          <span className="font-mono-num text-[13px] font-semibold">
+            {formatClockHMS(live.sessionStudyMs).full}
+          </span>
+        )}
+      </div>
+      {!collapsed && subject && (
+        <div
+          className="text-[11px] truncate mt-0.5 pl-4"
+          style={{ color: "var(--text-secondary)" }}
+        >
+          {subject.name}
+        </div>
+      )}
+    </button>
+  );
+});
+
+export const Sidebar: React.FC = React.memo(() => {
+  const { subjects, settings, resolvedTheme, updateSettings } = useAppData();
+  const { timer } = useTimer();
+  const { activeTab, setActiveTab, focusMode, setSubjectModalOpen } = useUiShell();
+  const [collapsed, setCollapsed] = useState(false);
+
+  const activeNavIndex = NAV_ITEMS.findIndex((n) => n.id === activeTab);
+  const activeSubjects = useMemo(() => subjects.filter((s) => !s.archived), [subjects]);
+  const currentSubject = useMemo(
+    () => subjects.find((s) => s.id === timer?.subjectId),
+    [subjects, timer?.subjectId]
+  );
+
   const isRunning = timer?.status === "running";
   const isPaused = timer?.status === "paused";
 
   const toggleTheme = () => {
+    playUiSound("tap");
     const next = resolvedTheme === "dark" ? "light" : "dark";
     updateSettings({ ...settings, theme: next });
   };
@@ -76,7 +120,7 @@ export const Sidebar: React.FC = () => {
                 background: "var(--nav-active-bg)",
                 boxShadow: "var(--nav-active-shadow)",
                 transform: `translate3d(0, ${activeNavIndex * 40}px, 0)`,
-                transition: "transform 280ms cubic-bezier(0.22, 1.18, 0.36, 1)",
+                transition: "transform 280ms var(--ease-spring)",
                 willChange: "transform",
               }}
             >
@@ -97,6 +141,7 @@ export const Sidebar: React.FC = () => {
               <button
                 key={item.id}
                 type="button"
+                aria-current={active ? "page" : undefined}
                 onClick={() => {
                   if (!active) playUiSound("tap");
                   setActiveTab(item.id);
@@ -144,7 +189,7 @@ export const Sidebar: React.FC = () => {
                 Quản lý
               </button>
             </div>
-            <div className="flex flex-col gap-0.5 max-h-[220px] overflow-y-auto pr-0.5">
+            <div className="flex flex-col gap-0.5 max-h-[240px] overflow-y-auto pr-0.5">
               {activeSubjects.map((s) => {
                 const isStudyingThis = (isRunning || isPaused) && timer?.subjectId === s.id;
                 return (
@@ -206,40 +251,15 @@ export const Sidebar: React.FC = () => {
         )}
       </div>
 
-      {/* Bottom: Live Timer Capsule + Settings + Theme + Collapse */}
+      {/* Bottom: Isolated Live Timer Capsule + Settings + Theme + Collapse */}
       <div className="p-2.5 flex flex-col gap-1.5 min-w-[60px]">
-        {(isRunning || isPaused) && activeTab !== "dashboard" && (
-          <button
-            type="button"
-            onClick={() => setActiveTab("dashboard")}
-            className="mb-1 px-2.5 py-2 rounded-xl text-left transition-all cursor-pointer"
-            style={{
-              background: isRunning ? "var(--accent-soft)" : "var(--bg-surface)",
-              border: `1px solid ${isRunning ? "var(--accent-border)" : "var(--border-hairline)"}`,
-              boxShadow: "var(--bevel-top)",
-            }}
-            title="Quay lại bộ đếm thời gian"
-          >
-            <div className="flex items-center gap-2">
-              <span
-                className={`w-2 h-2 rounded-full shrink-0 ${isRunning ? "animate-axiom-breathe" : ""}`}
-                style={{ background: isRunning ? "var(--accent)" : "var(--text-tertiary)" }}
-              />
-              {!collapsed && (
-                <span className="font-mono-num text-[13px] font-semibold">
-                  {formatClockHMS(live.sessionStudyMs).full}
-                </span>
-              )}
-            </div>
-            {!collapsed && currentSubject && (
-              <div
-                className="text-[11px] truncate mt-0.5 pl-4"
-                style={{ color: "var(--text-secondary)" }}
-              >
-                {currentSubject.name}
-              </div>
-            )}
-          </button>
+        {timer && (isRunning || isPaused) && activeTab !== "dashboard" && (
+          <SidebarTimerCapsule
+            timer={timer}
+            subject={currentSubject}
+            collapsed={collapsed}
+            onOpenDashboard={() => setActiveTab("dashboard")}
+          />
         )}
 
         <div
@@ -248,25 +268,38 @@ export const Sidebar: React.FC = () => {
         >
           <button
             type="button"
-            onClick={() => setActiveTab("settings")}
-            className="h-[33px] px-2.5 rounded-lg flex items-center gap-2.5 text-[12.5px] transition-all cursor-pointer"
+            aria-current={activeTab === "settings" ? "page" : undefined}
+            onClick={() => {
+              if (activeTab !== "settings") playUiSound("tap");
+              setActiveTab("settings");
+            }}
+            className="ax-nav-item h-[34px] px-2.5 rounded-lg flex items-center justify-between text-[12.5px] cursor-pointer"
             style={{
               background: activeTab === "settings" ? "var(--nav-active-bg)" : "transparent",
               color: activeTab === "settings" ? "var(--text-primary)" : "var(--text-secondary)",
               boxShadow: activeTab === "settings" ? "var(--nav-active-shadow)" : "none",
+              fontWeight: activeTab === "settings" ? 500 : 400,
             }}
             title="Cài đặt (Alt+,)"
           >
-            <Settings size={15} strokeWidth={1.7} />
-            {!collapsed && <span>Cài đặt</span>}
+            <span className="flex items-center gap-2.5">
+              <Settings size={15} strokeWidth={activeTab === "settings" ? 2.1 : 1.7} />
+              {!collapsed && <span>Cài đặt</span>}
+            </span>
           </button>
 
-          <div className={`flex items-center ${collapsed ? "flex-col gap-1" : "justify-between px-1"}`}>
+          <div
+            className={`flex items-center ${collapsed ? "flex-col gap-1" : "justify-between px-1"}`}
+          >
             <button
               type="button"
               onClick={toggleTheme}
               className="h-[30px] px-2 rounded-lg ax-btn-ghost flex items-center gap-2 text-[12px] cursor-pointer"
-              title={resolvedTheme === "dark" ? "Chuyển sang giao diện Sáng" : "Chuyển sang giao diện Tối"}
+              title={
+                resolvedTheme === "dark"
+                  ? "Chuyển sang giao diện Sáng"
+                  : "Chuyển sang giao diện Tối"
+              }
             >
               {resolvedTheme === "dark" ? <Sun size={14} /> : <Moon size={14} />}
               {!collapsed && <span>{resolvedTheme === "dark" ? "Sáng" : "Tối"}</span>}
@@ -274,7 +307,10 @@ export const Sidebar: React.FC = () => {
 
             <button
               type="button"
-              onClick={() => setCollapsed((c) => !c)}
+              onClick={() => {
+                playUiSound("tap");
+                setCollapsed((c) => !c);
+              }}
               className="h-[30px] w-[30px] rounded-lg ax-btn-ghost flex items-center justify-center cursor-pointer"
               title={collapsed ? "Mở rộng thanh điều hướng" : "Thu gọn thanh điều hướng"}
             >
@@ -285,4 +321,4 @@ export const Sidebar: React.FC = () => {
       </div>
     </aside>
   );
-};
+});

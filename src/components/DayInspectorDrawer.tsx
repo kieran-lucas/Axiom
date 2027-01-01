@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { X, Lock, Plus, Pencil, Clock, Coffee, Sparkles, BookOpen } from "lucide-react";
 import { api } from "@/lib/api";
-import { useAxiom } from "@/context/AxiomContext";
+import { useAppData, useUiShell } from "@/context/AxiomContext";
 import {
   endReasonLabel,
   formatDateVietnamese,
@@ -23,7 +23,8 @@ export const DayInspectorDrawer: React.FC<DayInspectorDrawerProps> = ({
   onClose,
   onChanged,
 }) => {
-  const { subjects, notify } = useAxiom();
+  const { subjects } = useAppData();
+  const { notify } = useUiShell();
   const [detail, setDetail] = useState<DayDetailBundle | null>(null);
   const [loading, setLoading] = useState(false);
   const [editingSession, setEditingSession] = useState<StudySession | null>(null);
@@ -66,7 +67,7 @@ export const DayInspectorDrawer: React.FC<DayInspectorDrawerProps> = ({
       onClick={onClose}
     >
       <div
-        className="w-full max-w-[440px] h-full ax-glass flex flex-col overflow-hidden animate-axiom-in"
+        className="w-full max-w-[440px] h-full ax-glass flex flex-col overflow-hidden ax-drawer-enter"
         style={{ borderLeft: "1px solid var(--border-subtle)" }}
         onClick={(e) => e.stopPropagation()}
       >

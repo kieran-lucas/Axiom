@@ -129,33 +129,34 @@ pub fn update_tray_tooltip(app: &AppHandle, snap: &TimerSnapshot) {
 
     // Sync Windows native Taskbar progress bar & Alt+Tab live window title
     if let Some(win) = app.get_webview_window("main") {
-        let state = app.state::<AppState>();
-        let ratio = {
-            let db = state.db.lock();
-            db.evaluate_day(&snap.today_date, snap.live_today_study_ms, snap.live_today_rest_ms)
-                .map(|ev| (ev.progress_ratio * 100.0).round().clamp(1.0, 100.0) as u64)
-                .unwrap_or(0)
-        };
         match snap.status {
-            TimerStatus::Running => {
-                let _ = win.set_progress_bar(ProgressBarState {
-                    status: Some(ProgressBarStatus::Normal),
-                    progress: Some(ratio),
-                });
-                let _ = win.set_title(&format!(
-                    "{} · Đang học — Axiom",
-                    format_hm(snap.live_session_study_ms)
-                ));
-            }
-            TimerStatus::Paused => {
-                let _ = win.set_progress_bar(ProgressBarState {
-                    status: Some(ProgressBarStatus::Paused),
-                    progress: Some(ratio),
-                });
-                let _ = win.set_title(&format!(
-                    "{} · Tạm dừng — Axiom",
-                    format_hm(snap.live_session_study_ms)
-                ));
+            TimerStatus::Running | TimerStatus::Paused => {
+                let state = app.state::<AppState>();
+                let ratio = {
+                    let db = state.db.lock();
+                    db.evaluate_day(&snap.today_date, snap.live_today_study_ms, snap.live_today_rest_ms)
+                        .map(|ev| (ev.progress_ratio * 100.0).round().clamp(1.0, 100.0) as u64)
+                        .unwrap_or(0)
+                };
+                if snap.status == TimerStatus::Running {
+                    let _ = win.set_progress_bar(ProgressBarState {
+                        status: Some(ProgressBarStatus::Normal),
+                        progress: Some(ratio),
+                    });
+                    let _ = win.set_title(&format!(
+                        "{} · Đang học — Axiom",
+                        format_hm(snap.live_session_study_ms)
+                    ));
+                } else {
+                    let _ = win.set_progress_bar(ProgressBarState {
+                        status: Some(ProgressBarStatus::Paused),
+                        progress: Some(ratio),
+                    });
+                    let _ = win.set_title(&format!(
+                        "{} · Tạm dừng — Axiom",
+                        format_hm(snap.live_session_study_ms)
+                    ));
+                }
             }
             TimerStatus::Idle => {
                 let _ = win.set_progress_bar(ProgressBarState {
@@ -166,6 +167,13 @@ pub fn update_tray_tooltip(app: &AppHandle, snap: &TimerSnapshot) {
             }
         }
     }
+}
+
+/// Lightweight timer-only update: avoids triggering full multi-table SQLite refreshes
+/// when only the running/paused state or active context changes.
+pub fn emit_timer_only(app: &AppHandle, snap: &TimerSnapshot) {
+    let _ = app.emit("axiom://timer-updated", snap);
+    update_tray_tooltip(app, snap);
 }
 
 pub fn emit_all_updates(app: &AppHandle, snap: &TimerSnapshot) {
@@ -235,7 +243,7 @@ pub fn reregister_shortcuts(app: &AppHandle, settings: &AppSettings) -> Vec<Stri
                         engine.toggle_start_pause(&mut db, def_subj).ok()
                     };
                     if let Some(s) = snap {
-                        emit_all_updates(app_handle, &s);
+                        emit_timer_only(app_handle, &s);
                     }
                 }
                 "stop" => {
@@ -300,7 +308,7 @@ fn setup_tray(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
                     engine.toggle_start_pause(&mut db, def_subj).ok()
                 };
                 if let Some(s) = snap {
-                    emit_all_updates(app_handle, &s);
+                    emit_timer_only(app_handle, &s);
                 }
             }
             "tray_stop" => {

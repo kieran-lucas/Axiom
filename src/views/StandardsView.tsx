@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
   Plus,
   Check,
@@ -11,7 +11,7 @@ import {
   Sparkles,
 } from "lucide-react";
 import { api } from "@/lib/api";
-import { useAxiom } from "@/context/AxiomContext";
+import { useAppData, useUiShell } from "@/context/AxiomContext";
 import { formatMinutesCompact, MINERAL_PALETTE } from "@/lib/format";
 import type { EvaluationStandard } from "@/types/axiom";
 
@@ -80,17 +80,29 @@ function emptyDraft(): StandardDraft {
   };
 }
 
-export const StandardsView: React.FC = () => {
-  const { standards, dashboard, refreshAll, notify } = useAxiom();
+export const StandardsView: React.FC = React.memo(() => {
+  const { standards, dashboard } = useAppData();
+  const { notify } = useUiShell();
   const [draft, setDraft] = useState<StandardDraft | null>(null);
   const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (!draft) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.stopPropagation();
+        setDraft(null);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [draft]);
 
   const activeStdId = dashboard?.activeStandard?.id;
 
   const handleActivate = async (s: EvaluationStandard) => {
     try {
       await api.setActiveStandard(s.id);
-      await refreshAll();
       notify(`Đã chuyển sang bộ tiêu chuẩn "${s.name}"`, "accent");
     } catch (err) {
       notify(String(err), "error");
@@ -110,7 +122,6 @@ export const StandardsView: React.FC = () => {
   const handleDelete = async (s: EvaluationStandard) => {
     try {
       await api.deleteStandard(s.id);
-      await refreshAll();
       notify(`Đã xóa bộ tiêu chuẩn "${s.name}"`);
     } catch (err) {
       notify(String(err), "error");
@@ -156,7 +167,6 @@ export const StandardsView: React.FC = () => {
         tiers,
       });
       setDraft(null);
-      await refreshAll();
       notify("Đã lưu bộ tiêu chuẩn đánh giá", "accent");
     } catch (err) {
       notify(String(err), "error");
@@ -202,10 +212,10 @@ export const StandardsView: React.FC = () => {
 
   return (
     <div
-      className="h-full overflow-y-auto ax-view-enter"
+      className="h-full overflow-y-auto"
       style={{ backgroundImage: "var(--bg-canvas-glow)" }}
     >
-      <div className="max-w-[1040px] mx-auto px-8 py-6 flex flex-col gap-6">
+      <div className="max-w-[1200px] mx-auto px-8 xl:px-10 py-6 flex flex-col gap-6">
         {/* Header */}
         <div
           className="pb-5 border-b flex items-end justify-between gap-4"
@@ -610,4 +620,4 @@ export const StandardsView: React.FC = () => {
       </div>
     </div>
   );
-};
+});

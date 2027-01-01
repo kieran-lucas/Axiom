@@ -1,38 +1,80 @@
 import React, { useEffect, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { Minus, Square, Copy, X, Search, PictureInPicture2, Sun, Moon } from "lucide-react";
+import {
+  Minus,
+  Square,
+  Copy,
+  X,
+  Search,
+  PictureInPicture2,
+  Sun,
+  Moon,
+  Maximize,
+  Minimize,
+} from "lucide-react";
 import { api } from "@/lib/api";
-import { useAxiom } from "@/context/AxiomContext";
+import { useAppData, useTimer, useUiShell } from "@/context/AxiomContext";
+import { useLiveClock } from "@/hooks/useLiveClock";
+import { formatClockHMS } from "@/lib/format";
+import type { TimerSnapshot } from "@/types/axiom";
 
-export const AxiomMark: React.FC<{ size?: number; active?: boolean }> = ({
-  size = 18,
-  active = false,
-}) => (
-  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true">
-    <circle
-      cx="12"
-      cy="12"
-      r="9.2"
-      stroke="var(--accent)"
-      strokeWidth={active ? "1.85" : "1.6"}
-      strokeDasharray="51 7"
-      strokeDashoffset="-15"
-      strokeLinecap="round"
-    />
-    <path
-      d="M12 6.6L8.3 16.4M12 6.6L15.7 16.4M9.8 13.4H14.2"
-      stroke="var(--text-primary)"
-      strokeWidth="1.7"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    />
-    <circle cx="12" cy="17.2" r="1.3" fill="var(--accent)" />
-  </svg>
+export const AxiomMark: React.FC<{ size?: number; active?: boolean }> = React.memo(
+  ({ size = 18, active = false }) => (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <circle
+        cx="12"
+        cy="12"
+        r="9.2"
+        stroke="var(--accent)"
+        strokeWidth={active ? "1.85" : "1.6"}
+        strokeDasharray="51 7"
+        strokeDashoffset="-15"
+        strokeLinecap="round"
+      />
+      <path
+        d="M12 6.6L8.3 16.4M12 6.6L15.7 16.4M9.8 13.4H14.2"
+        stroke="var(--text-primary)"
+        strokeWidth="1.7"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <circle cx="12" cy="17.2" r="1.3" fill="var(--accent)" />
+    </svg>
+  )
 );
 
-export const Titlebar: React.FC = () => {
-  const { dashboard, timer, setCommandOpen, settings, resolvedTheme, updateSettings } = useAxiom();
-  const [maximized, setMaximized] = useState(false);
+/** Isolated 1Hz pill in Titlebar when studying on a non-Dashboard tab (zero Titlebar re-render!) */
+const TitlebarLivePill: React.FC<{ timer: TimerSnapshot; onReturn: () => void }> = React.memo(
+  ({ timer, onReturn }) => {
+    const live = useLiveClock(timer);
+    const isRunning = timer.status === "running";
+    return (
+      <button
+        type="button"
+        onClick={onReturn}
+        className="h-[24px] px-2.5 rounded-full flex items-center gap-1.5 text-[11px] font-mono-num cursor-pointer transition-all hover:brightness-110 active:scale-95"
+        style={{
+          background: isRunning ? "var(--accent-soft)" : "var(--bg-hover)",
+          border: `1px solid ${isRunning ? "var(--accent-border)" : "var(--border-hairline)"}`,
+          color: isRunning ? "var(--accent)" : "var(--text-secondary)",
+        }}
+        title="Quay lại bộ đếm thời gian trên Hôm nay"
+      >
+        <span
+          className={`w-1.5 h-1.5 rounded-full shrink-0 ${isRunning ? "animate-axiom-breathe" : ""}`}
+          style={{ background: isRunning ? "var(--accent)" : "var(--text-tertiary)" }}
+        />
+        <span>{formatClockHMS(live.sessionStudyMs).full}</span>
+      </button>
+    );
+  }
+);
+
+export const Titlebar: React.FC = React.memo(() => {
+  const { dashboard, settings, resolvedTheme, updateSettings } = useAppData();
+  const { timer } = useTimer();
+  const { activeTab, setActiveTab, setCommandOpen, fullscreen, toggleFullscreen } = useUiShell();
+  const [maximized, setMaximized] = useState(true);
 
   useEffect(() => {
     const win = getCurrentWindow();
@@ -51,6 +93,7 @@ export const Titlebar: React.FC = () => {
 
   const appWin = getCurrentWindow();
   const isRunning = timer?.status === "running";
+  const isStudying = timer && timer.status !== "idle";
 
   return (
     <header
@@ -62,7 +105,7 @@ export const Titlebar: React.FC = () => {
         boxShadow: "var(--bevel-top)",
       }}
     >
-      {/* Left: Brand & Active Phase Whisper */}
+      {/* Left: Brand, Active Phase Whisper & Off-Tab Live Pill */}
       <div data-tauri-drag-region className="flex items-center gap-2.5 min-w-0">
         <div data-tauri-drag-region className="flex items-center gap-2 pl-1">
           <AxiomMark size={17.5} active={isRunning} />
@@ -85,10 +128,15 @@ export const Titlebar: React.FC = () => {
           >
             <span
               className={`w-1.5 h-1.5 rounded-full shrink-0 ${isRunning ? "animate-axiom-breathe" : ""}`}
-              style={{ background: isRunning ? "var(--accent)" : dashboard.todayEval.currentTierColor }}
+              style={{
+                background: isRunning ? "var(--accent)" : dashboard.todayEval.currentTierColor,
+              }}
             />
             <span className="truncate">{dashboard.activeStandard.name}</span>
           </span>
+        )}
+        {isStudying && activeTab !== "dashboard" && (
+          <TitlebarLivePill timer={timer} onReturn={() => setActiveTab("dashboard")} />
         )}
       </div>
 
@@ -96,12 +144,12 @@ export const Titlebar: React.FC = () => {
       <button
         type="button"
         onClick={() => setCommandOpen(true)}
-        className="h-[26px] px-3 rounded-lg flex items-center gap-2 text-[11.5px] transition-all cursor-pointer hover:border-[var(--border-subtle)]"
+        className="h-[26px] px-3 rounded-lg flex items-center gap-2 text-[11.5px] transition-all cursor-pointer hover:border-[var(--border-subtle)] active:scale-[0.985]"
         style={{
           background: "var(--bg-input)",
           color: "var(--text-tertiary)",
           border: "1px solid var(--border-hairline)",
-          boxShadow: "inset 0 1px 2px rgba(0,0,0,0.16)",
+          boxShadow: "inset 0 1px 2px rgba(10, 40, 80, 0.1)",
         }}
         title="Mở bảng lệnh nhanh (Ctrl+K)"
       >
@@ -110,7 +158,7 @@ export const Titlebar: React.FC = () => {
         <span className="ax-kbd ml-2">Ctrl K</span>
       </button>
 
-      {/* Right: Theme + Mini HUD + Native Window Controls */}
+      {/* Right: Theme + Mini HUD + Fullscreen (F11) + Native Window Controls */}
       <div className="flex items-center justify-end gap-0.5">
         <button
           type="button"
@@ -121,7 +169,9 @@ export const Titlebar: React.FC = () => {
             })
           }
           className="h-[27px] px-2 rounded-md ax-btn-ghost flex items-center gap-1.5 text-[11.5px] cursor-pointer"
-          title={resolvedTheme === "dark" ? "Chuyển sang giao diện Sáng" : "Chuyển sang giao diện Tối"}
+          title={
+            resolvedTheme === "dark" ? "Chuyển sang giao diện Sáng" : "Chuyển sang giao diện Tối"
+          }
         >
           {resolvedTheme === "dark" ? <Sun size={13.5} /> : <Moon size={13.5} />}
           <span className="hidden lg:inline">{resolvedTheme === "dark" ? "Sáng" : "Tối"}</span>
@@ -130,11 +180,23 @@ export const Titlebar: React.FC = () => {
         <button
           type="button"
           onClick={() => api.toggleMiniWindow().catch(() => {})}
-          className="h-[27px] px-2 rounded-md ax-btn-ghost flex items-center gap-1.5 text-[11.5px] mr-1 cursor-pointer"
+          className="h-[27px] px-2 rounded-md ax-btn-ghost flex items-center gap-1.5 text-[11.5px] cursor-pointer"
           title="Bật/tắt cửa sổ Mini nổi (Ctrl+Alt+M)"
         >
           <PictureInPicture2 size={13.5} />
           <span className="hidden lg:inline">Mini</span>
+        </button>
+
+        <button
+          type="button"
+          aria-pressed={fullscreen}
+          onClick={() => void toggleFullscreen()}
+          className="w-7.5 h-[27px] rounded-md ax-btn-ghost flex items-center justify-center mr-1 cursor-pointer"
+          style={fullscreen ? { color: "var(--accent)", background: "var(--accent-soft)" } : undefined}
+          aria-label={fullscreen ? "Thoát toàn màn hình" : "Toàn màn hình"}
+          title={fullscreen ? "Thoát toàn màn hình (F11)" : "Chế độ toàn màn hình (F11)"}
+        >
+          {fullscreen ? <Minimize size={13} /> : <Maximize size={13} />}
         </button>
 
         <button
@@ -146,15 +208,17 @@ export const Titlebar: React.FC = () => {
         >
           <Minus size={13.5} />
         </button>
-        <button
-          type="button"
-          onClick={() => appWin.toggleMaximize()}
-          className="w-8 h-[28px] rounded-md ax-btn-ghost flex items-center justify-center cursor-pointer"
-          aria-label={maximized ? "Khôi phục kích thước" : "Phóng to"}
-          title={maximized ? "Khôi phục" : "Phóng to"}
-        >
-          {maximized ? <Copy size={12} /> : <Square size={11.5} />}
-        </button>
+        {!fullscreen && (
+          <button
+            type="button"
+            onClick={() => appWin.toggleMaximize()}
+            className="w-8 h-[28px] rounded-md ax-btn-ghost flex items-center justify-center cursor-pointer"
+            aria-label={maximized ? "Khôi phục kích thước" : "Phóng to"}
+            title={maximized ? "Khôi phục" : "Phóng to"}
+          >
+            {maximized ? <Copy size={12} /> : <Square size={11.5} />}
+          </button>
+        )}
         <button
           type="button"
           onClick={() => appWin.close()}
@@ -168,4 +232,4 @@ export const Titlebar: React.FC = () => {
       </div>
     </header>
   );
-};
+});

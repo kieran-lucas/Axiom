@@ -16,12 +16,15 @@ import {
   Plus,
   Shield,
   Maximize2,
+  Maximize,
   Keyboard,
   Volume2,
   VolumeX,
 } from "lucide-react";
 import { api } from "@/lib/api";
-import { useAxiom } from "@/context/AxiomContext";
+import { useAppData, useTimer, useUiShell } from "@/context/AxiomContext";
+import { playUiSound } from "@/lib/aaaFx";
+import { parseSmartTaskInput } from "@/lib/smartParse";
 import { todayISO } from "@/lib/format";
 
 interface CommandItem {
@@ -33,27 +36,26 @@ interface CommandItem {
   run: () => void | Promise<void>;
 }
 
-export const CommandPalette: React.FC = () => {
+export const CommandPalette: React.FC = React.memo(() => {
+  const { subjects, settings, resolvedTheme, updateSettings } = useAppData();
+  const { timer } = useTimer();
   const {
     commandOpen,
     setCommandOpen,
     setActiveTab,
     focusMode,
     setFocusMode,
+    fullscreen,
+    toggleFullscreen,
     setShortcutsOpen,
-    timer,
-    subjects,
-    settings,
-    resolvedTheme,
-    updateSettings,
     setSubjectModalOpen,
-    refreshAll,
     notify,
-  } = useAxiom();
+  } = useUiShell();
 
   const [query, setQuery] = useState("");
   const [activeIdx, setActiveIdx] = useState(0);
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const listRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     if (commandOpen) {
@@ -63,30 +65,44 @@ export const CommandPalette: React.FC = () => {
     }
   }, [commandOpen]);
 
+  // Keep active keyboard-selected item smoothly scrolled into view
+  useEffect(() => {
+    if (!commandOpen || !listRef.current) return;
+    const el = listRef.current.children[activeIdx] as HTMLElement | undefined;
+    el?.scrollIntoView({ block: "nearest" });
+  }, [activeIdx, commandOpen]);
+
   const items = useMemo<CommandItem[]>(() => {
     const list: CommandItem[] = [];
     const trimmed = query.trim();
 
-    // Instant quick-add task from command bar when typing anything or starting with '+'
+    // Instant smart NLP quick-add task directly from Command Palette!
     if (trimmed.length > 1) {
-      const taskTitle = trimmed.startsWith("+") ? trimmed.slice(1).trim() : trimmed;
-      if (taskTitle) {
+      const rawTitle = trimmed.startsWith("+") ? trimmed.slice(1).trim() : trimmed;
+      if (rawTitle) {
+        const parsed = parseSmartTaskInput(rawTitle, subjects);
+        const displayTitle = parsed.title || rawTitle;
         list.push({
           id: "quick-create-task",
-          label: `Tạo nhiệm vụ hôm nay: "${taskTitle}"`,
+          label: `Tạo nhiệm vụ: "${displayTitle}"${parsed.subjectName ? ` · #${parsed.subjectName}` : ""}`,
           hint: "Enter",
           group: "Thao tác nhanh",
           icon: <Plus size={14} style={{ color: "var(--accent)" }} />,
           run: async () => {
-            await api.saveTask({ title: taskTitle, scheduledDate: todayISO(), priority: 2 });
-            await refreshAll();
-            notify(`Đã thêm nhiệm vụ "${taskTitle}"`, "accent");
+            await api.saveTask({
+              title: displayTitle,
+              subjectId: parsed.subjectId,
+              priority: parsed.priority ?? 2,
+              scheduledDate: parsed.scheduledDate ?? todayISO(),
+              estimatedMinutes: parsed.estimatedMinutes,
+              recurrence: parsed.recurrence ?? "none",
+            });
+            notify(`Đã thêm nhiệm vụ "${displayTitle}"`, "accent");
           },
         });
       }
     }
 
-    // Timer commands
     if (timer?.status === "running") {
       list.push({
         id: "timer-pause",
@@ -94,7 +110,10 @@ export const CommandPalette: React.FC = () => {
         hint: "Space",
         group: "Bộ đếm thời gian",
         icon: <Pause size={14} style={{ color: "var(--accent)" }} />,
-        run: () => api.timerPause().then(() => {}),
+        run: () => {
+          playUiSound("pause");
+          return api.timerPause().then(() => {});
+        },
       });
       list.push({
         id: "timer-stop",
@@ -102,7 +121,10 @@ export const CommandPalette: React.FC = () => {
         hint: settings.hotkeyStop,
         group: "Bộ đếm thời gian",
         icon: <Square size={13} />,
-        run: () => api.timerStop().then(() => notify("Đã lưu phiên học", "accent")),
+        run: () => {
+          playUiSound("stop");
+          return api.timerStop().then(() => notify("Đã lưu phiên học", "accent"));
+        },
       });
     } else if (timer?.status === "paused") {
       list.push({
@@ -111,14 +133,20 @@ export const CommandPalette: React.FC = () => {
         hint: "Space",
         group: "Bộ đếm thời gian",
         icon: <Play size={14} style={{ color: "var(--accent)" }} />,
-        run: () => api.timerResume().then(() => {}),
+        run: () => {
+          playUiSound("start");
+          return api.timerResume().then(() => {});
+        },
       });
       list.push({
         id: "timer-stop",
         label: "Kết thúc & lưu phiên học",
         group: "Bộ đếm thời gian",
         icon: <Square size={13} />,
-        run: () => api.timerStop().then(() => notify("Đã lưu phiên học", "accent")),
+        run: () => {
+          playUiSound("stop");
+          return api.timerStop().then(() => notify("Đã lưu phiên học", "accent"));
+        },
       });
     } else {
       list.push({
@@ -127,11 +155,13 @@ export const CommandPalette: React.FC = () => {
         hint: "Space",
         group: "Bộ đếm thời gian",
         icon: <Play size={14} style={{ color: "var(--accent)" }} />,
-        run: () => api.timerStart(settings.defaultSubjectId, null).then(() => {}),
+        run: () => {
+          playUiSound("start");
+          return api.timerStart(settings.defaultSubjectId, null).then(() => {});
+        },
       });
     }
 
-    // Quick start with specific subject
     subjects
       .filter((s) => !s.archived)
       .forEach((s) => {
@@ -150,6 +180,7 @@ export const CommandPalette: React.FC = () => {
           ),
           run: async () => {
             if (timer?.status === "idle") {
+              playUiSound("start");
               await api.timerStart(s.id, null);
             } else {
               await api.timerUpdateContext(s.id, null);
@@ -158,7 +189,6 @@ export const CommandPalette: React.FC = () => {
         });
       });
 
-    // Navigation
     list.push(
       {
         id: "nav-dashboard",
@@ -202,8 +232,15 @@ export const CommandPalette: React.FC = () => {
       }
     );
 
-    // Utilities
     list.push(
+      {
+        id: "util-fullscreen",
+        label: fullscreen ? "Thoát chế độ toàn màn hình" : "Bật chế độ toàn màn hình (Immersive)",
+        hint: "F11",
+        group: "Hệ thống",
+        icon: <Maximize size={14} style={{ color: "var(--accent)" }} />,
+        run: () => toggleFullscreen(),
+      },
       {
         id: "util-zen",
         label: focusMode
@@ -298,10 +335,11 @@ export const CommandPalette: React.FC = () => {
     setActiveTab,
     focusMode,
     setFocusMode,
+    fullscreen,
+    toggleFullscreen,
     setShortcutsOpen,
     updateSettings,
     setSubjectModalOpen,
-    refreshAll,
     notify,
   ]);
 
@@ -313,6 +351,7 @@ export const CommandPalette: React.FC = () => {
 
   const execute = async (item: CommandItem) => {
     setCommandOpen(false);
+    playUiSound("tap");
     try {
       await item.run();
     } catch (err) {
@@ -323,29 +362,32 @@ export const CommandPalette: React.FC = () => {
   const onKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === "Escape") {
       e.preventDefault();
+      e.stopPropagation();
       setCommandOpen(false);
     } else if (e.key === "ArrowDown") {
       e.preventDefault();
-      setActiveIdx((i) => Math.min(items.length - 1, i + 1));
+      setActiveIdx((i) => (items.length === 0 ? 0 : (i + 1) % items.length));
     } else if (e.key === "ArrowUp") {
       e.preventDefault();
-      setActiveIdx((i) => Math.max(0, i - 1));
+      setActiveIdx((i) => (items.length === 0 ? 0 : (i - 1 + items.length) % items.length));
     } else if (e.key === "Enter" && items[activeIdx]) {
       e.preventDefault();
-      execute(items[activeIdx]);
+      void execute(items[activeIdx]);
     }
   };
 
   return (
     <div
       className="fixed inset-0 z-50 flex items-start justify-center pt-[13vh] px-4"
-      style={{ background: "rgba(0,0,0,0.52)", backdropFilter: "blur(4px)" }}
+      style={{ background: "rgba(0,0,0,0.5)", backdropFilter: "blur(4px)" }}
       onClick={() => setCommandOpen(false)}
     >
       <div
-        className="w-full max-w-[556px] rounded-2xl overflow-hidden animate-axiom-in ax-glass"
+        className="w-full max-w-[576px] rounded-2xl overflow-hidden animate-axiom-in ax-glass"
         onClick={(e) => e.stopPropagation()}
         onKeyDown={onKeyDown}
+        role="dialog"
+        aria-label="Bảng lệnh nhanh"
       >
         <div
           className="px-4 h-12 border-b flex items-center gap-3"
@@ -356,16 +398,19 @@ export const CommandPalette: React.FC = () => {
             ref={inputRef}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Nhập lệnh, chuyển trang hoặc gõ tên nhiệm vụ mới…"
+            placeholder="Nhập lệnh, chuyển trang hoặc gõ nhiệm vụ (#môn !cao ~60p)…"
             className="flex-1 bg-transparent border-0 outline-none text-[13.5px]"
             style={{ color: "var(--text-primary)" }}
           />
           <span className="ax-kbd">ESC</span>
         </div>
 
-        <div className="max-h-[340px] overflow-y-auto p-1.5">
+        <div ref={listRef} className="max-h-[360px] overflow-y-auto p-1.5">
           {items.length === 0 ? (
-            <div className="py-8 text-center text-[12.5px]" style={{ color: "var(--text-tertiary)" }}>
+            <div
+              className="py-8 text-center text-[12.5px]"
+              style={{ color: "var(--text-tertiary)" }}
+            >
               Không tìm thấy lệnh phù hợp.
             </div>
           ) : (
@@ -374,7 +419,7 @@ export const CommandPalette: React.FC = () => {
                 key={item.id}
                 type="button"
                 onMouseEnter={() => setActiveIdx(idx)}
-                onClick={() => execute(item)}
+                onClick={() => void execute(item)}
                 className="w-full h-9 px-3 rounded-lg flex items-center justify-between gap-3 text-left text-[13px] transition-colors cursor-pointer"
                 style={{
                   background: idx === activeIdx ? "var(--bg-active)" : "transparent",
@@ -401,4 +446,4 @@ export const CommandPalette: React.FC = () => {
       </div>
     </div>
   );
-};
+});
