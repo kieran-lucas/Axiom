@@ -280,3 +280,39 @@ export function playThunderStrike() {
   noise(c, "lowpass", 260, 50, 0.85, 0.025, 0.8, 0.16);
   tone(c, 1620, 360, 0, 0.09, 0.048, "sawtooth");
 }
+
+export function playGuardBlock() {
+  const c = getCtx();
+  if (!c) return;
+  tone(c, 740, 420, 0, 0.09, 0.09, "triangle");
+  noise(c, "bandpass", 1800, 650, 2.0, 0, 0.07, 0.08);
+}
+
+export function playGuardCrush() {
+  const c = getCtx();
+  if (!c) return;
+  tone(c, 1180, 180, 0, 0.36, 0.14, "sawtooth");
+  tone(c, 160, 42, 0, 0.42, 0.2, "sine");
+  noise(c, "highpass", 3200, 700, 1.2, 0, 0.28, 0.14);
+}
+
+export function playRomanCancel() {
+  const c = getCtx();
+  if (!c) return;
+  tone(c, 523.25, 1046.5, 0, 0.26, 0.08, "sine");
+  tone(c, 783.99, 1567.98, 0.03, 0.3, 0.06, "triangle");
+  tone(c, 180, 52, 0, 0.24, 0.13, "sine");
+}
+
+export function playRoundAnnounce(isFight: boolean) {
+  const c = getCtx();
+  if (!c) return;
+  if (isFight) {
+    tone(c, 110, 45, 0, 0.42, 0.18, "sine");
+    tone(c, 587.33, 880, 0, 0.32, 0.075, "triangle");
+    noise(c, "lowpass", 420, 80, 0.9, 0, 0.34, 0.14);
+  } else {
+    tone(c, 440, 438, 0, 0.38, 0.065, "triangle");
+    tone(c, 659.25, 656, 0.06, 0.36, 0.05, "sine");
+  }
+}

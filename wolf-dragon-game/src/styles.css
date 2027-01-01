@@ -125,7 +125,36 @@ body {
 }
 
 .title-cta-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 12px;
   margin-bottom: 24px;
+}
+
+.title-secondary-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 14px 22px;
+  border-radius: 10px;
+  border: 1px solid rgba(186, 224, 255, 0.42);
+  background: rgba(12, 24, 46, 0.78);
+  color: #e2e8f0;
+  font-family: var(--font-action);
+  font-size: 13.5px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  cursor: pointer;
+  backdrop-filter: blur(10px);
+  transition: transform 0.14s, border-color 0.16s, background 0.16s;
+}
+
+.title-secondary-btn:hover {
+  transform: translateY(-2px);
+  border-color: rgba(224, 242, 254, 0.85);
+  background: rgba(24, 44, 80, 0.9);
+  color: #ffffff;
 }
 
 .title-start-btn {
@@ -280,7 +309,67 @@ body {
 }
 
 .soul-wrap {
-  height: 16px;
+  height: 17px;
+}
+
+.soul-notch {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: rgba(4, 9, 20, 0.85);
+  z-index: 2;
+  pointer-events: none;
+}
+
+.soul-notch.n1 {
+  left: 33.33%;
+}
+
+.soul-notch.n2 {
+  left: 66.66%;
+}
+
+.soul-wrap.overdrive {
+  border-color: rgba(253, 224, 71, 0.85);
+  box-shadow: 0 0 24px rgba(250, 204, 21, 0.55);
+}
+
+.soul-wrap.overdrive .soul-fill {
+  background: linear-gradient(90deg, #38bdf8, #e0f2fe 45%, #fde047 100%);
+}
+
+/* Best-of-3 Round Win Orbs */
+.round-orbs {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-left: 6px;
+}
+
+.round-orbs .orb {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 999px;
+  border: 1.5px solid rgba(186, 230, 253, 0.55);
+  background: rgba(4, 9, 20, 0.7);
+}
+
+.round-orbs .orb.won {
+  background: #38bdf8;
+  border-color: #ffffff;
+  box-shadow: 0 0 12px rgba(56, 189, 248, 0.95);
+}
+
+.boss-orbs .orb {
+  border-color: rgba(251, 113, 133, 0.6);
+}
+
+.boss-orbs .orb.won {
+  background: #f43f5e;
+  border-color: #ffe4e6;
+  box-shadow: 0 0 12px rgba(244, 63, 94, 0.95);
 }
 
 .soul-fill {
@@ -431,6 +520,20 @@ body {
   color: #fda4af;
 }
 
+.callout-badge.tone-gold {
+  background: linear-gradient(90deg, rgba(36, 24, 4, 0.2), rgba(78, 52, 8, 0.88), rgba(36, 24, 4, 0.2));
+  border-color: rgba(253, 224, 71, 0.82);
+}
+
+.callout-badge.tone-gold .callout-title {
+  color: #fef08a;
+  text-shadow: 0 0 18px rgba(250, 204, 21, 0.92);
+}
+
+.callout-badge.tone-gold .callout-sub {
+  color: #fef9c3;
+}
+
 @keyframes calloutPop {
   from {
     opacity: 0;
@@ -525,6 +628,49 @@ body {
 .boss-panel.enraged {
   border-color: rgba(255, 46, 99, 0.88);
   box-shadow: 0 0 36px rgba(255, 46, 99, 0.45);
+}
+
+.boss-panel.broken {
+  border-color: rgba(253, 224, 71, 0.95);
+  box-shadow: 0 0 38px rgba(250, 204, 21, 0.55);
+}
+
+.boss-title-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.boss-posture-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 6px;
+}
+
+.boss-posture-label {
+  font-family: var(--font-action);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  color: #fde047;
+  white-space: nowrap;
+}
+
+.boss-posture-track {
+  flex: 1;
+  height: 5px;
+  border-radius: 4px;
+  overflow: hidden;
+  background: rgba(0, 0, 0, 0.72);
+}
+
+.boss-posture-fill {
+  height: 100%;
+  width: 0%;
+  background: linear-gradient(90deg, #f59e0b, #fde047);
+  box-shadow: 0 0 10px rgba(250, 204, 21, 0.8);
+  transition: width 0.08s ease-out;
 }
 
 .boss-header {
@@ -715,6 +861,23 @@ kbd {
   background: linear-gradient(135deg, rgba(24, 54, 128, 0.9), rgba(148, 184, 228, 0.45), rgba(14, 116, 144, 0.88));
   box-shadow: 0 0 30px rgba(186, 230, 253, 0.48), inset 0 1px 0 rgba(255, 255, 255, 0.56);
   animation: pulseSilver 1.9s ease-in-out infinite;
+}
+
+.skill-slot.ex-slot.ex-ready {
+  border-color: rgba(253, 224, 71, 0.72);
+  box-shadow: 0 0 20px rgba(250, 204, 21, 0.3), inset 0 1px 0 rgba(254, 249, 195, 0.35);
+}
+
+.slot-key.ex-key {
+  background: rgba(250, 204, 21, 0.22);
+  border-color: rgba(253, 224, 71, 0.72);
+  color: #fef08a;
+}
+
+.summon-btn.overdrive {
+  border-color: rgba(253, 224, 71, 0.95);
+  background: linear-gradient(135deg, rgba(161, 98, 7, 0.9), rgba(56, 189, 248, 0.65), rgba(30, 58, 138, 0.92));
+  box-shadow: 0 0 38px rgba(250, 204, 21, 0.62), inset 0 1px 0 rgba(255, 255, 255, 0.75);
 }
 
 .summon-btn.ready:hover {

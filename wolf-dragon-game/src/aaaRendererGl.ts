@@ -1,10 +1,18 @@
 // ============================================================================
-// SILVERFANG AAA — MULTI-PASS WEBGL2 COMPOSITOR, HDR BLOOM, DYNAMIC LIGHTING,
-// REFRACTIVE SHOCKWAVES, CHROMATIC ABERRATION & 64-SEGMENT SILVER DRAGON ENGINE
+// SILVERFANG AAA — MULTI-PASS WEBGL2 COMPOSITOR + AXIOM DRAGON GPU ENGINE
+// Combines ALL proven Axiom Azure/Jade Dragon WebGL2 Shaders:
+//  1) 56-Segment Spine-Skinned Imperial Silver Dragon (exact Axiom rig parity!)
+//  2) Volumetric Domain-Warped FBM Tornado Funnel (TORNADO_FRAG)
+//  3) Rolling Atmospheric Thundercloud Bank w/ Sheet-Lightning (STORM_CLOUD_FRAG)
+//  4) Bát Quái Celestial Silver Dragon Magic Array (DOMAIN_FRAG)
+//  5) Helical Volumetric Plasma Dragon-Breath Beam (BEAM_FRAG)
+//  6) Noise-Eroded Shockwave & Clash Sphere (RING_FRAG)
+//  7) Multi-Pass HDR Bloom + Dynamic 2D Point Lights + Shockwave Refraction
+//     + Impact Chromatic Aberration + ACES Filmic + Cinema Letterbox!
 // ============================================================================
 
-export const DRAGON_SEGMENTS = 64;
-export const DRAGON_HEAD_RIGID = 10;
+export const DRAGON_SEGMENTS = 56;
+export const DRAGON_HEAD_RIGID = 9;
 export const SILVER_DRAGON_SPINE_Y = 0.548;
 
 export interface SpineNode {
@@ -22,9 +30,9 @@ export interface CameraTransform {
 }
 
 export interface DynamicLight {
-  x: number;       // Screen/world X
-  y: number;       // Screen/world Y
-  radius: number;  // Light falloff radius in px
+  x: number;
+  y: number;
+  radius: number;
   r: number;
   g: number;
   b: number;
@@ -32,18 +40,18 @@ export interface DynamicLight {
 }
 
 export interface DistortionWave {
-  x: number;        // Normalized 0..1 screen X
-  y: number;        // Normalized 0..1 screen Y
-  radius: number;   // Normalized 0..0.6
-  strength: number; // 0..0.045
+  x: number;
+  y: number;
+  radius: number;
+  strength: number;
 }
 
 export interface PostParams {
   time: number;
   bloomStrength: number;
   chroma: number;
-  letterbox: number;  // 0..0.11 cinema black bars
-  slowMoTint: number; // 0..1 witch-time cool tint
+  letterbox: number;
+  slowMoTint: number;
   vignette: number;
   lights: DynamicLight[];
   distortions: DistortionWave[];
@@ -76,6 +84,17 @@ float fbm3(vec2 p) {
   }
   return v;
 }
+float fbm4(vec2 p) {
+  float v = 0.0;
+  float a = 0.5;
+  mat2 rot = mat2(0.80, 0.60, -0.60, 0.80);
+  for (int i = 0; i < 4; i++) {
+    v += a * vnoise(p);
+    p = rot * p * 2.03 + vec2(17.1, 31.7);
+    a *= 0.5;
+  }
+  return v;
+}
 `;
 
 const FULL_VERT = `#version 300 es
@@ -88,7 +107,6 @@ void main() {
 }
 `;
 
-// Uploads top-down Canvas2D offscreen image (flipping Y so WebGL FBO is bottom-up standard)
 const BLIT_2D_FRAG = `#version 300 es
 precision highp float;
 in vec2 v_uv;
@@ -123,6 +141,7 @@ uniform float u_alpha;
 uniform float u_time;
 uniform float u_charge;
 uniform float u_ghost;
+uniform float u_stormFlash;
 out vec4 outColor;
 void main() {
   vec4 c = texture(u_tex, v_uv);
@@ -139,16 +158,13 @@ void main() {
     return;
   }
 
-  float wave1 = sin(v_uv.x * 22.0 - u_time * 9.5) * 0.5 + 0.5;
-  float wave2 = sin(v_uv.x * 9.0 + v_uv.y * 8.0 + u_time * 4.2) * 0.5 + 0.5;
+  float wave1 = sin(v_uv.x * 16.0 - u_time * 7.8) * 0.5 + 0.5;
   float w1sq = wave1 * wave1;
-  float spec = (w1sq * w1sq) * 0.28 + (wave2 * wave2) * 0.10;
-  float edgeDist = abs(v_uv.y - 0.5) * 2.0;
-  float rim = smoothstep(0.54, 0.96, edgeDist) * (0.16 + u_charge * 0.26);
-  float spineVein = exp(-((v_uv.y - 0.52) * 8.0) * ((v_uv.y - 0.52) * 8.0)) * u_charge * 0.28;
-  float headGlow = smoothstep(0.65, 0.96, v_uv.x) * u_charge * 0.62;
+  float spec = (w1sq * w1sq) * 0.24;
+  float rimFlash = u_stormFlash * (0.16 + 0.14 * (1.0 - abs(v_uv.y - 0.5) * 2.0));
+  float headGlow = smoothstep(0.68, 0.96, v_uv.x) * u_charge * 0.58;
 
-  vec3 boost = silverAura * (spec + rim + 0.07) + cyanCore * (headGlow + spineVein);
+  vec3 boost = silverAura * (spec + 0.065) + cyanCore * headGlow + vec3(0.96, 1.0, 1.0) * rimFlash;
   vec3 lit = min(c.rgb + boost * c.a, vec3(c.a));
   outColor = vec4(lit * u_alpha, c.a * u_alpha);
 }
@@ -178,6 +194,106 @@ void main() {
 }
 `;
 
+// Inherited directly from Axiom's Volumetric Domain-Warped FBM Tornado Shader!
+const TORNADO_FRAG = `#version 300 es
+precision highp float;
+in vec2 v_local;
+in vec2 v_uv;
+uniform float u_time;
+uniform float u_alpha;
+uniform float u_tint; // 0 = silver-cyan, 1 = crimson-boss
+out vec4 outColor;
+${GLSL_NOISE}
+void main() {
+  float h = 1.0 - v_uv.y;
+  float sway = sin(h * 4.4 - u_time * 5.6) * 0.11 * (0.35 + h * 0.65)
+             + cos(h * 2.3 - u_time * 3.4) * 0.045;
+  float x = v_local.x - sway;
+  float hClamped = clamp(h, 0.0001, 1.0);
+  float funnelW = mix(0.11, 0.58, pow(hClamped, 1.32))
+                + sin(h * 9.0 - u_time * 8.2) * 0.025 * (0.4 + h);
+  float nx = x / max(0.04, funnelW);
+  float absNx = abs(nx);
+  float vEnv = smoothstep(0.0, 0.14, h) * smoothstep(1.0, 0.72, h);
+  float cylAngle = asin(clamp(nx, -0.99, 0.99));
+  float fresnel = pow(clamp(absNx, 0.0001, 1.0), 1.8);
+
+  vec2 cloudUv = vec2(cylAngle * 1.15 - u_time * 5.0 + h * 5.8, h * 3.4 - u_time * 3.1);
+  vec2 warp = vec2(fbm3(cloudUv + 2.3), fbm3(cloudUv * 1.3 - vec2(u_time * 1.4, 0.0)));
+  float cloudDens = fbm4(cloudUv + (warp - 0.5) * 1.15);
+  float shellMask = smoothstep(1.12, 0.36, absNx) * vEnv;
+  float volCloud = smoothstep(0.28, 0.78, cloudDens) * shellMask;
+
+  float spiralPhaseA = h * 15.5 + cylAngle * 2.2 - u_time * 12.0;
+  float spiralPhaseB = h * 23.0 - cylAngle * 1.7 - u_time * 15.5;
+  float sA = max(0.0001, sin(spiralPhaseA + warp.x * 2.6));
+  float sB = max(0.0001, sin(spiralPhaseB + warp.y * 2.2));
+  float bandA = sA * sA * sA * sA * sA;
+  float bandB = sB * sB * sB * sB * sB * sB * sB;
+  float coreMask = smoothstep(0.96, 0.14, absNx) * vEnv;
+  float windRibbons = (bandA * 0.76 + bandB * 0.58) * coreMask * (0.45 + cloudDens * 0.85);
+  float eyeCore = exp(-absNx * absNx * 7.5) * vEnv * (0.42 + 0.58 * fbm3(vec2(nx * 2.0, h * 6.0 - u_time * 8.0)));
+
+  vec2 baseP = vec2(v_local.x * 1.35, (h - 0.09) * 5.8);
+  float baseDist = length(baseP);
+  float baseAng = atan(baseP.y, baseP.x);
+  float baseSwirl = fbm3(vec2(baseAng * 2.2 - u_time * 6.8, baseDist * 4.5 - u_time * 2.5));
+  float baseCloud = smoothstep(0.75, 0.12, baseDist) * smoothstep(0.22, 0.78, baseSwirl) * 0.8;
+
+  vec3 deepCol = u_tint > 0.5 ? vec3(0.45, 0.06, 0.18) : vec3(0.16, 0.42, 0.74);
+  vec3 midCol  = u_tint > 0.5 ? vec3(0.98, 0.28, 0.46) : vec3(0.68, 0.88, 1.0);
+  vec3 hotCore = vec3(0.98, 1.0, 1.0);
+
+  float rim = fresnel * shellMask * (0.45 + bandA * 0.55);
+  vec3 col = mix(deepCol, midCol, clamp(cloudDens * 1.15 + rim * 0.5, 0.0, 1.0));
+  col = mix(col, hotCore, clamp(windRibbons * 0.95 + eyeCore * 0.75, 0.0, 1.0));
+
+  float totalAlpha = clamp(volCloud * 0.68 + windRibbons * 0.9 + eyeCore * 0.5 + baseCloud * 0.55 + rim * 0.34, 0.0, 0.96) * u_alpha;
+  if (totalAlpha < 0.004) discard;
+  outColor = vec4(col * totalAlpha, totalAlpha);
+}
+`;
+
+// Inherited directly from Axiom's Rolling Atmospheric Thundercloud Bank Shader!
+const STORM_CLOUD_FRAG = `#version 300 es
+precision highp float;
+in vec2 v_uv;
+uniform float u_time;
+uniform float u_intensity;
+uniform float u_flash;
+uniform float u_flashU;
+out vec4 outColor;
+${GLSL_NOISE}
+void main() {
+  if (u_intensity <= 0.01 && u_flash <= 0.01) discard;
+  float y = v_uv.y;
+  vec2 p = vec2(v_uv.x * 5.2 + u_time * 0.16, y * 2.4 - u_time * 0.08);
+  vec2 q = vec2(fbm3(p + vec2(3.2, 1.7)), fbm3(p * 1.6 - vec2(u_time * 0.18, 0.5)));
+  float n = fbm4(p + (q - 0.5) * 1.25);
+
+  float edgeMask = smoothstep(0.96, 0.12, y + (n - 0.48) * 0.55);
+  float sideFade = smoothstep(0.0, 0.08, v_uv.x) * smoothstep(1.0, 0.92, v_uv.x);
+  float cloud = smoothstep(0.24, 0.78, n) * edgeMask * (0.65 + 0.35 * sideFade);
+
+  float dStrike = length(vec2((v_uv.x - u_flashU) * 2.6, y * 1.35));
+  float sheetGlow = exp(-dStrike * dStrike * 5.2) * u_flash * (0.45 + n * 0.85);
+
+  vec3 cloudDark = vec3(0.03, 0.08, 0.18);
+  vec3 cloudEdge = vec3(0.16, 0.34, 0.56);
+  vec3 flashTint = vec3(0.75, 0.94, 1.0);
+
+  vec3 col = mix(cloudDark, cloudEdge, smoothstep(0.32, 0.82, n));
+  col = mix(col, flashTint, clamp(sheetGlow * 1.35, 0.0, 1.0));
+  float sg = clamp(sheetGlow, 0.0, 1.0);
+  col += vec3(0.96, 0.99, 1.0) * (sg * sg) * 0.85;
+
+  float alpha = clamp(cloud * 0.62 * u_intensity + sheetGlow * 0.55 * edgeMask, 0.0, 0.85);
+  if (alpha < 0.004) discard;
+  outColor = vec4(col * alpha, alpha);
+}
+`;
+
+// Inherited directly from Axiom's Bát Quái Celestial Magic Array Shader!
 const SEAL_FRAG = `#version 300 es
 precision highp float;
 in vec2 v_local;
@@ -190,36 +306,38 @@ void main() {
   if (r > 1.0) discard;
   float ang = atan(v_local.y, v_local.x);
 
-  float d1 = (r - 0.93) / 0.015;
-  float d2 = (r - 0.83) / 0.012;
-  float d3 = (r - 0.62) / 0.014;
-  float d4 = (r - 0.34) / 0.013;
-  float rings = exp(-(d1*d1))*1.35 + exp(-(d2*d2))*0.95 + exp(-(d3*d3))*1.05 + exp(-(d4*d4))*0.9;
+  float d1 = (r - 0.90) / 0.017;
+  float d2 = (r - 0.81) / 0.013;
+  float d3 = (r - 0.58) / 0.014;
+  float d4 = (r - 0.28) / 0.015;
+  float rings = exp(-(d1*d1))*1.2 + exp(-(d2*d2))*0.9 + exp(-(d3*d3))*1.0 + exp(-(d4*d4))*0.85;
 
-  float bandOut = smoothstep(0.82, 0.85, r) * smoothstep(0.94, 0.91, r);
-  float runesOut = bandOut * smoothstep(0.08, 0.42, sin((ang + u_time * 0.95) * 28.0)) * 1.05;
-  float bandIn = smoothstep(0.36, 0.39, r) * smoothstep(0.46, 0.43, r);
-  float runesIn = bandIn * smoothstep(0.1, 0.45, sin((ang - u_time * 1.5) * 16.0)) * 0.95;
+  float runeBand = smoothstep(0.79, 0.82, r) * smoothstep(0.91, 0.88, r);
+  float rotA = ang + u_time * 0.65;
+  float runes = runeBand * smoothstep(0.15, 0.45, sin(rotA * 24.0)) * (0.55 + 0.45 * sin(rotA * 8.0)) * 0.95;
 
-  float c1 = cos(u_time * 0.65); float s1 = sin(u_time * 0.65);
+  float c1 = cos(u_time * 0.48); float s1 = sin(u_time * 0.48);
   vec2 p1 = vec2(v_local.x * c1 - v_local.y * s1, v_local.x * s1 + v_local.y * c1);
-  float dq1 = (max(abs(p1.x), abs(p1.y)) - 0.58) / 0.014;
-  float c2 = cos(-u_time * 0.65 + 0.7854); float s2 = sin(-u_time * 0.65 + 0.7854);
+  float dq1 = (max(abs(p1.x), abs(p1.y)) - 0.56) / 0.015;
+  float c2 = cos(-u_time * 0.48 + 0.7854); float s2 = sin(-u_time * 0.48 + 0.7854);
   vec2 p2 = vec2(v_local.x * c2 - v_local.y * s2, v_local.x * s2 + v_local.y * c2);
-  float dq2 = (max(abs(p2.x), abs(p2.y)) - 0.58) / 0.014;
-  float star = (exp(-(dq1*dq1)) + exp(-(dq2*dq2))) * smoothstep(0.86, 0.76, r);
+  float dq2 = (max(abs(p2.x), abs(p2.y)) - 0.56) / 0.015;
+  float star = (exp(-(dq1*dq1)) + exp(-(dq2*dq2))) * smoothstep(0.84, 0.76, r);
 
-  float swirl = fbm3(vec2(ang * 2.5 - u_time * 2.8, r * 4.5 - u_time * 1.8));
-  float mist = smoothstep(0.98, 0.08, r) * (0.22 + 0.36 * swirl);
-  float coreBloom = exp(-(r * 4.0) * (r * 4.0)) * (0.6 + 0.25 * sin(u_time * 8.0));
+  float nodeAng = mod(ang - u_time * 0.4 + 3.1415926, 0.785398) - 0.392699;
+  float dNode = length(vec2((r - 0.855) * 9.0, nodeAng * 6.5));
+  float pillarNodes = exp(-(dNode * dNode) * 1.4) * (0.75 + 0.25 * sin(u_time * 9.0));
 
-  float energy = clamp(rings + runesOut + runesIn + star + coreBloom, 0.0, 1.8);
-  vec3 deepSilver = vec3(0.32, 0.64, 1.0);
+  float swirl = fbm3(vec2(ang * 2.4 - u_time * 2.2, r * 4.2 - u_time * 1.6));
+  float mist = smoothstep(0.96, 0.12, r) * (0.18 + 0.28 * swirl);
+
+  float energy = clamp(rings + runes + star * 0.95 + pillarNodes * 1.15, 0.0, 1.6);
+  vec3 deepSilver = vec3(0.28, 0.62, 0.96);
   vec3 brightSilver = vec3(0.86, 0.96, 1.0);
-  vec3 col = mix(deepSilver, brightSilver, clamp(energy * 0.72 + swirl * 0.38, 0.0, 1.0));
+  vec3 col = mix(deepSilver, brightSilver, clamp(energy * 0.75 + swirl * 0.42, 0.0, 1.0));
   col = mix(col, vec3(1.0), clamp(max(0.0, energy - 0.45), 0.0, 1.0));
 
-  float a = clamp((energy * 0.92 + mist * 0.58) * u_alpha, 0.0, 0.97);
+  float a = clamp((energy * 0.88 + mist * 0.55) * u_alpha, 0.0, 0.95);
   if (a < 0.004) discard;
   outColor = vec4(col * a, a);
 }
@@ -236,36 +354,28 @@ ${GLSL_NOISE}
 void main() {
   float x = v_uv.x;
   float y = v_local.y;
-  float cone = mix(0.20, 1.05, pow(max(0.0001, x), 0.54));
+  float cone = mix(0.22, 1.05, pow(max(0.0001, x), 0.58));
   float ny = y / cone;
   float absNy = abs(ny);
-  if (absNy > 1.3) discard;
+  if (absNy > 1.28) discard;
 
-  float warp = fbm3(vec2(x * 4.0 - u_time * 9.0, ny * 2.2));
-  float turb = fbm3(vec2(x * 7.5 - u_time * 15.0 + warp * 0.8, ny * 3.1));
-
-  float radial = exp(-(absNy * absNy) * (2.2 + (1.0 - turb) * 1.4));
-  float core = exp(-(absNy * absNy) * 15.0) * (0.82 + 0.18 * sin(x * 36.0 - u_time * 42.0));
-
-  float h1 = sin(x * 16.0 - u_time * 28.0) * 0.46;
-  float h2 = sin(x * 16.0 - u_time * 28.0 + 3.14159) * 0.46;
-  float h3 = sin(x * 26.0 - u_time * 38.0 + 1.57) * 0.25;
+  float turbA = fbm4(vec2(x * 5.5 - u_time * 10.5, ny * 2.4));
+  float turbB = fbm3(vec2(x * 11.0 - u_time * 16.5, ny * 4.4 + turbA * 1.4));
+  float radial = exp(-(absNy * absNy) * (2.5 + (1.0 - turbA) * 1.5));
+  float core = exp(-(absNy * absNy) * 14.5) * (0.78 + 0.22 * sin(x * 30.0 - u_time * 36.0));
+  float h1 = sin(x * 15.0 - u_time * 26.0) * 0.44;
+  float h2 = sin(x * 15.0 - u_time * 26.0 + 3.14159) * 0.44;
   float d1 = (ny - h1) * 7.5;
   float d2 = (ny - h2) * 7.5;
-  float d3 = (ny - h3) * 9.0;
-  float strand = exp(-(d1 * d1)) + exp(-(d2 * d2)) + exp(-(d3 * d3)) * 0.55;
+  float strand = exp(-(d1 * d1)) + exp(-(d2 * d2));
 
-  float mx = (x - 0.03) * 9.0;
-  float my = y * 3.4;
-  float muzzle = exp(-(mx * mx + my * my)) * 1.3;
-
-  float env = smoothstep(0.0, 0.04, x) * smoothstep(1.0, 0.76, x);
-  vec3 outer = vec3(0.34, 0.68, 1.0);
+  float env = smoothstep(0.0, 0.05, x) * smoothstep(1.0, 0.72, x);
+  vec3 outer = vec3(0.32, 0.68, 1.0);
   vec3 mid   = vec3(0.82, 0.95, 1.0);
-  vec3 col = mix(outer, mid, clamp(radial * (0.65 + turb * 0.65), 0.0, 1.0));
-  col = mix(col, vec3(1.0), clamp(core * 1.2 + strand * 0.72 + muzzle, 0.0, 1.0));
-
-  float a = clamp(((radial * (0.62 + turb * 0.58) + core * 0.98 + strand * 0.6) * env + muzzle * 0.85) * u_power, 0.0, 0.99);
+  float body = radial * (0.55 + turbA * 0.65) * (0.7 + turbB * 0.45);
+  vec3 col = mix(outer, mid, clamp(body * 1.25, 0.0, 1.0));
+  col = mix(col, vec3(1.0), clamp(core * 1.15 + strand * 0.68, 0.0, 1.0));
+  float a = clamp((body * 0.88 + core * 0.96 + strand * 0.58) * env * u_power, 0.0, 0.98);
   if (a < 0.004) discard;
   outColor = vec4(col * a, a);
 }
@@ -277,7 +387,7 @@ in vec2 v_local;
 uniform float u_time;
 uniform float u_progress;
 uniform float u_alpha;
-uniform float u_tint;
+uniform float u_tint; // 0 = silver-ice, 1 = crimson, 2 = cyan-gold parry/counter
 out vec4 outColor;
 ${GLSL_NOISE}
 void main() {
@@ -286,18 +396,17 @@ void main() {
   float ang = atan(v_local.y, v_local.x);
   float ringR = mix(0.12, 0.94, u_progress);
   float dist = r - ringR;
-  float turb = fbm3(vec2(ang * 4.5 + u_time * 3.0, r * 6.5 - u_progress * 4.5));
+  float turb = fbm3(vec2(ang * 4.2 + u_time * 2.8, r * 6.5 - u_progress * 4.2));
   float en = dist / (0.04 + u_progress * 0.025);
   float edge = exp(-(en * en));
-  float innerRim = exp(-(((dist + 0.075) / 0.022) * ((dist + 0.075) / 0.022))) * 0.45;
   float wake = smoothstep(-0.26, 0.0, dist) * smoothstep(0.05, -0.02, dist) * smoothstep(0.25, 0.78, turb);
-  float energy = edge * (0.76 + turb * 0.45) + wake * 0.58 + innerRim;
+  float energy = edge * (0.76 + turb * 0.45) + wake * 0.58;
 
-  vec3 cDeep = vec3(0.42, 0.74, 1.0);
+  vec3 cDeep = vec3(0.40, 0.74, 1.0);
   vec3 cBright = vec3(0.92, 0.98, 1.0);
   if (u_tint > 1.5) {
-    cDeep = vec3(0.20, 0.90, 1.0);
-    cBright = vec3(0.96, 1.0, 0.88);
+    cDeep = vec3(0.98, 0.78, 0.24);
+    cBright = vec3(0.98, 1.0, 0.88);
   } else if (u_tint > 0.5) {
     cDeep = vec3(0.84, 0.12, 0.30);
     cBright = vec3(1.0, 0.78, 0.84);
@@ -311,44 +420,6 @@ void main() {
 }
 `;
 
-const MIST_FRAG = `#version 300 es
-precision highp float;
-in vec2 v_uv;
-uniform float u_time;
-uniform float u_intensity;
-uniform float u_flash;
-out vec4 outColor;
-${GLSL_NOISE}
-void main() {
-  if (u_intensity <= 0.004) discard;
-  vec2 uv = v_uv;
-  vec2 p1 = vec2(uv.x * 3.8 - u_time * 0.22, uv.y * 2.4);
-  float warp = fbm3(p1 + vec2(u_time * 0.11, -u_time * 0.06));
-  float cloud = fbm3(p1 * 1.45 + vec2(warp * 1.25, warp * 0.55));
-  float topMask = smoothstep(0.62, 0.04, uv.y);
-  float botMask = smoothstep(0.68, 0.86, uv.y) * smoothstep(1.0, 0.82, uv.y) * 0.65;
-  float mask = clamp(topMask + botMask, 0.0, 1.0);
-
-  // Subtle volumetric moonlight god-rays radiating from moon center (0.5, 0.24)
-  vec2 mDir = uv - vec2(0.5, 0.24);
-  float mAng = atan(mDir.y, mDir.x);
-  float mDist = length(mDir);
-  float rays = (sin(mAng * 12.0 + u_time * 0.35) * 0.5 + 0.5) * (sin(mAng * 7.0 - u_time * 0.2) * 0.5 + 0.5);
-  float godRay = rays * smoothstep(0.9, 0.12, mDist) * smoothstep(0.18, 0.55, uv.y) * (0.09 + u_flash * 0.14);
-
-  float density = smoothstep(0.36, 0.80, cloud) * mask * u_intensity;
-  vec3 darkStorm = vec3(0.06, 0.12, 0.24);
-  vec3 silverEdge = vec3(0.68, 0.86, 1.0);
-  float ridge = smoothstep(0.45, 0.82, cloud);
-  vec3 col = mix(darkStorm, silverEdge, ridge * 0.6 + u_flash * 0.6);
-  col = mix(col, vec3(0.96, 0.99, 1.0), u_flash * ridge * 0.85);
-  float a = clamp(density * (0.38 + u_flash * 0.32), 0.0, 0.68);
-  vec3 rayCol = vec3(0.75, 0.91, 1.0) * godRay;
-  outColor = vec4(col * a + rayCol, clamp(a + godRay, 0.0, 0.78));
-}
-`;
-
-// HDR Bright-Pass Extraction Shader
 const BLOOM_PRE_FRAG = `#version 300 es
 precision highp float;
 in vec2 v_uv;
@@ -357,14 +428,12 @@ out vec4 outColor;
 void main() {
   vec3 c = texture(u_tex, v_uv).rgb;
   float lum = dot(c, vec3(0.2126, 0.7152, 0.0722));
-  // Soft knee threshold so cyan eyes, slashes, dragon plasma, moon & crimson glints bloom beautifully!
   float knee = smoothstep(0.56, 0.96, lum);
   vec3 satBoost = max(vec3(0.0), c - vec3(0.48));
   outColor = vec4((c * knee * 0.72 + satBoost * 0.95), 1.0);
 }
 `;
 
-// 9-Tap Separable Gaussian Blur Shader
 const BLUR_FRAG = `#version 300 es
 precision highp float;
 in vec2 v_uv;
@@ -381,7 +450,6 @@ void main() {
 }
 `;
 
-// Final AAA Post-Process Shader: Shockwave Refraction + Chromatic Aberration + Dynamic 2D Point Lights + HDR Bloom + ACES Filmic + Cinema Letterbox
 const POST_FRAG = `#version 300 es
 precision highp float;
 in vec2 v_uv;
@@ -395,10 +463,10 @@ uniform float u_letterbox;
 uniform float u_slowMo;
 uniform float u_vignette;
 uniform int u_lightCount;
-uniform vec4 u_lightPosR[6];   // xy = uv (0..1 bottom-up), z = radius (in uv height), w = intensity
+uniform vec4 u_lightPosR[6];
 uniform vec3 u_lightCol[6];
 uniform int u_distCount;
-uniform vec4 u_dist[3];        // xy = uv (0..1 bottom-up), z = ring radius, w = strength
+uniform vec4 u_dist[3];
 out vec4 outColor;
 
 vec3 acesFilm(vec3 x) {
@@ -406,7 +474,6 @@ vec3 acesFilm(vec3 x) {
 }
 
 void main() {
-  // Smooth Cinematic Letterbox Bars during Ultimate Dragon Summon!
   if (v_uv.y < u_letterbox || v_uv.y > 1.0 - u_letterbox) {
     outColor = vec4(0.015, 0.025, 0.05, 1.0);
     return;
@@ -415,7 +482,6 @@ void main() {
   float aspect = u_res.x / max(1.0, u_res.y);
   vec2 uv = v_uv;
 
-  // 1. Physical Radial Shockwave Refraction!
   for (int i = 0; i < 3; i++) {
     if (i >= u_distCount) break;
     vec2 d = uv - u_dist[i].xy;
@@ -427,7 +493,6 @@ void main() {
     uv += vec2(dir.x / aspect, dir.y) * wave * u_dist[i].w;
   }
 
-  // 2. Impact Chromatic Aberration!
   vec2 fromCenter = uv - 0.5;
   vec2 caOff = fromCenter * u_chroma;
   vec3 sceneCol;
@@ -439,7 +504,6 @@ void main() {
     sceneCol = texture(u_scene, clamp(uv, 0.0, 1.0)).rgb;
   }
 
-  // 3. Real-Time Dynamic 2D Battle Point Lighting illuminating shrine floor & silhouettes!
   vec3 dynLight = vec3(0.0);
   for (int i = 0; i < 6; i++) {
     if (i >= u_lightCount) break;
@@ -453,23 +517,19 @@ void main() {
   }
   sceneCol += sceneCol * dynLight * 1.15 + dynLight * 0.14;
 
-  // 4. Add Wide Optical HDR Bloom!
   vec3 bloom = texture(u_bloom, clamp(uv, 0.0, 1.0)).rgb;
   vec3 col = sceneCol + bloom * u_bloomStr;
 
-  // 5. Witch-Time Cool Cyan-Silver Grade
   if (u_slowMo > 0.01) {
     float g = dot(col, vec3(0.3, 0.59, 0.11));
     vec3 cool = mix(vec3(g) * vec3(0.62, 0.92, 1.18), col, 0.65);
     col = mix(col, cool, u_slowMo * 0.55);
   }
 
-  // 6. ACES Filmic Contrast & Cinematic Vignette
   col = mix(col, acesFilm(col * 1.08), 0.36);
   float vig = smoothstep(0.92, 0.32, length(fromCenter * vec2(1.18, 1.05)));
   col *= mix(1.0 - u_vignette, 1.0, vig);
 
-  // Micro film-grain dither (eliminates dark-sky banding!)
   float grain = (fract(sin(dot(gl_FragCoord.xy + u_time * 17.0, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) * 0.012;
   outColor = vec4(clamp(col + grain, 0.0, 1.0), 1.0);
 }
@@ -527,7 +587,8 @@ function createFbo(gl: WebGL2RenderingContext, w: number, h: number): FboTarget 
 export interface AaaGlCompositor {
   readonly ready: boolean;
   beginScene: (pw: number, ph: number, source2DCanvas: HTMLCanvasElement, cam: CameraTransform) => void;
-  drawTempestMist: (vw: number, vh: number, intensity: number, flash: number, time: number) => void;
+  drawStormCloud: (vw: number, vh: number, intensity: number, flash: number, flashX: number, time: number) => void;
+  drawTornado: (vw: number, vh: number, x: number, y: number, halfW: number, halfH: number, tilt: number, alpha: number, time: number, crimson?: boolean) => void;
   drawSeal: (vw: number, vh: number, x: number, y: number, rx: number, ry: number, alpha: number, time: number) => void;
   drawBeam: (vw: number, vh: number, x0: number, y0: number, x1: number, y1: number, halfW: number, power: number, time: number) => void;
   drawShockwave: (vw: number, vh: number, x: number, y: number, radius: number, progress: number, alpha: number, time: number, tint?: 0 | 1 | 2) => void;
@@ -541,7 +602,8 @@ export interface AaaGlCompositor {
     time: number,
     alpha: number,
     charge: number,
-    ghost: boolean
+    ghost: boolean,
+    stormFlash?: number
   ) => void;
   finishAndPresent: (vw: number, vh: number, post: PostParams) => void;
 }
@@ -559,18 +621,18 @@ export function createAaaGlCompositor(
 
   const pBlit = compile(gl, FULL_VERT, BLIT_2D_FRAG);
   const pDragon = compile(gl, DRAGON_VERT, DRAGON_FRAG);
+  const pTornado = compile(gl, QUAD_VERT, TORNADO_FRAG);
+  const pCloud = compile(gl, QUAD_VERT, STORM_CLOUD_FRAG);
   const pSeal = compile(gl, QUAD_VERT, SEAL_FRAG);
   const pBeam = compile(gl, QUAD_VERT, BEAM_FRAG);
   const pRing = compile(gl, QUAD_VERT, RING_FRAG);
-  const pMist = compile(gl, QUAD_VERT, MIST_FRAG);
   const pBloomPre = compile(gl, FULL_VERT, BLOOM_PRE_FRAG);
   const pBlur = compile(gl, FULL_VERT, BLUR_FRAG);
   const pPost = compile(gl, FULL_VERT, POST_FRAG);
-  if (!pBlit || !pDragon || !pSeal || !pBeam || !pRing || !pMist || !pBloomPre || !pBlur || !pPost) {
+  if (!pBlit || !pDragon || !pTornado || !pCloud || !pSeal || !pBeam || !pRing || !pBloomPre || !pBlur || !pPost) {
     return null;
   }
 
-  // Dragon Dynamic Mesh VAO
   const dVao = gl.createVertexArray();
   const dVbo = gl.createBuffer();
   const verts = new Float32Array(DRAGON_SEGMENTS * 2 * 4);
@@ -585,7 +647,6 @@ export function createAaaGlCompositor(
   gl.vertexAttribPointer(locUv, 2, gl.FLOAT, false, 16, 8);
   gl.bindVertexArray(null);
 
-  // Unit Quad VAO (-1..1)
   const qVao = gl.createVertexArray();
   const qVbo = gl.createBuffer();
   gl.bindVertexArray(qVao);
@@ -595,7 +656,6 @@ export function createAaaGlCompositor(
   gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 8, 0);
   gl.bindVertexArray(null);
 
-  // Source 2D Upload Texture
   const tex2D = gl.createTexture();
   const texDragon = gl.createTexture();
   if (!tex2D || !texDragon) return null;
@@ -658,7 +718,6 @@ export function createAaaGlCompositor(
     bloomB = createFbo(gl, bw, bh);
   };
 
-  // Uniform locations
   const uDrag = {
     res: gl.getUniformLocation(pDragon, "u_res"),
     cam: gl.getUniformLocation(pDragon, "u_cam"),
@@ -667,6 +726,7 @@ export function createAaaGlCompositor(
     time: gl.getUniformLocation(pDragon, "u_time"),
     charge: gl.getUniformLocation(pDragon, "u_charge"),
     ghost: gl.getUniformLocation(pDragon, "u_ghost"),
+    stormFlash: gl.getUniformLocation(pDragon, "u_stormFlash"),
   };
   const qLocs = (p: WebGLProgram) => ({
     res: gl.getUniformLocation(p, "u_res"),
@@ -677,6 +737,17 @@ export function createAaaGlCompositor(
     rot: gl.getUniformLocation(p, "u_rot"),
     time: gl.getUniformLocation(p, "u_time"),
   });
+  const uTornado = {
+    ...qLocs(pTornado),
+    alpha: gl.getUniformLocation(pTornado, "u_alpha"),
+    tint: gl.getUniformLocation(pTornado, "u_tint"),
+  };
+  const uCloud = {
+    ...qLocs(pCloud),
+    intensity: gl.getUniformLocation(pCloud, "u_intensity"),
+    flash: gl.getUniformLocation(pCloud, "u_flash"),
+    flashU: gl.getUniformLocation(pCloud, "u_flashU"),
+  };
   const uSeal = { ...qLocs(pSeal), alpha: gl.getUniformLocation(pSeal, "u_alpha") };
   const uBeam = { ...qLocs(pBeam), power: gl.getUniformLocation(pBeam, "u_power") };
   const uRing = {
@@ -684,11 +755,6 @@ export function createAaaGlCompositor(
     progress: gl.getUniformLocation(pRing, "u_progress"),
     alpha: gl.getUniformLocation(pRing, "u_alpha"),
     tint: gl.getUniformLocation(pRing, "u_tint"),
-  };
-  const uMist = {
-    ...qLocs(pMist),
-    intensity: gl.getUniformLocation(pMist, "u_intensity"),
-    flash: gl.getUniformLocation(pMist, "u_flash"),
   };
   const uBlurDir = gl.getUniformLocation(pBlur, "u_dir");
   const uPost = {
@@ -721,7 +787,6 @@ export function createAaaGlCompositor(
       cam = nextCam;
       if (!sceneFbo) return;
 
-      // Upload latest Canvas2D frame to GPU (zero reallocation via texSubImage2D after resize!)
       gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D, tex2D);
       gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, 0);
@@ -732,7 +797,6 @@ export function createAaaGlCompositor(
         gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, source2DCanvas);
       }
 
-      // Blit 2D world into offscreen sceneFbo
       gl.bindFramebuffer(gl.FRAMEBUFFER, sceneFbo.fbo);
       gl.viewport(0, 0, pw, ph);
       gl.disable(gl.BLEND);
@@ -741,22 +805,39 @@ export function createAaaGlCompositor(
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
       gl.bindVertexArray(null);
 
-      // Enable premultiplied-alpha blending for GPU WebGL2 overlays (Dragon, Seal, Beam, Storm!)
       gl.enable(gl.BLEND);
       gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     },
-    drawTempestMist(vw, vh, intensity, flash, time) {
-      if (intensity <= 0.005) return;
-      gl.useProgram(pMist);
-      gl.uniform2f(uMist.res, vw, vh);
-      gl.uniform4f(uMist.cam, 0, 0, 1, 0);
-      gl.uniform2f(uMist.pivot, vw * 0.5, vh * 0.5);
-      gl.uniform2f(uMist.center, vw * 0.5, vh * 0.5);
-      gl.uniform2f(uMist.half, vw * 0.5, vh * 0.5);
-      gl.uniform1f(uMist.rot, 0);
-      gl.uniform1f(uMist.time, time);
-      gl.uniform1f(uMist.intensity, intensity);
-      gl.uniform1f(uMist.flash, flash);
+    drawStormCloud(vw, vh, intensity, flash, flashX, time) {
+      if (intensity <= 0.01 && flash <= 0.01) return;
+      const bankH = Math.max(170, vh * 0.3);
+      gl.useProgram(pCloud);
+      gl.uniform2f(uCloud.res, vw, vh);
+      gl.uniform4f(uCloud.cam, 0, 0, 1, 0);
+      gl.uniform2f(uCloud.pivot, vw * 0.5, vh * 0.5);
+      gl.uniform2f(uCloud.center, vw * 0.5, bankH * 0.5);
+      gl.uniform2f(uCloud.half, vw * 0.52, bankH * 0.5);
+      gl.uniform1f(uCloud.rot, 0);
+      gl.uniform1f(uCloud.time, time);
+      gl.uniform1f(uCloud.intensity, intensity);
+      gl.uniform1f(uCloud.flash, flash);
+      gl.uniform1f(uCloud.flashU, Math.max(0, Math.min(1, flashX / Math.max(1, vw))));
+      gl.bindVertexArray(qVao);
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      gl.bindVertexArray(null);
+    },
+    drawTornado(vw, vh, x, y, halfW, halfH, tilt, alpha, time, crimson = false) {
+      if (alpha <= 0.01) return;
+      gl.useProgram(pTornado);
+      gl.uniform2f(uTornado.res, vw, vh);
+      gl.uniform4f(uTornado.cam, cam.x, cam.y, cam.zoom, 0);
+      gl.uniform2f(uTornado.pivot, cam.cx, cam.cy);
+      gl.uniform2f(uTornado.center, x, y);
+      gl.uniform2f(uTornado.half, halfW, halfH);
+      gl.uniform1f(uTornado.rot, tilt);
+      gl.uniform1f(uTornado.time, time);
+      gl.uniform1f(uTornado.alpha, alpha);
+      gl.uniform1f(uTornado.tint, crimson ? 1.0 : 0.0);
       gl.bindVertexArray(qVao);
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
       gl.bindVertexArray(null);
@@ -812,9 +893,10 @@ export function createAaaGlCompositor(
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
       gl.bindVertexArray(null);
     },
-    drawSilverDragon(vw, vh, spine, headAngle, bellySign, dLen, time, alpha, charge, ghost) {
+    drawSilverDragon(vw, vh, spine, headAngle, bellySign, dLen, time, alpha, charge, ghost, stormFlash = 0) {
       if (!texReady || alpha <= 0.01) return;
-      const dH = dLen * (texH / texW);
+      // Sleeker proportion (0.86x height factor) eliminates inner-curve overlap on bends just like Axiom's Azure/Jade dragons!
+      const dH = dLen * (texH / texW) * 0.86;
       const topExt = SILVER_DRAGON_SPINE_Y * dH;
       const botExt = (1 - SILVER_DRAGON_SPINE_Y) * dH;
       const cosH = Math.cos(headAngle);
@@ -860,6 +942,7 @@ export function createAaaGlCompositor(
       gl.uniform1f(uDrag.time, time);
       gl.uniform1f(uDrag.charge, charge);
       gl.uniform1f(uDrag.ghost, ghost ? 1.0 : 0.0);
+      gl.uniform1f(uDrag.stormFlash, stormFlash);
 
       gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D, texDragon);
@@ -874,7 +957,6 @@ export function createAaaGlCompositor(
       gl.disable(gl.BLEND);
       gl.bindVertexArray(qVao);
 
-      // PASS A: Bright-Pass HDR Bloom Extract (sceneFbo -> bloomA)
       gl.bindFramebuffer(gl.FRAMEBUFFER, bloomA.fbo);
       gl.viewport(0, 0, bloomA.w, bloomA.h);
       gl.useProgram(pBloomPre);
@@ -882,24 +964,20 @@ export function createAaaGlCompositor(
       gl.bindTexture(gl.TEXTURE_2D, sceneFbo.tex);
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
 
-      // PASS B: 2-Iteration Separable Gaussian Blur (wide optical glow!)
       gl.useProgram(pBlur);
       for (let iter = 0; iter < 2; iter++) {
         const spread = iter === 0 ? 1.2 : 2.1;
-        // Horizontal: bloomA -> bloomB
         gl.bindFramebuffer(gl.FRAMEBUFFER, bloomB.fbo);
         gl.bindTexture(gl.TEXTURE_2D, bloomA.tex);
         gl.uniform2f(uBlurDir, spread / bloomA.w, 0);
         gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
 
-        // Vertical: bloomB -> bloomA
         gl.bindFramebuffer(gl.FRAMEBUFFER, bloomA.fbo);
         gl.bindTexture(gl.TEXTURE_2D, bloomB.tex);
         gl.uniform2f(uBlurDir, 0, spread / bloomA.h);
         gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
       }
 
-      // PASS C: Final AAA Post-Process Present to Screen!
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
       gl.viewport(0, 0, curPw, curPh);
       gl.useProgram(pPost);
@@ -924,7 +1002,6 @@ export function createAaaGlCompositor(
       gl.uniform1i(uPost.lightCount, lCnt);
       for (let i = 0; i < lCnt; i++) {
         const l = post.lights[i];
-        // Convert world pos -> screen UV (bottom-up for FBO)
         const sx = (l.x - cam.cx) * cam.zoom + cam.cx + cam.x;
         const sy = (l.y - cam.cy) * cam.zoom + cam.cy + cam.y;
         lightPosData[i * 4 + 0] = sx / Math.max(1, vw);
