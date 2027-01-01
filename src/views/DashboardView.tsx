@@ -1,106 +1,148 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   Play,
   Pause,
   Square,
   Plus,
-  Check,
-  ChevronDown,
-  ArrowUpRight,
   Pencil,
   AlertCircle,
   Coffee,
-  Sparkles,
-  CalendarClock,
   X,
   Maximize2,
   Minimize2,
+  ChevronLeft,
+  ChevronRight,
+  Target,
+  Flame,
+  SlidersHorizontal,
+  Check,
 } from "lucide-react";
 import { api } from "@/lib/api";
 import { useAppData, useTimer, useUiShell } from "@/context/AxiomContext";
 import { useLiveClock } from "@/hooks/useLiveClock";
 import { playUiSound } from "@/lib/aaaFx";
 import {
-  daysUntilISO,
   endReasonLabel,
   formatClockHMS,
   formatDateVietnamese,
   formatDurationCompact,
   formatMinutesCompact,
   formatTimeHM,
-  priorityMeta,
-  recurrenceLabel,
+  shiftDateISO,
   todayISO,
 } from "@/lib/format";
-import { parseSmartTaskInput } from "@/lib/smartParse";
 import { ChronoDigits } from "@/components/ChronoDigits";
 import { SessionEditModal } from "@/components/SessionEditModal";
-import { SessionToastCapsule } from "@/components/SessionToastCapsule";
+import { DayInspectorDrawer } from "@/components/DayInspectorDrawer";
 import { summonAzureDragon } from "@/components/AzureDragonPet";
-import type { Countdown, StudySession, Subject, Task } from "@/types/axiom";
+import type {
+  AnalyticsReport,
+  DailyAnalyticsPoint,
+  EvaluationTier,
+  StudySession,
+} from "@/types/axiom";
+
+type StatsRange = 7 | 14 | 30;
 
 // ============================================================================
-// ISOLATED LOWER WORKSPACE (Zero 1Hz re-renders while the hero clock ticks!)
+// ISOLATED DAILY HOURS & MILESTONES ANALYTICS (Zero 1Hz clock re-renders!)
 // ============================================================================
-interface DashboardLowerWorkspaceProps {
+interface DailyHoursSectionProps {
   todayDate: string;
-  todayTasks: Task[];
+  todayStudyQuantizedMs: number;
+  todayTierName: string;
+  todayTierColor: string;
+  todayTargetMet: boolean;
+  targetMinMinutes: number | null;
+  activeStandardName: string;
+  activeTiers: EvaluationTier[];
   todaySessions: StudySession[];
-  pinnedCountdowns: Countdown[];
-  activeTaskId: string | null;
-  isIdle: boolean;
-  selectedSubjectId: string | null;
-  subjects: Subject[];
-  subjectMap: Map<string, Subject>;
-  quickAddFocusTrigger: number;
-  onOpenPlanner: () => void;
-  onQuickAddTask: (
-    title: string,
-    subjectId: string | null,
-    priority: number,
-    scheduledDate: string,
-    estimatedMinutes: number | null,
-    recurrence: string
-  ) => Promise<void>;
-  onToggleTask: (taskId: string) => void;
-  onStartForTask: (taskId: string, subjId: string | null) => void;
+  dataVersion: number;
+  onInspectDate: (date: string) => void;
   onOpenSessionModal: (sess: StudySession | null) => void;
+  onOpenMilestones: () => void;
 }
 
-const DashboardLowerWorkspace: React.FC<DashboardLowerWorkspaceProps> = React.memo(
+const DailyHoursSection: React.FC<DailyHoursSectionProps> = React.memo(
   ({
     todayDate,
-    todayTasks,
+    todayStudyQuantizedMs,
+    todayTierName,
+    todayTierColor,
+    todayTargetMet,
+    targetMinMinutes,
+    activeStandardName,
+    activeTiers,
     todaySessions,
-    pinnedCountdowns,
-    activeTaskId,
-    isIdle,
-    selectedSubjectId,
-    subjects,
-    subjectMap,
-    quickAddFocusTrigger,
-    onOpenPlanner,
-    onQuickAddTask,
-    onToggleTask,
-    onStartForTask,
+    dataVersion,
+    onInspectDate,
     onOpenSessionModal,
+    onOpenMilestones,
   }) => {
-    const [quickTaskTitle, setQuickTaskTitle] = useState("");
-    const [quickTaskPriority, setQuickTaskPriority] = useState(2);
-    const [quickTaskFocused, setQuickTaskFocused] = useState(false);
-    const [justCheckedId, setJustCheckedId] = useState<string | null>(null);
-    const quickTaskInputRef = useRef<HTMLInputElement | null>(null);
+    const [rangeDays, setRangeDays] = useState<StatsRange>(14);
+    const [offsetPeriods, setOffsetPeriods] = useState(0);
+    const [showMilestoneLines, setShowMilestoneLines] = useState(true);
+    const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
+    const [report, setReport] = useState<AnalyticsReport | null>(null);
+
+    const { startDate, endDate } = useMemo(() => {
+      const end = shiftDateISO(todayDate, offsetPeriods * rangeDays);
+      const start = shiftDateISO(end, -(rangeDays - 1));
+      return { startDate: start, endDate: end };
+    }, [todayDate, rangeDays, offsetPeriods]);
 
     useEffect(() => {
-      if (quickAddFocusTrigger > 0) {
-        quickTaskInputRef.current?.focus();
-      }
-    }, [quickAddFocusTrigger]);
+      let alive = true;
+      api
+        .getAnalyticsReport(startDate, endDate, null)
+        .then((res) => {
+          if (alive) setReport(res);
+        })
+        .catch(() => {});
+      return () => {
+        alive = false;
+      };
+    }, [startDate, endDate, dataVersion]);
 
-    const parsedQuickTask = useMemo(
-      () => parseSmartTaskInput(quickTaskTitle, subjects),
-      [quickTaskTitle, subjects]
-    );
+    // Merge live today's running duration seamlessly into the active period
+    const dailyPoints: DailyAnalyticsPoint[] = useMemo(() => {
+      if (!report) return [];
+      return report.dailyPoints.map((pt) => {
+        if (pt.date !== todayDate) return pt;
+        return {
+          ...pt,
+          studyMs: Math.max(0, todayStudyQuantizedMs),
+          tierName: todayTierName,
+          tierColor: todayTierColor,
+          isTargetMet: todayTargetMet,
+        };
+      });
+    }, [report, todayDate, todayStudyQuantizedMs, todayTierName, todayTierColor, todayTargetMet]);
+
+    const summary = useMemo(() => {
+      const totalDays = dailyPoints.length || rangeDays;
+      const totalMs = dailyPoints.reduce((s, d) => s + d.studyMs, 0);
+      const avgMs = totalDays > 0 ? Math.round(totalMs / totalDays) : 0;
+      let best: DailyAnalyticsPoint | null = null;
+      let metDays = 0;
+      for (const d of dailyPoints) {
+        if (d.isTargetMet) metDays += 1;
+        if (!best || d.studyMs > best.studyMs) best = d;
+      }
+      const streak = report?.currentStreakDays ?? 0;
+      const effectiveStreak =
+        streak === 0 && todayTargetMet && offsetPeriods === 0 ? 1 : streak;
+      return {
+        totalMs,
+        avgMs,
+        bestDate: best && best.studyMs > 0 ? best.date : null,
+        bestMs: best?.studyMs ?? 0,
+        metDays,
+        totalDays,
+        hitPct: totalDays > 0 ? Math.round((metDays / totalDays) * 100) : 0,
+        streak: effectiveStreak,
+      };
+    }, [dailyPoints, rangeDays, report?.currentStreakDays, todayTargetMet, offsetPeriods]);
 
     const { dayStartMs, dayEndMs } = useMemo(() => {
       const [ty, tm, td] = todayDate.split("-").map(Number);
@@ -110,479 +152,775 @@ const DashboardLowerWorkspace: React.FC<DashboardLowerWorkspaceProps> = React.me
       };
     }, [todayDate]);
 
-    const handleSubmit = async (e: React.FormEvent) => {
-      e.preventDefault();
-      const title = parsedQuickTask.title || quickTaskTitle.trim();
-      if (!title) return;
-      await onQuickAddTask(
-        title,
-        parsedQuickTask.subjectId ?? selectedSubjectId,
-        parsedQuickTask.priority ?? quickTaskPriority,
-        parsedQuickTask.scheduledDate ?? todayISO(),
-        parsedQuickTask.estimatedMinutes,
-        parsedQuickTask.recurrence ?? "none"
-      );
-      setQuickTaskTitle("");
-      setQuickTaskPriority(2);
-    };
+    const topTierMinutes = useMemo(
+      () => Math.max(activeTiers[activeTiers.length - 1]?.minMinutes ?? 480, 60),
+      [activeTiers]
+    );
 
-    const handleCheck = (taskId: string) => {
-      setJustCheckedId(taskId);
-      onToggleTask(taskId);
-      window.setTimeout(() => setJustCheckedId((id) => (id === taskId ? null : id)), 280);
-    };
+    const visibleMilestoneTiers = useMemo(
+      () => activeTiers.filter((t) => t.minMinutes > 0),
+      [activeTiers]
+    );
+
+    // Chart geometry
+    const chartW = 960;
+    const chartH = 246;
+    const padL = 42;
+    const padR = 54;
+    const padT = 18;
+    const padB = 28;
+    const innerW = chartW - padL - padR;
+    const innerH = chartH - padT - padB;
+
+    const { yMaxHours, yMaxMs, avgPoints, avgSmoothPath } = useMemo(() => {
+      const maxBarMs = Math.max(...dailyPoints.map((d) => d.studyMs), 3_600_000);
+      const refTierMs = showMilestoneLines ? topTierMinutes * 60_000 : 0;
+      const ceilingMs = Math.max(maxBarMs, refTierMs, 3_600_000);
+      const maxH = Math.max(1, Math.ceil(ceilingMs / 3_600_000));
+      const maxMs = maxH * 3_600_000;
+      const step = innerW / Math.max(1, dailyPoints.length);
+
+      // 3-day trailing average curve for clean trend readability
+      const pts = dailyPoints.map((_, idx) => {
+        const wStart = Math.max(0, idx - 2);
+        let sum = 0;
+        for (let k = wStart; k <= idx; k++) sum += dailyPoints[k].studyMs;
+        const avg = sum / (idx - wStart + 1);
+        return {
+          x: padL + idx * step + step / 2,
+          y: padT + innerH - (avg / maxMs) * innerH,
+        };
+      });
+
+      let d = "";
+      if (pts.length >= 2) {
+        d = `M ${pts[0].x.toFixed(1)} ${pts[0].y.toFixed(1)}`;
+        for (let i = 0; i < pts.length - 1; i++) {
+          const p0 = pts[Math.max(0, i - 1)];
+          const p1 = pts[i];
+          const p2 = pts[i + 1];
+          const p3 = pts[Math.min(pts.length - 1, i + 2)];
+          const cp1x = p1.x + (p2.x - p0.x) / 6;
+          const cp1y = Math.min(padT + innerH, Math.max(padT, p1.y + (p2.y - p0.y) / 6));
+          const cp2x = p2.x - (p3.x - p1.x) / 6;
+          const cp2y = Math.min(padT + innerH, Math.max(padT, p2.y - (p3.y - p1.y) / 6));
+          d += ` C ${cp1x.toFixed(1)} ${cp1y.toFixed(1)}, ${cp2x.toFixed(1)} ${cp2y.toFixed(1)}, ${p2.x.toFixed(1)} ${p2.y.toFixed(1)}`;
+        }
+      }
+
+      return { yMaxHours: maxH, yMaxMs: maxMs, avgPoints: pts, avgSmoothPath: d };
+    }, [dailyPoints, showMilestoneLines, topTierMinutes, innerW, innerH]);
+
+    const hoveredPoint = hoveredIdx !== null ? dailyPoints[hoveredIdx] : null;
+    const yesterdayISO = useMemo(() => shiftDateISO(todayDate, -1), [todayDate]);
+    const reversedDays = useMemo(() => [...dailyPoints].reverse(), [dailyPoints]);
+
+    const todayTargetPct = targetMinMinutes
+      ? Math.min(999, Math.round((todayStudyQuantizedMs / (targetMinMinutes * 60_000)) * 100))
+      : null;
 
     return (
-      <section className="grid grid-cols-1 lg:grid-cols-12 gap-8 xl:gap-10 pb-8">
-        {/* Left 7 cols: Today's Key Tasks */}
-        <div className="lg:col-span-7 flex flex-col">
-          <div className="flex items-center justify-between mb-3">
-            <h2 className="text-[13px] font-semibold tracking-[0.01em]">Trọng tâm hôm nay</h2>
-            <button
-              type="button"
-              onClick={onOpenPlanner}
-              className="text-[12px] ax-btn-ghost px-2 py-1 rounded-md flex items-center gap-1 cursor-pointer"
-            >
-              Mở Kế hoạch <ArrowUpRight size={13} />
-            </button>
-          </div>
-
-          <form
-            onSubmit={handleSubmit}
-            className="mb-3 rounded-xl transition-all duration-150"
-            style={{
-              background: quickTaskFocused ? "var(--bg-surface)" : "var(--bg-input)",
-              border: `1px solid ${
-                quickTaskFocused ? "var(--accent-border)" : "var(--border-hairline)"
-              }`,
-              boxShadow: quickTaskFocused
-                ? "0 0 0 3px var(--accent-soft)"
-                : "inset 0 1px 2px rgba(0,0,0,0.12)",
-            }}
-          >
-            <div className="flex items-center px-3.5 h-10 gap-2.5">
-              <Plus size={14.5} style={{ color: "var(--text-tertiary)" }} />
-              <input
-                ref={quickTaskInputRef}
-                type="text"
-                value={quickTaskTitle}
-                onFocus={() => setQuickTaskFocused(true)}
-                onBlur={() => !quickTaskTitle && setQuickTaskFocused(false)}
-                onChange={(e) => setQuickTaskTitle(e.target.value)}
-                placeholder="Thêm nhanh… VD: Ôn tích phân #Toán !cao ~90p @mai"
-                className="flex-1 bg-transparent border-0 outline-none text-[13.5px]"
-                style={{ color: "var(--text-primary)" }}
-              />
-              {quickTaskTitle.trim() && (
-                <div className="flex items-center gap-1">
-                  {[1, 2, 3, 4].map((p) => {
-                    const pm = priorityMeta(p);
-                    const effectiveP = parsedQuickTask.priority ?? quickTaskPriority;
-                    return (
-                      <button
-                        key={p}
-                        type="button"
-                        onClick={() => setQuickTaskPriority(p)}
-                        className="w-5.5 h-5.5 rounded text-[10.5px] font-mono-num flex items-center justify-center cursor-pointer transition-colors"
-                        style={{
-                          background: effectiveP === p ? `${pm.color}2e` : "transparent",
-                          color: effectiveP === p ? pm.color : "var(--text-tertiary)",
-                        }}
-                        title={`Ưu tiên: ${pm.label}`}
-                      >
-                        P{p}
-                      </button>
-                    );
-                  })}
-                  <button
-                    type="submit"
-                    className="ax-btn-primary h-7 px-3 rounded-md text-[12px] ml-1 cursor-pointer"
-                  >
-                    Lưu
-                  </button>
-                </div>
-              )}
-            </div>
-            {quickTaskTitle.trim() &&
-              (parsedQuickTask.subjectName ||
-                parsedQuickTask.priority ||
-                parsedQuickTask.estimatedMinutes ||
-                parsedQuickTask.scheduledDate ||
-                parsedQuickTask.recurrence) && (
-                <div
-                  className="px-3.5 pb-2.5 pt-0.5 flex flex-wrap items-center gap-1.5 text-[11px]"
-                  style={{ color: "var(--text-secondary)" }}
-                >
-                  {parsedQuickTask.subjectName && (
-                    <span
-                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full"
-                      style={{
-                        background: `${parsedQuickTask.subjectColor ?? "#38BDF8"}20`,
-                        color: "var(--text-primary)",
-                      }}
-                    >
-                      <span
-                        className="w-1.5 h-1.5 rounded-full"
-                        style={{ background: parsedQuickTask.subjectColor ?? "#38BDF8" }}
-                      />
-                      {parsedQuickTask.subjectName}
-                    </span>
-                  )}
-                  {parsedQuickTask.priority && (
-                    <span
-                      className="px-2 py-0.5 rounded-full font-medium"
-                      style={{
-                        background: `${priorityMeta(parsedQuickTask.priority).color}22`,
-                        color: priorityMeta(parsedQuickTask.priority).color,
-                      }}
-                    >
-                      {priorityMeta(parsedQuickTask.priority).label}
-                    </span>
-                  )}
-                  {parsedQuickTask.estimatedMinutes && (
-                    <span
-                      className="px-2 py-0.5 rounded-full font-mono-num"
-                      style={{ background: "var(--bg-hover)" }}
-                    >
-                      ~{formatMinutesCompact(parsedQuickTask.estimatedMinutes)}
-                    </span>
-                  )}
-                  {parsedQuickTask.scheduledDate && (
-                    <span
-                      className="px-2 py-0.5 rounded-full font-mono-num"
-                      style={{ background: "var(--bg-hover)" }}
-                    >
-                      {formatDateVietnamese(parsedQuickTask.scheduledDate, "short")}
-                    </span>
-                  )}
-                  {parsedQuickTask.recurrence && (
-                    <span
-                      className="px-2 py-0.5 rounded-full"
-                      style={{ background: "var(--bg-hover)" }}
-                    >
-                      {recurrenceLabel(parsedQuickTask.recurrence)}
-                    </span>
-                  )}
-                </div>
-              )}
-          </form>
-
-          <div className="divide-y" style={{ borderColor: "var(--border-hairline)" }}>
-            {todayTasks.length === 0 ? (
-              <div
-                className="py-9 text-center text-[13px]"
-                style={{ color: "var(--text-tertiary)" }}
-              >
-                Trống và gọn gàng. Nhấn <span className="ax-kbd mx-1">N</span> để thêm việc cần hoàn thành hôm nay.
-              </div>
-            ) : (
-              todayTasks.slice(0, 8).map((task) => {
-                const subj = task.subjectId ? subjectMap.get(task.subjectId) : null;
-                const done = task.status === "done";
-                const pm = priorityMeta(task.priority);
-                const isActiveTask = activeTaskId === task.id && !isIdle;
-                return (
-                  <div
-                    key={task.id}
-                    className="group py-2.5 px-2 -mx-2 flex items-center justify-between gap-3 hover:bg-[var(--bg-hover)] rounded-lg transition-colors"
-                  >
-                    <div className="flex items-center gap-3 min-w-0">
-                      <button
-                        type="button"
-                        onClick={() => handleCheck(task.id)}
-                        className={`w-[18px] h-[18px] rounded-full border flex items-center justify-center shrink-0 transition-all cursor-pointer active:scale-90 ${
-                          justCheckedId === task.id ? "ax-check-pop" : ""
-                        }`}
-                        style={{
-                          borderColor: done ? "var(--success)" : pm.color,
-                          background: done ? "var(--success)" : "transparent",
-                          color: "#fff",
-                        }}
-                        aria-label="Đánh dấu hoàn thành"
-                      >
-                        {done && <Check size={11} strokeWidth={2.8} />}
-                      </button>
-
-                      <div className="min-w-0">
-                        <div
-                          className="text-[13.5px] truncate transition-colors"
-                          style={{
-                            textDecoration: done ? "line-through" : "none",
-                            color: done ? "var(--text-tertiary)" : "var(--text-primary)",
-                          }}
-                        >
-                          {task.title}
-                        </div>
-                        <div
-                          className="flex items-center gap-2 text-[11.5px]"
-                          style={{ color: "var(--text-tertiary)" }}
-                        >
-                          {subj && (
-                            <span className="inline-flex items-center gap-1.5">
-                              <span
-                                className="w-1.5 h-1.5 rounded-full"
-                                style={{ background: subj.color }}
-                              />
-                              {subj.name}
-                            </span>
-                          )}
-                          {task.estimatedMinutes && (
-                            <span className="font-mono-num">
-                              {task.actualMinutes > 0
-                                ? `${formatMinutesCompact(task.actualMinutes)} / ${formatMinutesCompact(task.estimatedMinutes)}`
-                                : `~${formatMinutesCompact(task.estimatedMinutes)}`}
-                            </span>
-                          )}
-                          {task.subtasks.length > 0 && (
-                            <span className="font-mono-num">
-                              {task.subtasks.filter((st) => st.completed).length}/
-                              {task.subtasks.length} mục con
-                            </span>
-                          )}
-                        </div>
-                      </div>
-                    </div>
-
-                    {!done && (
-                      <button
-                        type="button"
-                        onClick={() => onStartForTask(task.id, task.subjectId)}
-                        className={`h-7 px-2.5 rounded-md text-[11.5px] flex items-center gap-1 shrink-0 transition-all cursor-pointer ${
-                          isActiveTask
-                            ? "opacity-100"
-                            : "opacity-0 group-hover:opacity-100 focus-visible:opacity-100 ax-btn-subtle"
-                        }`}
-                        style={
-                          isActiveTask
-                            ? {
-                                background: "var(--accent-soft)",
-                                color: "var(--accent)",
-                                border: "1px solid var(--accent-border)",
-                              }
-                            : undefined
-                        }
-                        title="Bắt đầu tập trung vào nhiệm vụ này"
-                      >
-                        <Play size={11} fill="currentColor" />
-                        <span>{isActiveTask ? "Đang học" : "Học"}</span>
-                      </button>
-                    )}
-                  </div>
-                );
-              })
-            )}
-          </div>
-        </div>
-
-        {/* Right 5 cols: Today's Recorded Sessions & Pinned Countdowns */}
+      <div className="flex flex-col gap-7 pb-10">
+        {/* 4-Column Borderless Hairline Summary Ribbon */}
         <div
-          className="lg:col-span-5 lg:pl-8 lg:border-l flex flex-col gap-6"
+          className="grid grid-cols-2 lg:grid-cols-4 gap-5 lg:gap-0 lg:divide-x"
           style={{ borderColor: "var(--border-hairline)" }}
         >
-          <div>
-            <div className="flex items-center justify-between mb-3">
-              <h2 className="text-[13px] font-semibold tracking-[0.01em] flex items-center gap-2">
-                <span>Phiên học hôm nay</span>
-                <span
-                  className="font-mono-num text-[11.5px] font-normal px-1.5 py-0.5 rounded-md"
-                  style={{ background: "var(--bg-hover)", color: "var(--text-secondary)" }}
-                >
-                  {todaySessions.length}
-                </span>
-              </h2>
-              <button
-                type="button"
-                onClick={() => onOpenSessionModal(null)}
-                className="text-[12px] ax-btn-ghost px-2 py-1 rounded-md flex items-center gap-1 cursor-pointer"
-              >
-                <Plus size={13} /> Bổ sung
-              </button>
+          <div className="lg:pr-6">
+            <div
+              className="text-[11px] uppercase tracking-[0.07em] font-medium"
+              style={{ color: "var(--text-tertiary)" }}
+            >
+              Hôm nay
             </div>
-
-            {todaySessions.length === 0 ? (
-              <div className="py-7 text-[12.5px]" style={{ color: "var(--text-tertiary)" }}>
-                Chưa có phiên học nào kết thúc trong hôm nay.
-              </div>
-            ) : (
-              <div className="divide-y" style={{ borderColor: "var(--border-hairline)" }}>
-                {todaySessions.map((sess) => {
-                  const subj = sess.subjectId ? subjectMap.get(sess.subjectId) : null;
-                  const clippedMs =
-                    sess.segments.length > 0
-                      ? sess.segments
-                          .filter((sg) => sg.kind === "study")
-                          .reduce(
-                            (sum, sg) =>
-                              sum +
-                              Math.max(
-                                0,
-                                Math.min(sg.endMs, dayEndMs) - Math.max(sg.startMs, dayStartMs)
-                              ),
-                            0
-                          )
-                      : sess.totalActiveMs;
-                  const displayStart = Math.max(sess.startedAtMs, dayStartMs);
-                  const displayEnd = Math.min(sess.endedAtMs, dayEndMs);
-                  return (
-                    <div
-                      key={sess.id}
-                      onClick={() => onOpenSessionModal(sess)}
-                      className="group py-2.5 px-2 -mx-2 rounded-lg hover:bg-[var(--bg-hover)] transition-colors flex items-center justify-between gap-2 cursor-pointer"
-                    >
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-2">
-                          <span
-                            className="w-2 h-2 rounded-full shrink-0"
-                            style={{ background: subj?.color ?? "var(--text-tertiary)" }}
-                          />
-                          <span className="text-[13px] font-medium truncate">
-                            {subj?.name ?? "Không phân môn"}
-                          </span>
-                          {sess.endReason !== "user_stop" && (
-                            <span
-                              className="text-[10.5px] px-1.5 py-0.5 rounded"
-                              style={{
-                                background: "var(--bg-hover)",
-                                color: "var(--text-tertiary)",
-                              }}
-                            >
-                              {endReasonLabel(sess.endReason)}
-                            </span>
-                          )}
-                        </div>
-                        <div
-                          className="text-[11.5px] font-mono-num mt-0.5 pl-4"
-                          style={{ color: "var(--text-tertiary)" }}
-                        >
-                          {formatTimeHM(displayStart)} – {formatTimeHM(displayEnd)}
-                          {sess.startedAtMs < dayStartMs ? " (qua nửa đêm)" : ""}
-                          {sess.totalPausedMs >= 60_000 &&
-                            ` · nghỉ ${formatDurationCompact(sess.totalPausedMs)}`}
-                        </div>
-                      </div>
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        <span className="font-mono-num text-[13px] font-medium">
-                          {formatDurationCompact(clippedMs)}
-                        </span>
-                        <Pencil
-                          size={12}
-                          className="opacity-0 group-hover:opacity-100 transition-opacity"
-                          style={{ color: "var(--text-tertiary)" }}
-                        />
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
+            <div className="mt-1.5 flex items-baseline gap-2">
+              <span className="text-[20px] font-semibold font-mono-num">
+                {formatDurationCompact(todayStudyQuantizedMs)}
+              </span>
+              {todayTargetPct !== null && (
+                <span
+                  className="text-[12px] font-mono-num"
+                  style={{
+                    color: todayTargetMet ? "var(--accent)" : "var(--text-secondary)",
+                  }}
+                >
+                  {todayTargetPct}% mục tiêu
+                </span>
+              )}
+            </div>
           </div>
 
-          {pinnedCountdowns.length > 0 && (
-            <div className="pt-5 border-t" style={{ borderColor: "var(--border-hairline)" }}>
-              <h2 className="text-[12.5px] font-semibold flex items-center gap-1.5 mb-2.5">
-                <CalendarClock size={13.5} style={{ color: "var(--text-tertiary)" }} />
-                <span>Cột mốc sắp tới</span>
+          <div className="lg:px-6">
+            <div
+              className="text-[11px] uppercase tracking-[0.07em] font-medium"
+              style={{ color: "var(--text-tertiary)" }}
+            >
+              Trung bình / ngày
+            </div>
+            <div className="mt-1.5 flex items-baseline gap-2">
+              <span className="text-[20px] font-semibold font-mono-num">
+                {formatDurationCompact(summary.avgMs)}
+              </span>
+              <span className="text-[12px] font-mono-num" style={{ color: "var(--text-tertiary)" }}>
+                tổng {formatDurationCompact(summary.totalMs)}
+              </span>
+            </div>
+          </div>
+
+          <div className="lg:px-6">
+            <div
+              className="text-[11px] uppercase tracking-[0.07em] font-medium"
+              style={{ color: "var(--text-tertiary)" }}
+            >
+              Ngày cao nhất
+            </div>
+            <div className="mt-1.5 flex items-baseline gap-2">
+              <span className="text-[20px] font-semibold font-mono-num">
+                {summary.bestMs > 0 ? formatDurationCompact(summary.bestMs) : "—"}
+              </span>
+              {summary.bestDate && (
+                <span className="text-[12px] font-mono-num" style={{ color: "var(--text-tertiary)" }}>
+                  {formatDateVietnamese(summary.bestDate, "short")}
+                </span>
+              )}
+            </div>
+          </div>
+
+          <div className="lg:pl-6">
+            <div
+              className="text-[11px] uppercase tracking-[0.07em] font-medium"
+              style={{ color: "var(--text-tertiary)" }}
+            >
+              Đạt mục tiêu
+            </div>
+            <div className="mt-1.5 flex items-baseline gap-2.5">
+              <span className="text-[20px] font-semibold font-mono-num">
+                {summary.metDays}
+                <span className="text-[13.5px] font-normal" style={{ color: "var(--text-tertiary)" }}>
+                  /{summary.totalDays} ngày
+                </span>
+              </span>
+              {summary.streak > 0 && (
+                <span
+                  className="inline-flex items-center gap-1 text-[11.5px] font-mono-num font-medium"
+                  style={{ color: "var(--accent)" }}
+                >
+                  <Flame size={12} /> {summary.streak} ngày
+                </span>
+              )}
+            </div>
+          </div>
+        </div>
+
+        {/* Daily Study Hours Chart */}
+        <section className="flex flex-col gap-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="text-[14px] font-semibold tracking-[-0.005em]">
+                Thống kê số giờ học mỗi ngày
               </h2>
-              <div className="flex flex-col gap-2">
-                {pinnedCountdowns.map((c) => {
-                  const daysLeft = daysUntilISO(c.targetDate, todayDate);
+              <p className="text-[12px]" style={{ color: "var(--text-tertiary)" }}>
+                {formatDateVietnamese(startDate, "short")} – {formatDateVietnamese(endDate, "short")} ·
+                Nhấp vào từng cột để xem hoặc chỉnh sửa phiên học
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                aria-pressed={showMilestoneLines}
+                onClick={() => {
+                  playUiSound("tap");
+                  setShowMilestoneLines((v) => !v);
+                }}
+                className="ax-segment-btn h-7.5 px-2.5 rounded-lg text-[11.5px] flex items-center gap-1.5 cursor-pointer"
+                style={{
+                  background: showMilestoneLines ? "var(--accent-soft)" : "var(--bg-surface)",
+                  color: showMilestoneLines ? "var(--accent)" : "var(--text-secondary)",
+                  border: `1px solid ${showMilestoneLines ? "var(--accent-border)" : "var(--border-hairline)"}`,
+                }}
+                title="Hiện/ẩn các đường mốc mục tiêu trên biểu đồ"
+              >
+                <Target size={12} />
+                <span>Đường mốc</span>
+              </button>
+
+              <div
+                className="inline-flex items-center p-0.5 rounded-lg border"
+                style={{
+                  background: "var(--bg-input)",
+                  borderColor: "var(--border-hairline)",
+                }}
+              >
+                {([7, 14, 30] as StatsRange[]).map((days) => {
+                  const active = rangeDays === days;
                   return (
-                    <div key={c.id} className="flex items-center justify-between gap-2 py-1">
-                      <div className="flex items-center gap-2.5 min-w-0">
+                    <button
+                      key={days}
+                      type="button"
+                      onClick={() => {
+                        playUiSound("tap");
+                        setRangeDays(days);
+                        setOffsetPeriods(0);
+                      }}
+                      className="ax-segment-btn h-6.5 px-2.5 rounded-md text-[11.5px] font-medium cursor-pointer"
+                      style={
+                        active
+                          ? {
+                              background: "var(--nav-active-bg)",
+                              color: "var(--text-primary)",
+                              boxShadow: "var(--nav-active-shadow)",
+                            }
+                          : { color: "var(--text-tertiary)" }
+                      }
+                    >
+                      {days} ngày
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="inline-flex items-center gap-0.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    playUiSound("tap");
+                    setOffsetPeriods((o) => o - 1);
+                  }}
+                  className="w-7.5 h-7.5 rounded-lg ax-btn-subtle flex items-center justify-center cursor-pointer"
+                  aria-label="Kỳ trước"
+                  title="Kỳ trước"
+                >
+                  <ChevronLeft size={14} />
+                </button>
+                {offsetPeriods < 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      playUiSound("tap");
+                      setOffsetPeriods(0);
+                    }}
+                    className="h-7.5 px-2.5 rounded-lg ax-btn-subtle text-[11.5px] cursor-pointer"
+                  >
+                    Hôm nay
+                  </button>
+                )}
+                <button
+                  type="button"
+                  disabled={offsetPeriods >= 0}
+                  onClick={() => {
+                    playUiSound("tap");
+                    setOffsetPeriods((o) => Math.min(0, o + 1));
+                  }}
+                  className="w-7.5 h-7.5 rounded-lg ax-btn-subtle flex items-center justify-center cursor-pointer"
+                  aria-label="Kỳ sau"
+                  title="Kỳ sau"
+                >
+                  <ChevronRight size={14} />
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div className="w-full rounded-2xl p-5 ax-surface relative">
+            {/* Hover Readout Strip */}
+            <div className="flex items-center justify-between gap-4 mb-2 min-h-[20px] text-[12px]">
+              <span className="text-[11.5px]" style={{ color: "var(--text-tertiary)" }}>
+                Đường cong mảnh: trung bình trượt 3 ngày
+              </span>
+              <div className="font-mono-num text-right">
+                {hoveredPoint ? (
+                  <span>
+                    <span style={{ color: "var(--text-secondary)" }}>
+                      {formatDateVietnamese(hoveredPoint.date, "full")}
+                    </span>
+                    {" · "}
+                    <strong style={{ color: hoveredPoint.tierColor }}>
+                      {formatDurationCompact(hoveredPoint.studyMs)}
+                    </strong>
+                    {" · "}
+                    <span style={{ color: "var(--text-primary)" }}>{hoveredPoint.tierName}</span>
+                  </span>
+                ) : (
+                  <span style={{ color: "var(--text-tertiary)" }}>
+                    Rê chuột vào cột để xem chi tiết từng ngày
+                  </span>
+                )}
+              </div>
+            </div>
+
+            <svg viewBox={`0 0 ${chartW} ${chartH}`} className="w-full h-auto overflow-visible">
+              <defs>
+                <linearGradient id="axDailyBarGloss" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stopColor="#ffffff" stopOpacity="0.24" />
+                  <stop offset="45%" stopColor="#ffffff" stopOpacity="0.03" />
+                  <stop offset="100%" stopColor="#000000" stopOpacity="0.14" />
+                </linearGradient>
+              </defs>
+
+              {/* Base Y-Axis Gridlines */}
+              {[0, 0.25, 0.5, 0.75, 1].map((t) => {
+                const y = padT + innerH * (1 - t);
+                const hrs = +(yMaxHours * t).toFixed(1);
+                return (
+                  <g key={t}>
+                    <line
+                      x1={padL}
+                      x2={chartW - padR}
+                      y1={y}
+                      y2={y}
+                      stroke="var(--border-hairline)"
+                      strokeDasharray={t === 0 ? undefined : "2 4"}
+                    />
+                    <text
+                      x={padL - 8}
+                      y={y + 3.5}
+                      textAnchor="end"
+                      fill="var(--text-tertiary)"
+                      fontSize="10"
+                      className="font-mono-num"
+                    >
+                      {hrs}g
+                    </text>
+                  </g>
+                );
+              })}
+
+              {/* Horizontal Milestone Threshold Reference Lines */}
+              {showMilestoneLines &&
+                visibleMilestoneTiers.map((tier) => {
+                  const ratio = (tier.minMinutes * 60_000) / yMaxMs;
+                  if (ratio <= 0 || ratio > 1.01) return null;
+                  const y = padT + innerH * (1 - Math.min(1, ratio));
+                  return (
+                    <g key={tier.id} pointerEvents="none">
+                      <line
+                        x1={padL}
+                        x2={chartW - padR}
+                        y1={y}
+                        y2={y}
+                        stroke={tier.color}
+                        strokeWidth="1.15"
+                        strokeDasharray="4 4"
+                        opacity="0.58"
+                      />
+                      <text
+                        x={chartW - padR + 7}
+                        y={y + 3.5}
+                        fill={tier.color}
+                        fontSize="10"
+                        fontWeight="600"
+                        className="font-mono-num"
+                      >
+                        {formatMinutesCompact(tier.minMinutes)}
+                      </text>
+                    </g>
+                  );
+                })}
+
+              {/* Daily Study Bars */}
+              {dailyPoints.map((pt, idx) => {
+                const step = innerW / Math.max(1, dailyPoints.length);
+                const barW = Math.max(6, Math.min(34, step * 0.56));
+                const x = padL + idx * step + (step - barW) / 2;
+                const h = Math.max(pt.studyMs > 0 ? 4 : 0, (pt.studyMs / yMaxMs) * innerH);
+                const y = padT + innerH - h;
+                const hovered = hoveredIdx === idx;
+                const isToday = pt.date === todayDate;
+                const showTick =
+                  dailyPoints.length <= 14 ||
+                  idx === 0 ||
+                  idx === dailyPoints.length - 1 ||
+                  idx % Math.ceil(dailyPoints.length / 10) === 0;
+
+                return (
+                  <g
+                    key={pt.date}
+                    onMouseEnter={() => setHoveredIdx(idx)}
+                    onMouseLeave={() => setHoveredIdx(null)}
+                    onClick={() => onInspectDate(pt.date)}
+                    className="cursor-pointer"
+                  >
+                    <rect
+                      x={padL + idx * step}
+                      y={padT}
+                      width={step}
+                      height={innerH}
+                      fill={hovered ? "var(--bg-hover)" : "transparent"}
+                      rx={4}
+                    />
+                    {hovered && (
+                      <line
+                        x1={padL + idx * step + step / 2}
+                        x2={padL + idx * step + step / 2}
+                        y1={padT}
+                        y2={padT + innerH}
+                        stroke="var(--border-subtle)"
+                        strokeDasharray="2 3"
+                        pointerEvents="none"
+                      />
+                    )}
+                    <rect
+                      x={x}
+                      y={y}
+                      width={barW}
+                      height={h}
+                      rx={3.5}
+                      fill={pt.studyMs > 0 ? pt.tierColor : "var(--border-subtle)"}
+                      opacity={hoveredIdx === null || hovered ? (isToday ? 1 : 0.92) : 0.34}
+                    />
+                    {pt.studyMs > 0 && (
+                      <rect
+                        x={x}
+                        y={y}
+                        width={barW}
+                        height={h}
+                        rx={3.5}
+                        fill="url(#axDailyBarGloss)"
+                        pointerEvents="none"
+                        opacity={hoveredIdx === null || hovered ? 1 : 0.3}
+                      />
+                    )}
+                    {isToday && pt.studyMs > 0 && (
+                      <rect
+                        x={x}
+                        y={y}
+                        width={barW}
+                        height={h}
+                        rx={3.5}
+                        fill="none"
+                        stroke="var(--accent-strong)"
+                        strokeWidth="1.2"
+                        pointerEvents="none"
+                      />
+                    )}
+                    {showTick && (
+                      <text
+                        x={padL + idx * step + step / 2}
+                        y={chartH - 7}
+                        textAnchor="middle"
+                        fill={
+                          hovered || isToday ? "var(--text-primary)" : "var(--text-tertiary)"
+                        }
+                        fontWeight={isToday ? "600" : "400"}
+                        fontSize="10"
+                        className="font-mono-num"
+                      >
+                        {dailyPoints.length <= 7
+                          ? `${formatDateVietnamese(pt.date, "weekday")} ${pt.date.slice(8)}`
+                          : formatDateVietnamese(pt.date, "short")}
+                      </text>
+                    )}
+                  </g>
+                );
+              })}
+
+              {/* Moving Average Curve */}
+              {avgSmoothPath && (
+                <path
+                  d={avgSmoothPath}
+                  fill="none"
+                  stroke="var(--chart-trend)"
+                  strokeWidth="1.75"
+                  strokeLinecap="round"
+                  strokeOpacity="0.82"
+                  pointerEvents="none"
+                />
+              )}
+              {hoveredIdx !== null && avgPoints[hoveredIdx] && (
+                <circle
+                  cx={avgPoints[hoveredIdx].x}
+                  cy={avgPoints[hoveredIdx].y}
+                  r={3.5}
+                  fill="var(--accent)"
+                  stroke="var(--bg-surface)"
+                  strokeWidth="1.8"
+                  pointerEvents="none"
+                />
+              )}
+            </svg>
+          </div>
+        </section>
+
+        {/* Bottom 2-Column Editorial Detail: Daily Hours Log + Today's Sessions & Active Milestones */}
+        <section className="grid grid-cols-1 lg:grid-cols-12 gap-8 xl:gap-10">
+          {/* Left 7 cols: Per-Day Breakdown */}
+          <div className="lg:col-span-7 flex flex-col">
+            <div className="flex items-center justify-between mb-3">
+              <h2 className="text-[13px] font-semibold tracking-[0.01em]">
+                Chi tiết từng ngày
+              </h2>
+              <span className="text-[11.5px] font-mono-num" style={{ color: "var(--text-tertiary)" }}>
+                {reversedDays.length} ngày
+              </span>
+            </div>
+
+            <div
+              className="divide-y max-h-[380px] overflow-y-auto pr-1"
+              style={{ borderColor: "var(--border-hairline)" }}
+            >
+              {reversedDays.map((day) => {
+                const pct = Math.min(100, (day.studyMs / (topTierMinutes * 60_000)) * 100);
+                const dayLabel =
+                  day.date === todayDate
+                    ? "Hôm nay"
+                    : day.date === yesterdayISO
+                      ? "Hôm qua"
+                      : `${formatDateVietnamese(day.date, "weekday")}, ${formatDateVietnamese(day.date, "short")}`;
+                return (
+                  <button
+                    key={day.date}
+                    type="button"
+                    onClick={() => onInspectDate(day.date)}
+                    className="w-full py-2.5 px-2.5 -mx-0 rounded-lg hover:bg-[var(--bg-hover)] transition-colors flex items-center gap-4 text-left cursor-pointer"
+                  >
+                    <span
+                      className="w-[96px] shrink-0 text-[12.5px] font-medium"
+                      style={{
+                        color:
+                          day.date === todayDate ? "var(--accent)" : "var(--text-primary)",
+                      }}
+                    >
+                      {dayLabel}
+                    </span>
+
+                    <div
+                      className="flex-1 h-[5px] rounded-full overflow-hidden"
+                      style={{ background: "var(--bg-hover)" }}
+                    >
+                      <div
+                        className="h-full rounded-full transition-all duration-300"
+                        style={{
+                          width: `${day.studyMs > 0 ? Math.max(2, pct) : 0}%`,
+                          background: day.tierColor,
+                        }}
+                      />
+                    </div>
+
+                    <span
+                      className="w-[74px] text-right font-mono-num text-[13px] font-medium shrink-0"
+                      style={{
+                        color:
+                          day.studyMs > 0 ? "var(--text-primary)" : "var(--text-tertiary)",
+                      }}
+                    >
+                      {day.studyMs > 0 ? formatDurationCompact(day.studyMs) : "0p"}
+                    </span>
+
+                    <span
+                      className="w-[116px] shrink-0 inline-flex items-center justify-end gap-1.5 text-[11.5px] truncate"
+                      style={{ color: "var(--text-secondary)" }}
+                    >
+                      <span
+                        className="w-1.5 h-1.5 rounded-full shrink-0"
+                        style={{ background: day.tierColor }}
+                      />
+                      <span className="truncate">{day.tierName}</span>
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Right 5 cols: Today's Sessions + Active Goal Milestones Reference */}
+          <div
+            className="lg:col-span-5 lg:pl-8 lg:border-l flex flex-col gap-6"
+            style={{ borderColor: "var(--border-hairline)" }}
+          >
+            {/* Today's Recorded Sessions */}
+            <div>
+              <div className="flex items-center justify-between mb-3">
+                <h2 className="text-[13px] font-semibold tracking-[0.01em] flex items-center gap-2">
+                  <span>Phiên học hôm nay</span>
+                  <span
+                    className="font-mono-num text-[11.5px] font-normal px-1.5 py-0.5 rounded-md"
+                    style={{ background: "var(--bg-hover)", color: "var(--text-secondary)" }}
+                  >
+                    {todaySessions.length}
+                  </span>
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => onOpenSessionModal(null)}
+                  className="text-[12px] ax-btn-ghost px-2 py-1 rounded-md flex items-center gap-1 cursor-pointer"
+                >
+                  <Plus size={13} /> Bổ sung
+                </button>
+              </div>
+
+              {todaySessions.length === 0 ? (
+                <div className="py-5 text-[12.5px]" style={{ color: "var(--text-tertiary)" }}>
+                  Chưa có phiên học nào kết thúc trong hôm nay.
+                </div>
+              ) : (
+                <div className="divide-y" style={{ borderColor: "var(--border-hairline)" }}>
+                  {todaySessions.map((sess) => {
+                    const clippedMs =
+                      sess.segments.length > 0
+                        ? sess.segments
+                            .filter((sg) => sg.kind === "study")
+                            .reduce(
+                              (sum, sg) =>
+                                sum +
+                                Math.max(
+                                  0,
+                                  Math.min(sg.endMs, dayEndMs) - Math.max(sg.startMs, dayStartMs)
+                                ),
+                              0
+                            )
+                        : sess.totalActiveMs;
+                    const displayStart = Math.max(sess.startedAtMs, dayStartMs);
+                    const displayEnd = Math.min(sess.endedAtMs, dayEndMs);
+                    return (
+                      <div
+                        key={sess.id}
+                        onClick={() => onOpenSessionModal(sess)}
+                        className="group py-2.5 px-2 -mx-2 rounded-lg hover:bg-[var(--bg-hover)] transition-colors flex items-center justify-between gap-2 cursor-pointer"
+                      >
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2">
+                            <span
+                              className="w-1.5 h-1.5 rounded-full shrink-0"
+                              style={{ background: "var(--accent)" }}
+                            />
+                            <span className="text-[12.5px] font-mono-num font-medium">
+                              {formatTimeHM(displayStart)} – {formatTimeHM(displayEnd)}
+                            </span>
+                            {sess.endReason !== "user_stop" && (
+                              <span
+                                className="text-[10.5px] px-1.5 py-0.5 rounded"
+                                style={{
+                                  background: "var(--bg-hover)",
+                                  color: "var(--text-tertiary)",
+                                }}
+                              >
+                                {endReasonLabel(sess.endReason)}
+                              </span>
+                            )}
+                          </div>
+                          {(sess.startedAtMs < dayStartMs || sess.totalPausedMs >= 60_000) && (
+                            <div
+                              className="text-[11px] font-mono-num mt-0.5 pl-3.5"
+                              style={{ color: "var(--text-tertiary)" }}
+                            >
+                              {sess.startedAtMs < dayStartMs ? "Qua nửa đêm" : ""}
+                              {sess.startedAtMs < dayStartMs && sess.totalPausedMs >= 60_000
+                                ? " · "
+                                : ""}
+                              {sess.totalPausedMs >= 60_000
+                                ? `nghỉ ${formatDurationCompact(sess.totalPausedMs)}`
+                                : ""}
+                            </div>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <span className="font-mono-num text-[13px] font-medium">
+                            {formatDurationCompact(clippedMs)}
+                          </span>
+                          <Pencil
+                            size={12}
+                            className="opacity-0 group-hover:opacity-100 transition-opacity"
+                            style={{ color: "var(--text-tertiary)" }}
+                          />
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            {/* Active Goal Milestones Reference Table */}
+            <div className="pt-5 border-t" style={{ borderColor: "var(--border-hairline)" }}>
+              <div className="flex items-center justify-between mb-3">
+                <h2 className="text-[13px] font-semibold tracking-[0.01em] truncate">
+                  Mốc mục tiêu · {activeStandardName}
+                </h2>
+                <button
+                  type="button"
+                  onClick={onOpenMilestones}
+                  className="text-[12px] ax-btn-ghost px-2 py-1 rounded-md flex items-center gap-1 shrink-0 cursor-pointer"
+                >
+                  <SlidersHorizontal size={12} /> Chỉnh sửa
+                </button>
+              </div>
+
+              <div className="flex flex-col gap-1.5">
+                {activeTiers.map((tier, idx) => {
+                  const nextTier = activeTiers[idx + 1];
+                  const reached = todayStudyQuantizedMs >= tier.minMinutes * 60_000;
+                  const isCurrent = tier.name === todayTierName;
+                  const rangeText =
+                    idx === 0 && nextTier
+                      ? `Dưới ${formatMinutesCompact(nextTier.minMinutes)}`
+                      : `Từ ${formatMinutesCompact(tier.minMinutes)}`;
+                  return (
+                    <div
+                      key={tier.id}
+                      className="px-3 py-2 rounded-xl flex items-center justify-between gap-2 transition-colors"
+                      style={{
+                        background: isCurrent ? `${tier.color}18` : "var(--bg-surface)",
+                        border: `1px solid ${
+                          isCurrent ? `${tier.color}55` : "var(--border-hairline)"
+                        }`,
+                      }}
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
                         <span
-                          className="w-1.5 h-4 rounded-full shrink-0"
+                          className="w-2 h-2 rounded-full shrink-0"
                           style={{
-                            background: c.color,
-                            boxShadow: `0 0 8px ${c.color}66`,
+                            background: tier.color,
+                            boxShadow: isCurrent ? `0 0 8px ${tier.color}` : "none",
                           }}
                         />
-                        <span className="text-[13px] truncate">{c.title}</span>
+                        <span
+                          className="text-[12.5px] truncate"
+                          style={{
+                            fontWeight: isCurrent ? 600 : 500,
+                            color: reached ? "var(--text-primary)" : "var(--text-secondary)",
+                          }}
+                        >
+                          {tier.name}
+                        </span>
                       </div>
-                      <span
-                        className="font-mono-num text-[12px] font-semibold shrink-0"
-                        style={{
-                          color: daysLeft <= 7 ? "var(--accent)" : "var(--text-secondary)",
-                        }}
-                      >
-                        {daysLeft === 0 ? "Hôm nay" : `Còn ${daysLeft} ngày`}
-                      </span>
+
+                      <div className="flex items-center gap-2 shrink-0">
+                        <span
+                          className="font-mono-num text-[12px]"
+                          style={{ color: "var(--text-tertiary)" }}
+                        >
+                          {rangeText}
+                        </span>
+                        {reached && tier.minMinutes > 0 && (
+                          <Check size={12.5} style={{ color: tier.color }} />
+                        )}
+                      </div>
                     </div>
                   );
                 })}
               </div>
             </div>
-          )}
-        </div>
-      </section>
+          </div>
+        </section>
+      </div>
     );
   }
 );
 
 // ============================================================================
-// MAIN DASHBOARD VIEW
+// MAIN STREAMLINED WORKSPACE: STUDY TIMER + MILESTONES + DAILY HOURS
 // ============================================================================
 export const DashboardView: React.FC = React.memo(() => {
-  const { dashboard, setDashboard, subjects, settings, updateSettings, refreshAll } = useAppData();
+  const { dashboard, settings, updateSettings, dataVersion } = useAppData();
   const { timer } = useTimer();
-  const { focusMode, setFocusMode, notify, setActiveTab, quickAddFocusTrigger } = useUiShell();
+  const { focusMode, setFocusMode, setMilestonesOpen, notify } = useUiShell();
 
   const live = useLiveClock(timer);
-  const [selectedSubjectId, setSelectedSubjectId] = useState<string | null>(null);
-  const [subjectPickerOpen, setSubjectPickerOpen] = useState(false);
   const [editingSession, setEditingSession] = useState<StudySession | null>(null);
   const [sessionModalOpen, setSessionModalOpen] = useState(false);
-  const [lastSavedSession, setLastSavedSession] = useState<StudySession | null>(null);
-  const [liveNote, setLiveNote] = useState("");
-  const [hoveredSparkIdx, setHoveredSparkIdx] = useState<number | null>(null);
+  const [inspectDate, setInspectDate] = useState<string | null>(null);
   const [timerBusy, setTimerBusy] = useState(false);
-
-  const subjectDropdownRef = useRef<HTMLDivElement | null>(null);
-  const noteDebounceRef = useRef<number | null>(null);
-
-  useEffect(() => {
-    if (timer?.status !== "idle" && timer?.subjectId !== undefined) {
-      setSelectedSubjectId(timer.subjectId);
-    } else if (selectedSubjectId === null && settings.defaultSubjectId) {
-      setSelectedSubjectId(settings.defaultSubjectId);
-    }
-  }, [timer?.status, timer?.subjectId, settings.defaultSubjectId, selectedSubjectId]);
-
-  useEffect(() => {
-    if (timer?.status === "idle") {
-      setLiveNote("");
-    } else if (timer?.note !== undefined && document.activeElement?.id !== "axiom-live-note") {
-      setLiveNote(timer.note);
-    }
-  }, [timer?.status, timer?.sessionId, timer?.note]);
-
-  const handleLiveNoteChange = (val: string) => {
-    setLiveNote(val);
-    if (noteDebounceRef.current) window.clearTimeout(noteDebounceRef.current);
-    noteDebounceRef.current = window.setTimeout(() => {
-      api.timerUpdateNote(val).catch(() => {});
-    }, 350);
-  };
-
-  useEffect(() => {
-    if (!subjectPickerOpen) return;
-    const onDocClick = (e: MouseEvent) => {
-      if (subjectDropdownRef.current && !subjectDropdownRef.current.contains(e.target as Node)) {
-        setSubjectPickerOpen(false);
-      }
-    };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setSubjectPickerOpen(false);
-    };
-    document.addEventListener("mousedown", onDocClick);
-    window.addEventListener("keydown", onKey);
-    return () => {
-      document.removeEventListener("mousedown", onDocClick);
-      window.removeEventListener("keydown", onKey);
-    };
-  }, [subjectPickerOpen]);
-
-  const activeSubjects = useMemo(() => subjects.filter((s) => !s.archived), [subjects]);
-  const subjectMap = useMemo(() => new Map(subjects.map((s) => [s.id, s])), [subjects]);
 
   const liveEval = useMemo(() => {
     const base = dashboard?.todayEval;
@@ -592,14 +930,6 @@ export const DashboardView: React.FC = React.memo(() => {
     let idx = 0;
     for (let i = 0; i < tiers.length; i++) {
       if (minsExact >= tiers[i].minMinutes) idx = i;
-    }
-    const minQ = dashboard?.activeStandard.minQualityForTopTier;
-    let qualityBlocked = false;
-    if (minQ && idx === tiers.length - 1 && tiers.length > 1) {
-      if ((base.qualityRating ?? 0) < minQ) {
-        idx -= 1;
-        qualityBlocked = true;
-      }
     }
     const cur = tiers[idx] ?? tiers[0];
     const next = tiers[idx + 1] ?? null;
@@ -617,11 +947,9 @@ export const DashboardView: React.FC = React.memo(() => {
       remainingToNextMs: remainingMs,
       progressRatio: ratio,
       maxMin,
-      qualityConditionBlocked: qualityBlocked,
     };
   }, [dashboard, live.todayStudyMs]);
 
-  // Subtle architectural vernier graduations (MUST stay above any early return per Rules of Hooks!)
   const maxMinForVernier = liveEval?.maxMin ?? 480;
   const vernierTicks = useMemo(() => {
     const maxHrs = Math.min(24, Math.max(4, Math.round(maxMinForVernier / 60)));
@@ -629,88 +957,17 @@ export const DashboardView: React.FC = React.memo(() => {
     return Array.from({ length: count + 1 }, (_, i) => (i / count) * 100);
   }, [maxMinForVernier]);
 
-  const handleOpenPlanner = useCallback(() => setActiveTab("planner"), [setActiveTab]);
-
-  const handleQuickAddTask = useCallback(
-    async (
-      title: string,
-      subjectId: string | null,
-      priority: number,
-      scheduledDate: string,
-      estimatedMinutes: number | null,
-      recurrence: string
-    ) => {
-      try {
-        await api.saveTask({
-          title,
-          subjectId,
-          priority,
-          scheduledDate,
-          estimatedMinutes,
-          recurrence,
-        });
-      } catch (err) {
-        notify(String(err), "error");
-      }
-    },
-    [notify]
-  );
-
-  const handleToggleTask = useCallback(
-    async (taskId: string) => {
-      playUiSound("check");
-      let completing = false;
-      setDashboard((prev) =>
-        prev
-          ? {
-              ...prev,
-              todayTasks: prev.todayTasks.map((t) => {
-                if (t.id !== taskId) return t;
-                if (t.status !== "done") completing = true;
-                return { ...t, status: t.status === "done" ? "todo" : "done" };
-              }),
-            }
-          : prev
-      );
-      if (completing) {
-        summonAzureDragon({
-          skill: Math.random() < 0.5 ? "dimension_slash" : "thunder_judgment",
-          energized: true,
-          withSound: false,
-        });
-      }
-      try {
-        await api.toggleTaskComplete(taskId);
-      } catch (err) {
-        await refreshAll();
-        notify(String(err), "error");
-      }
-    },
-    [setDashboard, refreshAll, notify]
-  );
-
-  const isIdle = !timer || timer.status === "idle";
-
-  const handleStartForTask = useCallback(
-    async (taskId: string, subjId: string | null) => {
-      try {
-        if (!isIdle) {
-          await api.timerUpdateContext(subjId ?? selectedSubjectId, taskId);
-          notify("Đã gắn nhiệm vụ vào phiên đang chạy", "accent");
-        } else {
-          playUiSound("start");
-          await api.timerStart(subjId ?? selectedSubjectId, taskId);
-        }
-      } catch (err) {
-        notify(String(err), "error");
-      }
-    },
-    [isIdle, selectedSubjectId, notify]
-  );
-
   const handleOpenSessionModal = useCallback((sess: StudySession | null) => {
     setEditingSession(sess);
     setSessionModalOpen(true);
+  }, []);
+
+  const handleOpenMilestones = useCallback(() => {
+    setMilestonesOpen(true);
+  }, [setMilestonesOpen]);
+
+  const handleInspectDate = useCallback((date: string) => {
+    setInspectDate(date);
   }, []);
 
   if (!dashboard || !timer || !liveEval) {
@@ -724,14 +981,16 @@ export const DashboardView: React.FC = React.memo(() => {
     );
   }
 
+  const isIdle = timer.status === "idle";
   const isRunning = timer.status === "running";
   const isPaused = timer.status === "paused";
   const clockMode = settings.heroClockMode;
   const heroMs = clockMode === "session" && !isIdle ? live.sessionStudyMs : live.todayStudyMs;
-  const currentSubj = selectedSubjectId ? subjectMap.get(selectedSubjectId) ?? null : null;
-  const activeTask = timer.taskId
-    ? dashboard.todayTasks.find((t) => t.id === timer.taskId) ?? null
-    : null;
+
+  // Quantize to 15s buckets while running so the Daily Hours chart stays fresh without 1Hz SVG churn
+  const todayStudyQuantizedMs = isRunning
+    ? Math.floor(live.todayStudyMs / 15_000) * 15_000
+    : live.todayStudyMs;
 
   const runTimerAction = async (sound: "start" | "pause" | "stop", fn: () => Promise<void>) => {
     if (timerBusy) return;
@@ -748,7 +1007,7 @@ export const DashboardView: React.FC = React.memo(() => {
 
   const handleStart = () =>
     runTimerAction("start", async () => {
-      await api.timerStart(selectedSubjectId, null);
+      await api.timerStart(null, null);
     });
 
   const handlePause = () =>
@@ -765,63 +1024,18 @@ export const DashboardView: React.FC = React.memo(() => {
     runTimerAction("stop", async () => {
       const [saved] = await api.timerStop(null, null);
       if (saved) {
-        setLastSavedSession(saved);
         if (saved.totalActiveMs >= 60_000) {
           summonAzureDragon({ skill: "pearl_convergence", energized: true, withSound: false });
         }
+        notify(`Đã lưu phiên học ${formatDurationCompact(saved.totalActiveMs)}`, "accent", {
+          label: "Hoàn tác",
+          onClick: async () => {
+            await api.deleteSession(saved.id);
+            notify("Đã hoàn tác phiên học vừa lưu");
+          },
+        });
       }
     });
-
-  const handleSelectSubject = async (sid: string | null) => {
-    setSelectedSubjectId(sid);
-    setSubjectPickerOpen(false);
-    if (!isIdle) {
-      try {
-        await api.timerUpdateContext(sid, null);
-      } catch (err) {
-        notify(String(err), "error");
-      }
-    }
-  };
-
-  // Instant 0ms optimistic focus quality rating
-  const handleRateQuality = async (q: number) => {
-    playUiSound("tap");
-    const clearing = dashboard.dailyRecord.qualityRating === q;
-    const nextRating = clearing ? null : q;
-    setDashboard((prev) =>
-      prev
-        ? {
-            ...prev,
-            dailyRecord: { ...prev.dailyRecord, qualityRating: nextRating },
-            todayEval: { ...prev.todayEval, qualityRating: nextRating },
-          }
-        : prev
-    );
-    try {
-      await api.saveDailyRecord({
-        date: timer.todayDate,
-        qualityRating: nextRating,
-        clearQualityRating: clearing,
-      });
-    } catch (err) {
-      await refreshAll();
-      notify(String(err), "error");
-    }
-  };
-
-  const handleQuickAddRest = async (deltaMin: number) => {
-    playUiSound("tap");
-    try {
-      await api.saveDailyRecord({
-        date: timer.todayDate,
-        restMinutesManual: (dashboard.dailyRecord.restMinutesManual ?? 0) + deltaMin,
-      });
-      notify(`+${deltaMin}p nghỉ ngơi`);
-    } catch (err) {
-      notify(String(err), "error");
-    }
-  };
 
   const toggleHeroClockMode = () => {
     playUiSound("tap");
@@ -831,29 +1045,13 @@ export const DashboardView: React.FC = React.memo(() => {
     });
   };
 
-  const spark7 = dashboard.recent7Days.map((pt, idx) =>
-    idx === dashboard.recent7Days.length - 1
-      ? {
-          ...pt,
-          studyMs: live.todayStudyMs,
-          tierColor: liveEval.currentTierColor,
-          tierName: liveEval.currentTierName,
-        }
-      : pt
-  );
-  const sparkMaxMs = Math.max(
-    ...spark7.map((d) => d.studyMs),
-    (liveEval.targetMinMinutes ?? 240) * 60_000,
-    3_600_000
-  );
-
   return (
     <div
       className="h-full overflow-y-auto"
       style={{ backgroundImage: "var(--bg-canvas-glow)" }}
     >
       <div
-        className={`max-w-[1320px] mx-auto px-8 xl:px-10 transition-all duration-300 flex flex-col ${
+        className={`max-w-[1260px] mx-auto px-8 xl:px-10 transition-all duration-300 flex flex-col ${
           focusMode ? "min-h-full justify-center py-10" : "py-6 gap-7"
         }`}
       >
@@ -922,10 +1120,10 @@ export const DashboardView: React.FC = React.memo(() => {
         )}
 
         {/* ================================================================
-            HERO CHRONOGRAPH STAGE
+            HERO CHRONOGRAPH STAGE & TODAY'S GOAL MILESTONE GAUGE
             ================================================================ */}
         <section
-          className={`relative ${focusMode ? "py-4" : "pt-2 pb-7 border-b"}`}
+          className={`relative ${focusMode ? "py-4" : "pt-2 pb-8 border-b"}`}
           style={{ borderColor: "var(--border-hairline)" }}
         >
           {/* Ambient water-light wash ONLY while studying */}
@@ -950,91 +1148,28 @@ export const DashboardView: React.FC = React.memo(() => {
               <span style={{ color: "var(--text-tertiary)" }}>·</span>
               <button
                 type="button"
-                onClick={() => setActiveTab("standards")}
-                className="inline-flex items-center gap-1 hover:text-[var(--text-primary)] transition-colors cursor-pointer"
-                title="Đổi bộ tiêu chuẩn giai đoạn"
+                onClick={handleOpenMilestones}
+                className="inline-flex items-center gap-1.5 hover:text-[var(--text-primary)] transition-colors cursor-pointer"
+                title="Đổi hoặc chỉnh sửa các mốc mục tiêu"
               >
+                <Target size={12.5} style={{ color: "var(--accent)" }} />
                 <span>{liveEval.standardName}</span>
-                <ArrowUpRight size={12.5} style={{ color: "var(--text-tertiary)" }} />
               </button>
             </div>
 
-            <div className="flex items-center gap-2">
-              <div className="relative" ref={subjectDropdownRef}>
-                <button
-                  type="button"
-                  aria-expanded={subjectPickerOpen}
-                  onClick={() => setSubjectPickerOpen((o) => !o)}
-                  className="h-8 px-3 rounded-full ax-btn-subtle flex items-center gap-2 text-[12.5px] cursor-pointer"
-                >
-                  <span
-                    className="w-2 h-2 rounded-full shrink-0"
-                    style={{
-                      background: currentSubj?.color ?? "var(--text-tertiary)",
-                      boxShadow: currentSubj ? `0 0 8px ${currentSubj.color}88` : "none",
-                    }}
-                  />
-                  <span className="max-w-[200px] truncate">
-                    {currentSubj ? currentSubj.name : "Chọn môn học"}
-                  </span>
-                  <ChevronDown size={13} style={{ color: "var(--text-tertiary)" }} />
-                </button>
-
-                {subjectPickerOpen && (
-                  <div className="ax-popover absolute right-0 mt-2 w-[240px] rounded-xl p-1.5 z-30 animate-axiom-in">
-                    <button
-                      type="button"
-                      onClick={() => handleSelectSubject(null)}
-                      className="w-full h-8 px-2.5 rounded-lg ax-btn-ghost flex items-center justify-between text-[12.5px] cursor-pointer"
-                    >
-                      <span className="flex items-center gap-2">
-                        <span
-                          className="w-2 h-2 rounded-full"
-                          style={{ background: "var(--text-tertiary)" }}
-                        />
-                        Không phân môn
-                      </span>
-                      {selectedSubjectId === null && (
-                        <Check size={13} style={{ color: "var(--accent)" }} />
-                      )}
-                    </button>
-                    {activeSubjects.map((s) => (
-                      <button
-                        key={s.id}
-                        type="button"
-                        onClick={() => handleSelectSubject(s.id)}
-                        className="w-full h-8 px-2.5 rounded-lg ax-btn-ghost flex items-center justify-between text-[12.5px] cursor-pointer"
-                      >
-                        <span className="flex items-center gap-2 min-w-0">
-                          <span
-                            className="w-2 h-2 rounded-full shrink-0"
-                            style={{ background: s.color }}
-                          />
-                          <span className="truncate">{s.name}</span>
-                        </span>
-                        {selectedSubjectId === s.id && (
-                          <Check size={13} style={{ color: "var(--accent)" }} />
-                        )}
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </div>
-
-              <button
-                type="button"
-                aria-pressed={focusMode}
-                onClick={() => setFocusMode((f) => !f)}
-                className="h-8 w-8 rounded-full ax-btn-subtle flex items-center justify-center cursor-pointer"
-                title={
-                  focusMode
-                    ? "Thoát chế độ tập trung tối giản (Z / Esc)"
-                    : "Chế độ tập trung tối giản (Z)"
-                }
-              >
-                {focusMode ? <Minimize2 size={13.5} /> : <Maximize2 size={13.5} />}
-              </button>
-            </div>
+            <button
+              type="button"
+              aria-pressed={focusMode}
+              onClick={() => setFocusMode((f) => !f)}
+              className="h-8 w-8 rounded-full ax-btn-subtle flex items-center justify-center cursor-pointer"
+              title={
+                focusMode
+                  ? "Thoát chế độ tập trung tối giản (Z / Esc)"
+                  : "Chế độ chỉ hiện đồng hồ (Z)"
+              }
+            >
+              {focusMode ? <Minimize2 size={13.5} /> : <Maximize2 size={13.5} />}
+            </button>
           </div>
 
           {/* Centerpiece Rolling Horological Chronograph */}
@@ -1057,7 +1192,7 @@ export const DashboardView: React.FC = React.memo(() => {
                 }}
               >
                 {isRunning
-                  ? "Đang tập trung"
+                  ? "Đang học"
                   : isPaused
                     ? "Đang tạm dừng"
                     : "Tổng thời gian học hôm nay"}
@@ -1090,37 +1225,8 @@ export const DashboardView: React.FC = React.memo(() => {
               title={!isIdle ? "Nhấp để hoán đổi Tổng hôm nay / Phiên hiện tại" : undefined}
             />
 
-            {activeTask && (
-              <div
-                className="mt-3 px-3 py-1 rounded-full text-[12px] inline-flex items-center gap-1.5"
-                style={{
-                  background: "var(--bg-hover)",
-                  border: "1px solid var(--border-hairline)",
-                  color: "var(--text-secondary)",
-                }}
-              >
-                <Sparkles size={11.5} style={{ color: "var(--accent)" }} />
-                <span className="truncate max-w-[380px]">{activeTask.title}</span>
-              </div>
-            )}
-
-            {!isIdle && (
-              <input
-                id="axiom-live-note"
-                type="text"
-                value={liveNote}
-                onChange={(e) => handleLiveNoteChange(e.target.value)}
-                onBlur={() => api.timerUpdateNote(liveNote).catch(() => {})}
-                placeholder="Ghi mục tiêu hoặc ý chính phiên này…"
-                className="mt-3 w-full max-w-[380px] text-center bg-transparent border-0 border-b border-transparent focus:border-[var(--accent-border)] outline-none text-[12.5px] py-1 transition-colors"
-                style={{
-                  color: liveNote ? "var(--text-secondary)" : "var(--text-tertiary)",
-                }}
-              />
-            )}
-
             {/* Weighted Machined Primary Actuator Bar */}
-            <div className="mt-6 flex items-center justify-center gap-3">
+            <div className="mt-7 flex items-center justify-center gap-3">
               {isIdle && (
                 <>
                   <button
@@ -1196,7 +1302,7 @@ export const DashboardView: React.FC = React.memo(() => {
             </div>
           </div>
 
-          {/* Calibrated Vernier Tier Gauge */}
+          {/* Calibrated Vernier Milestone Gauge */}
           <div className="mt-8 max-w-[880px] mx-auto">
             <div className="flex items-baseline justify-between gap-4 mb-3 text-[12.5px]">
               <div className="flex items-center gap-2">
@@ -1217,12 +1323,8 @@ export const DashboardView: React.FC = React.memo(() => {
                   />
                   {liveEval.currentTierName}
                 </span>
-                {liveEval.qualityConditionBlocked && (
-                  <span className="text-[11.5px]" style={{ color: "var(--accent)" }}>
-                    Cần chất lượng ≥ {dashboard.activeStandard.minQualityForTopTier}/5
-                  </span>
-                )}
               </div>
+
               <div
                 className="font-mono-num text-[12px]"
                 style={{ color: "var(--text-secondary)" }}
@@ -1245,13 +1347,13 @@ export const DashboardView: React.FC = React.memo(() => {
                   </>
                 ) : (
                   <span style={{ color: liveEval.currentTierColor, fontWeight: 500 }}>
-                    Đã đạt mức cao nhất giai đoạn
+                    Đã đạt mốc mục tiêu cao nhất
                   </span>
                 )}
               </div>
             </div>
 
-            <div className="relative pt-1.5 pb-6">
+            <div className="relative pt-1.5 pb-7">
               <div
                 className="relative h-[4px] w-full rounded-full overflow-visible"
                 style={{
@@ -1297,7 +1399,11 @@ export const DashboardView: React.FC = React.memo(() => {
                 const pct = Math.min(100, (tier.minMinutes / liveEval.maxMin) * 100);
                 const reached = live.todayStudyMs >= tier.minMinutes * 60_000;
                 const alignClass =
-                  pct <= 2 ? "translate-x-0" : pct >= 96 ? "-translate-x-full" : "-translate-x-1/2";
+                  pct <= 2
+                    ? "translate-x-0"
+                    : pct >= 96
+                      ? "-translate-x-full"
+                      : "-translate-x-1/2";
                 return (
                   <div
                     key={tier.id}
@@ -1314,7 +1420,7 @@ export const DashboardView: React.FC = React.memo(() => {
                       className="mt-1 text-[10.5px] font-mono-num whitespace-nowrap"
                       style={{
                         color: reached ? "var(--text-primary)" : "var(--text-tertiary)",
-                        fontWeight: reached ? 500 : 400,
+                        fontWeight: reached ? 600 : 400,
                       }}
                     >
                       {tier.minMinutes === 0 ? "0g" : formatMinutesCompact(tier.minMinutes)}
@@ -1324,176 +1430,24 @@ export const DashboardView: React.FC = React.memo(() => {
               })}
             </div>
           </div>
-
-          {/* 4-Column Borderless Hairline Metrics Ribbon */}
-          {!focusMode && (
-            <div
-              className="mt-4 pt-5 border-t grid grid-cols-2 lg:grid-cols-4 gap-5 lg:gap-0 lg:divide-x"
-              style={{ borderColor: "var(--border-hairline)" }}
-            >
-              <div className="lg:pr-6">
-                <div
-                  className="text-[11px] uppercase tracking-[0.07em] font-medium"
-                  style={{ color: "var(--text-tertiary)" }}
-                >
-                  Hoàn thành mục tiêu
-                </div>
-                <div className="mt-1.5 flex items-baseline gap-2">
-                  <span className="text-[19px] font-semibold font-mono-num">
-                    {liveEval.targetMinMinutes
-                      ? `${Math.min(
-                          999,
-                          Math.round(
-                            (live.todayStudyMs / (liveEval.targetMinMinutes * 60_000)) * 100
-                          )
-                        )}%`
-                      : "—"}
-                  </span>
-                  <span className="text-[12px]" style={{ color: "var(--text-secondary)" }}>
-                    {liveEval.targetMinMinutes
-                      ? `ngưỡng ${formatMinutesCompact(liveEval.targetMinMinutes)}`
-                      : "chưa đặt ngưỡng"}
-                  </span>
-                </div>
-              </div>
-
-              <div className="lg:px-6">
-                <div
-                  className="text-[11px] uppercase tracking-[0.07em] font-medium"
-                  style={{ color: "var(--text-tertiary)" }}
-                >
-                  Chất lượng tập trung
-                </div>
-                <div className="mt-1.5 flex items-center gap-1.5">
-                  {[1, 2, 3, 4, 5].map((q) => {
-                    const active = (dashboard.dailyRecord.qualityRating ?? 0) >= q;
-                    return (
-                      <button
-                        key={q}
-                        type="button"
-                        aria-pressed={dashboard.dailyRecord.qualityRating === q}
-                        onClick={() => handleRateQuality(q)}
-                        className="ax-segment-btn w-6.5 h-6.5 rounded-md text-[11.5px] font-mono-num flex items-center justify-center cursor-pointer"
-                        style={{
-                          background: active ? "var(--accent-soft)" : "var(--bg-hover)",
-                          color: active ? "var(--accent)" : "var(--text-tertiary)",
-                          border: `1px solid ${active ? "var(--accent-border)" : "transparent"}`,
-                          boxShadow: active ? "var(--bevel-top)" : "none",
-                        }}
-                        title={`Tự đánh giá chất lượng hôm nay: ${q}/5`}
-                      >
-                        {q}
-                      </button>
-                    );
-                  })}
-                  <span
-                    className="ml-0.5 text-[11.5px]"
-                    style={{ color: "var(--text-tertiary)" }}
-                  >
-                    /5
-                  </span>
-                </div>
-              </div>
-
-              <div className="lg:px-6">
-                <div className="flex items-center justify-between">
-                  <span
-                    className="text-[11px] uppercase tracking-[0.07em] font-medium"
-                    style={{ color: "var(--text-tertiary)" }}
-                  >
-                    Quỹ nghỉ ngơi
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => handleQuickAddRest(15)}
-                    className="text-[11px] ax-btn-ghost px-1.5 py-0.5 rounded font-mono-num cursor-pointer"
-                    title="Ghi nhanh +15 phút nghỉ ngơi"
-                  >
-                    +15p
-                  </button>
-                </div>
-                <div className="mt-1.5 flex items-baseline gap-2">
-                  <span className="text-[19px] font-semibold font-mono-num">
-                    {formatDurationCompact(live.todayRestMs)}
-                  </span>
-                  {dashboard.activeStandard.dailyRestTargetMinutes ? (
-                    <span className="text-[12px]" style={{ color: "var(--text-tertiary)" }}>
-                      / {formatMinutesCompact(dashboard.activeStandard.dailyRestTargetMinutes)}
-                    </span>
-                  ) : null}
-                </div>
-              </div>
-
-              <div className="lg:pl-6 relative">
-                <div className="flex items-center justify-between">
-                  <span
-                    className="text-[11px] uppercase tracking-[0.07em] font-medium"
-                    style={{ color: "var(--text-tertiary)" }}
-                  >
-                    Nhịp 7 ngày
-                  </span>
-                  {hoveredSparkIdx !== null && spark7[hoveredSparkIdx] && (
-                    <span
-                      className="text-[11px] font-mono-num"
-                      style={{ color: "var(--text-primary)" }}
-                    >
-                      {formatDateVietnamese(spark7[hoveredSparkIdx].date, "short")} ·{" "}
-                      {formatDurationCompact(spark7[hoveredSparkIdx].studyMs)}
-                    </span>
-                  )}
-                </div>
-                <div className="mt-2 h-[30px] flex items-end gap-1.5">
-                  {spark7.map((d, idx) => {
-                    const hPct =
-                      d.studyMs > 0 ? Math.max(16, (d.studyMs / sparkMaxMs) * 100) : 10;
-                    const isToday = idx === spark7.length - 1;
-                    const isHov = hoveredSparkIdx === idx;
-                    return (
-                      <div
-                        key={d.date}
-                        className="flex-1 h-full flex flex-col justify-end items-center cursor-pointer"
-                        onMouseEnter={() => setHoveredSparkIdx(idx)}
-                        onMouseLeave={() => setHoveredSparkIdx(null)}
-                        onClick={() => setActiveTab("analytics")}
-                      >
-                        <div
-                          className="w-full rounded-[3px] transition-all duration-150"
-                          style={{
-                            height: `${hPct}%`,
-                            background: d.studyMs > 0 ? d.tierColor : "var(--border-subtle)",
-                            opacity:
-                              hoveredSparkIdx === null || isHov ? (isToday ? 1 : 0.85) : 0.32,
-                            boxShadow:
-                              isHov && d.studyMs > 0 ? `0 0 10px ${d.tierColor}66` : "none",
-                          }}
-                        />
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-            </div>
-          )}
         </section>
 
-        {/* Isolated lower workspace (immune to 1Hz clock ticks!) */}
+        {/* Daily Study Hours Statistics & Milestones Breakdown */}
         {!focusMode && (
-          <DashboardLowerWorkspace
-            todayDate={timer.todayDate}
-            todayTasks={dashboard.todayTasks}
+          <DailyHoursSection
+            todayDate={timer.todayDate || todayISO()}
+            todayStudyQuantizedMs={todayStudyQuantizedMs}
+            todayTierName={liveEval.currentTierName}
+            todayTierColor={liveEval.currentTierColor}
+            todayTargetMet={liveEval.isTargetMet}
+            targetMinMinutes={liveEval.targetMinMinutes}
+            activeStandardName={dashboard.activeStandard.name}
+            activeTiers={dashboard.activeStandard.tiers}
             todaySessions={dashboard.todaySessions}
-            pinnedCountdowns={dashboard.pinnedCountdowns}
-            activeTaskId={timer.taskId}
-            isIdle={isIdle}
-            selectedSubjectId={selectedSubjectId}
-            subjects={subjects}
-            subjectMap={subjectMap}
-            quickAddFocusTrigger={quickAddFocusTrigger}
-            onOpenPlanner={handleOpenPlanner}
-            onQuickAddTask={handleQuickAddTask}
-            onToggleTask={handleToggleTask}
-            onStartForTask={handleStartForTask}
+            dataVersion={dataVersion}
+            onInspectDate={handleInspectDate}
             onOpenSessionModal={handleOpenSessionModal}
+            onOpenMilestones={handleOpenMilestones}
           />
         )}
       </div>
@@ -1505,9 +1459,9 @@ export const DashboardView: React.FC = React.memo(() => {
         onClose={() => setSessionModalOpen(false)}
       />
 
-      <SessionToastCapsule
-        session={lastSavedSession}
-        onDismiss={() => setLastSavedSession(null)}
+      <DayInspectorDrawer
+        date={inspectDate}
+        onClose={() => setInspectDate(null)}
       />
     </div>
   );

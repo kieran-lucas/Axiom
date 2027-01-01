@@ -15,8 +15,6 @@ import type {
   AppSettings,
   DashboardBundle,
   EvaluationStandard,
-  NavTab,
-  Subject,
   TimerSnapshot,
 } from "@/types/axiom";
 
@@ -31,14 +29,6 @@ interface ToastMessage {
   tone: "neutral" | "accent" | "error";
   action?: ToastAction;
 }
-
-const TAB_ORDER: Record<NavTab, number> = {
-  dashboard: 0,
-  planner: 1,
-  analytics: 2,
-  standards: 3,
-  settings: 4,
-};
 
 // ============================================================================
 // ISOLATED TOAST CHANNEL (Zero provider/view re-renders when toasts appear/fade)
@@ -133,7 +123,7 @@ const ToastHost: React.FC = React.memo(() => {
 });
 
 // ============================================================================
-// SPLIT MEMOIZED CONTEXT SLICES (Prevents 5s heartbeat / modal / tab cascade)
+// SPLIT MEMOIZED CONTEXT SLICES (Prevents 5s heartbeat / modal cascade)
 // ============================================================================
 
 export interface TimerContextValue {
@@ -142,8 +132,6 @@ export interface TimerContextValue {
 
 export interface AppDataContextValue {
   dashboard: DashboardBundle | null;
-  setDashboard: React.Dispatch<React.SetStateAction<DashboardBundle | null>>;
-  subjects: Subject[];
   standards: EvaluationStandard[];
   settings: AppSettings;
   resolvedTheme: "dark" | "light";
@@ -154,21 +142,12 @@ export interface AppDataContextValue {
 }
 
 export interface UiShellContextValue {
-  activeTab: NavTab;
-  tabDirection: -1 | 0 | 1;
-  setActiveTab: (tab: NavTab) => void;
   focusMode: boolean;
   setFocusMode: React.Dispatch<React.SetStateAction<boolean>>;
   fullscreen: boolean;
   toggleFullscreen: () => Promise<void>;
-  commandOpen: boolean;
-  setCommandOpen: React.Dispatch<React.SetStateAction<boolean>>;
-  shortcutsOpen: boolean;
-  setShortcutsOpen: React.Dispatch<React.SetStateAction<boolean>>;
-  subjectModalOpen: boolean;
-  setSubjectModalOpen: React.Dispatch<React.SetStateAction<boolean>>;
-  quickAddFocusTrigger: number;
-  triggerQuickAddTask: () => void;
+  milestonesOpen: boolean;
+  setMilestonesOpen: React.Dispatch<React.SetStateAction<boolean>>;
   notify: (text: string, tone?: "neutral" | "accent" | "error", action?: ToastAction) => void;
 }
 
@@ -195,30 +174,21 @@ const AppDataContext = createContext<AppDataContextValue | null>(null);
 const UiShellContext = createContext<UiShellContextValue | null>(null);
 
 export const AxiomProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [activeTab, setActiveTabRaw] = useState<NavTab>("dashboard");
-  const [tabDirection, setTabDirection] = useState<-1 | 0 | 1>(0);
-  const activeTabRef = useRef<NavTab>("dashboard");
-
   const [focusMode, setFocusMode] = useState(false);
   const [fullscreen, setFullscreen] = useState(false);
+  const [milestonesOpen, setMilestonesOpen] = useState(false);
   const [dashboard, setDashboard] = useState<DashboardBundle | null>(null);
   const [timer, setTimer] = useState<TimerSnapshot | null>(null);
-  const [subjects, setSubjects] = useState<Subject[]>([]);
   const [standards, setStandards] = useState<EvaluationStandard[]>([]);
   const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
   const [dataVersion, setDataVersion] = useState(0);
   const [loading, setLoading] = useState(true);
-  const [commandOpen, setCommandOpen] = useState(false);
-  const [shortcutsOpen, setShortcutsOpen] = useState(false);
-  const [subjectModalOpen, setSubjectModalOpen] = useState(false);
-  const [quickAddFocusTrigger, setQuickAddFocusTrigger] = useState(0);
   const [systemDark, setSystemDark] = useState(() =>
     typeof window !== "undefined"
       ? window.matchMedia("(prefers-color-scheme: dark)").matches
       : false
   );
 
-  // Coalescing guard for rapid bursts of `axiom://data-changed` + manual `refreshAll`
   const refreshInFlightRef = useRef(false);
   const refreshQueuedRef = useRef(false);
 
@@ -228,18 +198,6 @@ export const AxiomProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     },
     []
   );
-
-  const setActiveTab = useCallback((nextTab: NavTab) => {
-    const prev = activeTabRef.current;
-    if (prev === nextTab) return;
-    const dir: -1 | 0 | 1 = TAB_ORDER[nextTab] > TAB_ORDER[prev] ? 1 : -1;
-    activeTabRef.current = nextTab;
-    setTabDirection(dir);
-    setActiveTabRaw(nextTab);
-    if (nextTab !== "dashboard") {
-      setFocusMode(false);
-    }
-  }, []);
 
   const toggleFullscreen = useCallback(async () => {
     try {
@@ -261,15 +219,13 @@ export const AxiomProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }
     refreshInFlightRef.current = true;
     try {
-      const [bundle, subjs, stds, cfg] = await Promise.all([
+      const [bundle, stds, cfg] = await Promise.all([
         api.getDashboardBundle(),
-        api.listSubjects(true),
         api.listStandards(),
         api.getSettings(),
       ]);
       setDashboard(bundle);
       setTimer(bundle.timer);
-      setSubjects(subjs);
       setStandards(stds);
       setSettings(cfg);
       setDataVersion((v) => v + 1);
@@ -288,7 +244,6 @@ export const AxiomProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   useEffect(() => {
     installAaaInteractions();
     refreshAll();
-    // Sync initial fullscreen state
     getCurrentWindow()
       .isFullscreen()
       .then(setFullscreen)
@@ -305,11 +260,9 @@ export const AxiomProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     let debounceId: number | null = null;
 
     (async () => {
-      // Timer-only updates NEVER mutate `AppDataContext.dashboard` — zero cascade re-renders!
       unlistenTimer = await listen<TimerSnapshot>("axiom://timer-updated", (event) => {
         setTimer(event.payload);
       });
-      // Coalesce bursty `data-changed` broadcasts within a single micro-window
       unlistenData = await listen<number>("axiom://data-changed", () => {
         if (debounceId !== null) window.clearTimeout(debounceId);
         debounceId = window.setTimeout(() => {
@@ -349,15 +302,7 @@ export const AxiomProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     return warnings;
   }, []);
 
-  const triggerQuickAddTask = useCallback(() => {
-    setFocusMode(false);
-    if (activeTabRef.current !== "dashboard" && activeTabRef.current !== "planner") {
-      setActiveTab("dashboard");
-    }
-    setQuickAddFocusTrigger((c) => c + 1);
-  }, [setActiveTab]);
-
-  // Global in-app keyboard-first workflow
+  // Focused keyboard-first controls (Space timer, Z zen mode, F11 fullscreen, Ctrl+Shift+M mini)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
@@ -373,50 +318,13 @@ export const AxiomProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         void toggleFullscreen();
         return;
       }
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
-        e.preventDefault();
-        setCommandOpen((o) => !o);
-        return;
-      }
       if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === "m") {
         e.preventDefault();
         api.toggleMiniWindow().catch(() => {});
         return;
       }
-      if (e.altKey && !e.ctrlKey && !e.shiftKey) {
-        if (e.key === "1") {
-          e.preventDefault();
-          playUiSound("tap");
-          setActiveTab("dashboard");
-          return;
-        }
-        if (e.key === "2") {
-          e.preventDefault();
-          playUiSound("tap");
-          setActiveTab("planner");
-          return;
-        }
-        if (e.key === "3") {
-          e.preventDefault();
-          playUiSound("tap");
-          setActiveTab("analytics");
-          return;
-        }
-        if (e.key === "4") {
-          e.preventDefault();
-          playUiSound("tap");
-          setActiveTab("standards");
-          return;
-        }
-        if (e.key === ",") {
-          e.preventDefault();
-          playUiSound("tap");
-          setActiveTab("settings");
-          return;
-        }
-      }
       if (e.key === "Escape") {
-        if (commandOpen || shortcutsOpen || subjectModalOpen) return;
+        if (milestonesOpen) return;
         if (focusMode) {
           e.preventDefault();
           setFocusMode(false);
@@ -428,7 +336,7 @@ export const AxiomProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           return;
         }
       }
-      if (inEditable || commandOpen || shortcutsOpen || subjectModalOpen) return;
+      if (inEditable || milestonesOpen) return;
 
       if (e.code === "Space" && !e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey) {
         if (target?.tagName === "BUTTON") return;
@@ -436,42 +344,20 @@ export const AxiomProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         api.timerToggle().catch((err) => emitToast(String(err), "error"));
         return;
       }
-      if (e.key.toLowerCase() === "n" && !e.ctrlKey && !e.altKey && !e.metaKey) {
-        e.preventDefault();
-        triggerQuickAddTask();
-        return;
-      }
       if (e.key.toLowerCase() === "z" && !e.ctrlKey && !e.altKey && !e.metaKey) {
         e.preventDefault();
-        setActiveTab("dashboard");
         setFocusMode((f) => !f);
-        return;
-      }
-      if (e.key === "?" && !e.ctrlKey && !e.altKey && !e.metaKey) {
-        e.preventDefault();
-        setShortcutsOpen((o) => !o);
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [
-    commandOpen,
-    shortcutsOpen,
-    subjectModalOpen,
-    focusMode,
-    fullscreen,
-    toggleFullscreen,
-    triggerQuickAddTask,
-    setActiveTab,
-  ]);
+  }, [milestonesOpen, focusMode, fullscreen, toggleFullscreen]);
 
   const timerValue = useMemo<TimerContextValue>(() => ({ timer }), [timer]);
 
   const appDataValue = useMemo<AppDataContextValue>(
     () => ({
       dashboard,
-      setDashboard,
-      subjects,
       standards,
       settings,
       resolvedTheme,
@@ -480,42 +366,20 @@ export const AxiomProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       refreshAll,
       updateSettings,
     }),
-    [dashboard, subjects, standards, settings, resolvedTheme, dataVersion, loading, refreshAll, updateSettings]
+    [dashboard, standards, settings, resolvedTheme, dataVersion, loading, refreshAll, updateSettings]
   );
 
   const uiShellValue = useMemo<UiShellContextValue>(
     () => ({
-      activeTab,
-      tabDirection,
-      setActiveTab,
       focusMode,
       setFocusMode,
       fullscreen,
       toggleFullscreen,
-      commandOpen,
-      setCommandOpen,
-      shortcutsOpen,
-      setShortcutsOpen,
-      subjectModalOpen,
-      setSubjectModalOpen,
-      quickAddFocusTrigger,
-      triggerQuickAddTask,
+      milestonesOpen,
+      setMilestonesOpen,
       notify,
     }),
-    [
-      activeTab,
-      tabDirection,
-      setActiveTab,
-      focusMode,
-      fullscreen,
-      toggleFullscreen,
-      commandOpen,
-      shortcutsOpen,
-      subjectModalOpen,
-      quickAddFocusTrigger,
-      triggerQuickAddTask,
-      notify,
-    ]
+    [focusMode, fullscreen, toggleFullscreen, milestonesOpen, notify]
   );
 
   return (
@@ -546,12 +410,4 @@ export function useUiShell(): UiShellContextValue {
   const ctx = useContext(UiShellContext);
   if (!ctx) throw new Error("useUiShell must be used inside AxiomProvider");
   return ctx;
-}
-
-/** Backwards-compatible unified hook for components consuming all 3 slices. */
-export function useAxiom() {
-  const timerSlice = useTimer();
-  const dataSlice = useAppData();
-  const uiSlice = useUiShell();
-  return { ...dataSlice, ...uiSlice, ...timerSlice };
 }

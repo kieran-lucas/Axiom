@@ -14,13 +14,12 @@ import { api } from "@/lib/api";
 import { useLiveClock } from "@/hooks/useLiveClock";
 import { installAaaInteractions, playUiSound, setUiSoundEnabled } from "@/lib/aaaFx";
 import { formatClockHMS } from "@/lib/format";
-import type { DashboardBundle, Subject, TimerSnapshot } from "@/types/axiom";
+import type { DashboardBundle, TimerSnapshot } from "@/types/axiom";
 
 const MiniHudApp: React.FC = () => {
   const [bundle, setBundle] = useState<DashboardBundle | null>(null);
   const [timer, setTimer] = useState<TimerSnapshot | null>(null);
-  const [subjects, setSubjects] = useState<Subject[]>([]);
-  const [theme, setTheme] = useState<"dark" | "light">("dark");
+  const [theme, setTheme] = useState<"dark" | "light">("light");
   const [showToday, setShowToday] = useState(false);
   const live = useLiveClock(timer);
 
@@ -30,14 +29,9 @@ const MiniHudApp: React.FC = () => {
 
   const load = useCallback(async () => {
     try {
-      const [b, subjs, cfg] = await Promise.all([
-        api.getDashboardBundle(),
-        api.listSubjects(true),
-        api.getSettings(),
-      ]);
+      const [b, cfg] = await Promise.all([api.getDashboardBundle(), api.getSettings()]);
       setBundle(b);
       setTimer(b.timer);
-      setSubjects(subjs);
       const sysDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
       const resolved = cfg.theme === "system" ? (sysDark ? "dark" : "light") : cfg.theme;
       setTheme(resolved);
@@ -69,13 +63,20 @@ const MiniHudApp: React.FC = () => {
   const isRunning = timer?.status === "running";
   const isPaused = timer?.status === "paused";
   const isIdle = !timer || timer.status === "idle";
-  const subject = subjects.find((s) => s.id === timer?.subjectId);
   const displayMs = isIdle || showToday ? live.todayStudyMs : live.sessionStudyMs;
   const clock = formatClockHMS(displayMs);
 
-  const maxMin = bundle?.todayEval.tiers[bundle.todayEval.tiers.length - 1]?.minMinutes ?? 480;
-  const progressPct = Math.min(100, (live.todayStudyMs / Math.max(1, maxMin * 60_000)) * 100);
-  const tierColor = bundle?.todayEval.currentTierColor ?? "var(--accent)";
+  const tiers = bundle?.todayEval.tiers ?? [];
+  const minsExact = live.todayStudyMs / 60_000;
+  let tierIdx = 0;
+  for (let i = 0; i < tiers.length; i++) {
+    if (minsExact >= tiers[i].minMinutes) tierIdx = i;
+  }
+  const activeTier = tiers[tierIdx];
+  const maxMin = Math.max(tiers[tiers.length - 1]?.minMinutes ?? 480, 60);
+  const progressPct = Math.min(100, (live.todayStudyMs / (maxMin * 60_000)) * 100);
+  const tierColor = activeTier?.color ?? bundle?.todayEval.currentTierColor ?? "var(--accent)";
+  const tierName = activeTier?.name ?? bundle?.todayEval.currentTierName ?? "";
 
   return (
     <div className="w-full h-full p-1.5 flex items-center justify-center">
@@ -115,32 +116,29 @@ const MiniHudApp: React.FC = () => {
               onDoubleClick={() => api.showMainWindow().catch(() => {})}
               className="font-clock text-[19.5px] font-semibold leading-none tracking-[-0.02em] bg-transparent border-0 p-0 text-left cursor-pointer"
               style={{ color: "var(--text-primary)" }}
-              title={!isIdle ? "Nhấp để đổi Phiên này / Tổng hôm nay · Nhấp đúp mở Axiom" : "Nhấp đúp để mở Axiom"}
+              title={
+                !isIdle
+                  ? "Nhấp để đổi Phiên này / Tổng hôm nay · Nhấp đúp mở Axiom"
+                  : "Nhấp đúp để mở Axiom"
+              }
             >
               {clock.full}
             </button>
             <div
               data-tauri-drag-region
-              className="text-[10.5px] truncate mt-1 flex items-center gap-1"
+              className="text-[10.5px] truncate mt-1 flex items-center gap-1.5"
               style={{ color: "var(--text-secondary)" }}
             >
-              {subject && (
-                <span
-                  data-tauri-drag-region
-                  className="w-1.5 h-1.5 rounded-full shrink-0"
-                  style={{ background: subject.color }}
-                />
-              )}
               <span data-tauri-drag-region className="truncate">
                 {showToday && !isIdle
                   ? "Tổng hôm nay"
-                  : subject
-                    ? subject.name
-                    : isIdle
-                      ? "Hôm nay · Sẵn sàng"
-                      : isRunning
-                        ? "Đang học"
-                        : "Tạm dừng"}
+                  : isIdle
+                    ? tierName || "Hôm nay · Sẵn sàng"
+                    : isRunning
+                      ? tierName
+                        ? `Đang học · ${tierName}`
+                        : "Đang học"
+                      : "Tạm dừng"}
               </span>
             </div>
           </div>

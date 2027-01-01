@@ -5,7 +5,7 @@ import {
   Square,
   Copy,
   X,
-  Search,
+  Target,
   PictureInPicture2,
   Sun,
   Moon,
@@ -16,10 +16,7 @@ import {
 } from "lucide-react";
 import { api } from "@/lib/api";
 import { useAppData, useTimer, useUiShell } from "@/context/AxiomContext";
-import { useLiveClock } from "@/hooks/useLiveClock";
 import { DRAGON_SKILLS, summonAzureDragon, type DragonSkillId } from "@/components/AzureDragonPet";
-import { formatClockHMS } from "@/lib/format";
-import type { TimerSnapshot } from "@/types/axiom";
 
 export const AxiomMark: React.FC<{ size?: number; active?: boolean }> = React.memo(
   ({ size = 18, active = false }) => (
@@ -46,37 +43,10 @@ export const AxiomMark: React.FC<{ size?: number; active?: boolean }> = React.me
   )
 );
 
-/** Isolated 1Hz pill in Titlebar when studying on a non-Dashboard tab (zero Titlebar re-render!) */
-const TitlebarLivePill: React.FC<{ timer: TimerSnapshot; onReturn: () => void }> = React.memo(
-  ({ timer, onReturn }) => {
-    const live = useLiveClock(timer);
-    const isRunning = timer.status === "running";
-    return (
-      <button
-        type="button"
-        onClick={onReturn}
-        className="h-[24px] px-2.5 rounded-full flex items-center gap-1.5 text-[11px] font-mono-num cursor-pointer transition-all hover:brightness-110 active:scale-95"
-        style={{
-          background: isRunning ? "var(--accent-soft)" : "var(--bg-hover)",
-          border: `1px solid ${isRunning ? "var(--accent-border)" : "var(--border-hairline)"}`,
-          color: isRunning ? "var(--accent)" : "var(--text-secondary)",
-        }}
-        title="Quay lại bộ đếm thời gian trên Hôm nay"
-      >
-        <span
-          className={`w-1.5 h-1.5 rounded-full shrink-0 ${isRunning ? "animate-axiom-breathe" : ""}`}
-          style={{ background: isRunning ? "var(--accent)" : "var(--text-tertiary)" }}
-        />
-        <span>{formatClockHMS(live.sessionStudyMs).full}</span>
-      </button>
-    );
-  }
-);
-
 export const Titlebar: React.FC = React.memo(() => {
   const { dashboard, settings, resolvedTheme, updateSettings } = useAppData();
   const { timer } = useTimer();
-  const { activeTab, setActiveTab, setCommandOpen, fullscreen, toggleFullscreen } = useUiShell();
+  const { milestonesOpen, setMilestonesOpen, fullscreen, toggleFullscreen } = useUiShell();
   const [maximized, setMaximized] = useState(true);
   const [skillMenuOpen, setSkillMenuOpen] = useState(false);
   const skillMenuRef = useRef<HTMLDivElement | null>(null);
@@ -121,19 +91,18 @@ export const Titlebar: React.FC = React.memo(() => {
 
   const appWin = getCurrentWindow();
   const isRunning = timer?.status === "running";
-  const isStudying = timer && timer.status !== "idle";
 
   return (
     <header
       data-tauri-drag-region
-      className="h-[40px] shrink-0 grid grid-cols-[1fr_auto_1fr] items-center px-3 select-none border-b"
+      className="h-[40px] shrink-0 flex items-center justify-between px-3 select-none border-b"
       style={{
         background: "var(--bg-sidebar)",
         borderColor: "var(--border-hairline)",
         boxShadow: "var(--bevel-top)",
       }}
     >
-      {/* Left: Brand, Active Phase Whisper & Off-Tab Live Pill */}
+      {/* Left: Brand & Active Goal Standard Pill */}
       <div data-tauri-drag-region className="flex items-center gap-2.5 min-w-0">
         <div data-tauri-drag-region className="flex items-center gap-2 pl-1">
           <AxiomMark size={17.5} active={isRunning} />
@@ -146,13 +115,15 @@ export const Titlebar: React.FC = React.memo(() => {
           </span>
         </div>
         {dashboard?.activeStandard && (
-          <span
-            data-tauri-drag-region
-            className="hidden sm:inline-flex items-center gap-1.5 text-[11.5px] pl-2.5 border-l truncate max-w-[220px]"
+          <button
+            type="button"
+            onClick={() => setMilestonesOpen(true)}
+            className="hidden sm:inline-flex items-center gap-1.5 text-[11.5px] pl-2.5 pr-2 py-1 rounded-md border-l truncate max-w-[240px] hover:bg-[var(--bg-hover)] transition-colors cursor-pointer"
             style={{
               color: "var(--text-secondary)",
               borderColor: "var(--border-hairline)",
             }}
+            title="Chỉnh sửa hoặc đổi các mốc mục tiêu"
           >
             <span
               className={`w-1.5 h-1.5 rounded-full shrink-0 ${isRunning ? "animate-axiom-breathe" : ""}`}
@@ -161,33 +132,27 @@ export const Titlebar: React.FC = React.memo(() => {
               }}
             />
             <span className="truncate">{dashboard.activeStandard.name}</span>
-          </span>
-        )}
-        {isStudying && activeTab !== "dashboard" && (
-          <TitlebarLivePill timer={timer} onReturn={() => setActiveTab("dashboard")} />
+          </button>
         )}
       </div>
 
-      {/* Center: Recessed Raycast-style Quick Command Trigger */}
-      <button
-        type="button"
-        onClick={() => setCommandOpen(true)}
-        className="h-[26px] px-3 rounded-lg flex items-center gap-2 text-[11.5px] transition-all cursor-pointer hover:border-[var(--border-subtle)] active:scale-[0.985]"
-        style={{
-          background: "var(--bg-input)",
-          color: "var(--text-tertiary)",
-          border: "1px solid var(--border-hairline)",
-          boxShadow: "inset 0 1px 2px rgba(10, 40, 80, 0.1)",
-        }}
-        title="Mở bảng lệnh nhanh (Ctrl+K)"
-      >
-        <Search size={12} />
-        <span className="hidden md:inline">Lệnh nhanh, chuyển mục, thêm việc…</span>
-        <span className="ax-kbd ml-2">Ctrl K</span>
-      </button>
-
-      {/* Right: Dragon Skills + Theme + Mini HUD + Fullscreen (F11) + Native Window Controls */}
+      {/* Right: Milestones + Dragon Skills + Theme + Mini HUD + Fullscreen + Window Controls */}
       <div className="flex items-center justify-end gap-0.5">
+        <button
+          type="button"
+          onClick={() => setMilestonesOpen(true)}
+          className="h-[27px] px-2.5 rounded-md ax-btn-ghost flex items-center gap-1.5 text-[11.5px] cursor-pointer"
+          style={
+            milestonesOpen
+              ? { color: "var(--accent)", background: "var(--accent-soft)" }
+              : undefined
+          }
+          title="Quản lý các mốc mục tiêu học tập"
+        >
+          <Target size={13} style={{ color: "var(--accent)" }} />
+          <span className="hidden md:inline">Mốc mục tiêu</span>
+        </button>
+
         {(settings.dragonCompanionEnabled ?? true) && (
           <div className="relative" ref={skillMenuRef}>
             <button

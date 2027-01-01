@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { X, Trash2 } from "lucide-react";
 import { api } from "@/lib/api";
-import { useAppData, useUiShell } from "@/context/AxiomContext";
+import { useUiShell } from "@/context/AxiomContext";
 import { toLocalISO } from "@/lib/format";
 import type { StudySession } from "@/types/axiom";
 
@@ -26,14 +26,10 @@ export const SessionEditModal: React.FC<SessionEditModalProps> = ({
   onClose,
   onSaved,
 }) => {
-  const { subjects } = useAppData();
   const { notify } = useUiShell();
   const [startStr, setStartStr] = useState("");
   const [endStr, setEndStr] = useState("");
   const [pausedMins, setPausedMins] = useState("0");
-  const [subjectId, setSubjectId] = useState<string>("");
-  const [quality, setQuality] = useState<number | null>(null);
-  const [note, setNote] = useState("");
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
@@ -42,9 +38,6 @@ export const SessionEditModal: React.FC<SessionEditModalProps> = ({
       setStartStr(toDatetimeLocalValue(session.startedAtMs));
       setEndStr(toDatetimeLocalValue(session.endedAtMs));
       setPausedMins(String(Math.round(session.totalPausedMs / 60_000)));
-      setSubjectId(session.subjectId ?? "");
-      setQuality(session.qualityRating);
-      setNote(session.note ?? "");
     } else {
       const now = new Date();
       const dateStr = defaultDate ?? toLocalISO(now);
@@ -54,9 +47,6 @@ export const SessionEditModal: React.FC<SessionEditModalProps> = ({
       setStartStr(toDatetimeLocalValue(startDt.getTime()));
       setEndStr(toDatetimeLocalValue(endDt.getTime()));
       setPausedMins("0");
-      setSubjectId("");
-      setQuality(null);
-      setNote("");
     }
   }, [open, session, defaultDate]);
 
@@ -86,13 +76,13 @@ export const SessionEditModal: React.FC<SessionEditModalProps> = ({
     try {
       await api.saveSession({
         id: session?.id ?? null,
-        subjectId: subjectId || null,
+        subjectId: session?.subjectId ?? null,
         taskId: session?.taskId ?? null,
         startedAtMs: sMs,
         endedAtMs: eMs,
         totalPausedMs: Math.max(0, Math.round(Number(pausedMins) || 0)) * 60_000,
-        qualityRating: quality,
-        note: note.trim(),
+        qualityRating: session?.qualityRating ?? null,
+        note: session?.note ?? "",
       });
       onSaved?.();
       onClose();
@@ -138,12 +128,12 @@ export const SessionEditModal: React.FC<SessionEditModalProps> = ({
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center p-4"
-      style={{ background: "rgba(0,0,0,0.56)", backdropFilter: "blur(4px)" }}
+      style={{ background: "rgba(6, 16, 30, 0.56)", backdropFilter: "blur(4px)" }}
       onClick={onClose}
     >
       <form
         onSubmit={handleSubmit}
-        className="w-full max-w-[464px] rounded-2xl overflow-hidden animate-axiom-in ax-glass"
+        className="w-full max-w-[430px] rounded-2xl overflow-hidden animate-axiom-in ax-glass"
         onClick={(e) => e.stopPropagation()}
       >
         <div
@@ -190,73 +180,16 @@ export const SessionEditModal: React.FC<SessionEditModalProps> = ({
             </label>
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
-            <label className="flex flex-col gap-1.5">
-              <span className="text-[11.5px]" style={{ color: "var(--text-secondary)" }}>
-                Môn học / Dự án
-              </span>
-              <select
-                value={subjectId}
-                onChange={(e) => setSubjectId(e.target.value)}
-                className="ax-input h-9 px-2.5 text-[12.5px]"
-              >
-                <option value="">Không phân môn</option>
-                {subjects
-                  .filter((s) => !s.archived || s.id === subjectId)
-                  .map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.name}
-                    </option>
-                  ))}
-              </select>
-            </label>
-            <label className="flex flex-col gap-1.5">
-              <span className="text-[11.5px]" style={{ color: "var(--text-secondary)" }}>
-                Thời gian tạm nghỉ (phút)
-              </span>
-              <input
-                type="number"
-                min="0"
-                value={pausedMins}
-                onChange={(e) => setPausedMins(e.target.value)}
-                className="ax-input h-9 px-2.5 text-[12.5px] font-mono-num"
-              />
-            </label>
-          </div>
-
-          <div className="flex flex-col gap-1.5">
-            <span className="text-[11.5px]" style={{ color: "var(--text-secondary)" }}>
-              Chất lượng tập trung phiên này (tùy chọn)
-            </span>
-            <div className="flex items-center gap-1.5">
-              {[1, 2, 3, 4, 5].map((n) => (
-                <button
-                  key={n}
-                  type="button"
-                  onClick={() => setQuality(quality === n ? null : n)}
-                  className="h-8 w-10 rounded-md text-[12.5px] font-mono-num transition-colors cursor-pointer"
-                  style={{
-                    background: quality === n ? "var(--accent-soft)" : "var(--bg-input)",
-                    color: quality === n ? "var(--accent)" : "var(--text-secondary)",
-                    border: `1px solid ${quality === n ? "var(--accent-border)" : "var(--border-hairline)"}`,
-                  }}
-                >
-                  {n}
-                </button>
-              ))}
-            </div>
-          </div>
-
           <label className="flex flex-col gap-1.5">
             <span className="text-[11.5px]" style={{ color: "var(--text-secondary)" }}>
-              Ghi chú phiên học
+              Thời gian tạm dừng trong phiên (phút)
             </span>
-            <textarea
-              rows={2}
-              value={note}
-              onChange={(e) => setNote(e.target.value)}
-              placeholder="Nội dung đã học hoặc điểm cần lưu ý…"
-              className="ax-input p-2.5 text-[12.5px] resize-none"
+            <input
+              type="number"
+              min="0"
+              value={pausedMins}
+              onChange={(e) => setPausedMins(e.target.value)}
+              className="ax-input h-9 px-2.5 text-[12.5px] font-mono-num"
             />
           </label>
         </div>
