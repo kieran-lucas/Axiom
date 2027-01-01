@@ -36,6 +36,7 @@ import { parseSmartTaskInput } from "@/lib/smartParse";
 import { ChronoDigits } from "@/components/ChronoDigits";
 import { SessionEditModal } from "@/components/SessionEditModal";
 import { SessionToastCapsule } from "@/components/SessionToastCapsule";
+import { summonAzureDragon } from "@/components/AzureDragonPet";
 import type { Countdown, StudySession, Subject, Task } from "@/types/axiom";
 
 // ============================================================================
@@ -658,16 +659,26 @@ export const DashboardView: React.FC = React.memo(() => {
   const handleToggleTask = useCallback(
     async (taskId: string) => {
       playUiSound("check");
+      let completing = false;
       setDashboard((prev) =>
         prev
           ? {
               ...prev,
-              todayTasks: prev.todayTasks.map((t) =>
-                t.id === taskId ? { ...t, status: t.status === "done" ? "todo" : "done" } : t
-              ),
+              todayTasks: prev.todayTasks.map((t) => {
+                if (t.id !== taskId) return t;
+                if (t.status !== "done") completing = true;
+                return { ...t, status: t.status === "done" ? "todo" : "done" };
+              }),
             }
           : prev
       );
+      if (completing) {
+        summonAzureDragon({
+          skill: Math.random() < 0.5 ? "blossom" : "lightning",
+          energized: true,
+          withSound: false,
+        });
+      }
       try {
         await api.toggleTaskComplete(taskId);
       } catch (err) {
@@ -755,6 +766,9 @@ export const DashboardView: React.FC = React.memo(() => {
       const [saved] = await api.timerStop(null, null);
       if (saved) {
         setLastSavedSession(saved);
+        if (saved.totalActiveMs >= 60_000) {
+          summonAzureDragon({ skill: "vortex", energized: true, withSound: false });
+        }
       }
     });
 

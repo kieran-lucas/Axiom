@@ -1,4 +1,14 @@
-export type UiSoundKind = "tap" | "start" | "pause" | "stop" | "check";
+export type UiSoundKind =
+  | "tap"
+  | "start"
+  | "pause"
+  | "stop"
+  | "check"
+  | "dragon_flux"
+  | "dragon_breath"
+  | "dragon_lightning"
+  | "dragon_vortex"
+  | "dragon_blossom";
 
 let soundEnabled = true;
 let audioCtx: AudioContext | null = null;
@@ -92,6 +102,38 @@ export function playUiSound(kind: UiSoundKind) {
         playTone(ctx, 523.25, 523.25, 0, 0.19, 0.026, "sine");
         playTone(ctx, 783.99, 783.99, 0.058, 0.23, 0.022, "sine");
         playTone(ctx, 1046.5, 1052, 0.116, 0.32, 0.018, "sine");
+        break;
+      case "dragon_flux":
+        // Cascading Water-Breathing pentatonic ripple
+        playTone(ctx, 392.0, 587.33, 0, 0.26, 0.024, "sine");
+        playTone(ctx, 587.33, 880.0, 0.07, 0.28, 0.022, "triangle");
+        playTone(ctx, 783.99, 1174.66, 0.14, 0.34, 0.018, "sine");
+        break;
+      case "dragon_breath":
+        // Glacial crystalline resonance swell
+        playTone(ctx, 293.66, 440.0, 0, 0.36, 0.026, "triangle");
+        playTone(ctx, 880.0, 1318.5, 0.09, 0.42, 0.018, "sine");
+        playTone(ctx, 1318.5, 1760.0, 0.18, 0.38, 0.014, "sine");
+        break;
+      case "dragon_lightning":
+        // Crisp celestial thunder-spark arpeggio
+        playTone(ctx, 1480.0, 520.0, 0, 0.08, 0.024, "sawtooth");
+        playTone(ctx, 1174.66, 1760.0, 0.055, 0.16, 0.02, "triangle");
+        playTone(ctx, 261.63, 196.0, 0.04, 0.32, 0.028, "sine");
+        break;
+      case "dragon_vortex":
+        // Imperial ascending celestial dragon pearl chord
+        playTone(ctx, 329.63, 493.88, 0, 0.3, 0.024, "sine");
+        playTone(ctx, 493.88, 659.25, 0.08, 0.34, 0.022, "sine");
+        playTone(ctx, 659.25, 987.77, 0.16, 0.38, 0.02, "triangle");
+        playTone(ctx, 987.77, 1318.51, 0.25, 0.44, 0.015, "sine");
+        break;
+      case "dragon_blossom":
+        // Sparkling glacial crystal bell shower
+        playTone(ctx, 1046.5, 1052.0, 0, 0.22, 0.018, "sine");
+        playTone(ctx, 1318.5, 1324.0, 0.07, 0.24, 0.016, "sine");
+        playTone(ctx, 1567.98, 1575.0, 0.14, 0.28, 0.015, "triangle");
+        playTone(ctx, 2093.0, 2100.0, 0.21, 0.34, 0.012, "sine");
         break;
     }
   } catch {

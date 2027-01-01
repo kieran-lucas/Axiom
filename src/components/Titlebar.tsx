@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
   Minus,
@@ -11,10 +11,13 @@ import {
   Moon,
   Maximize,
   Minimize,
+  Sparkles,
+  Shuffle,
 } from "lucide-react";
 import { api } from "@/lib/api";
 import { useAppData, useTimer, useUiShell } from "@/context/AxiomContext";
 import { useLiveClock } from "@/hooks/useLiveClock";
+import { DRAGON_SKILLS, summonAzureDragon, type DragonSkillId } from "@/components/AzureDragonPet";
 import { formatClockHMS } from "@/lib/format";
 import type { TimerSnapshot } from "@/types/axiom";
 
@@ -75,6 +78,31 @@ export const Titlebar: React.FC = React.memo(() => {
   const { timer } = useTimer();
   const { activeTab, setActiveTab, setCommandOpen, fullscreen, toggleFullscreen } = useUiShell();
   const [maximized, setMaximized] = useState(true);
+  const [skillMenuOpen, setSkillMenuOpen] = useState(false);
+  const skillMenuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!skillMenuOpen) return;
+    const onDocDown = (e: MouseEvent) => {
+      if (skillMenuRef.current && !skillMenuRef.current.contains(e.target as Node)) {
+        setSkillMenuOpen(false);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setSkillMenuOpen(false);
+    };
+    document.addEventListener("mousedown", onDocDown);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDocDown);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [skillMenuOpen]);
+
+  const castSkill = (skill: DragonSkillId | "random") => {
+    setSkillMenuOpen(false);
+    summonAzureDragon({ skill, energized: true, withSound: true });
+  };
 
   useEffect(() => {
     const win = getCurrentWindow();
@@ -158,8 +186,87 @@ export const Titlebar: React.FC = React.memo(() => {
         <span className="ax-kbd ml-2">Ctrl K</span>
       </button>
 
-      {/* Right: Theme + Mini HUD + Fullscreen (F11) + Native Window Controls */}
+      {/* Right: Dragon Skills + Theme + Mini HUD + Fullscreen (F11) + Native Window Controls */}
       <div className="flex items-center justify-end gap-0.5">
+        {(settings.dragonCompanionEnabled ?? true) && (
+          <div className="relative" ref={skillMenuRef}>
+            <button
+              type="button"
+              aria-expanded={skillMenuOpen}
+              onClick={() => setSkillMenuOpen((o) => !o)}
+              className="h-[27px] px-2 rounded-md ax-btn-ghost flex items-center gap-1.5 text-[11.5px] cursor-pointer"
+              style={
+                skillMenuOpen
+                  ? { color: "var(--accent)", background: "var(--accent-soft)" }
+                  : undefined
+              }
+              title="Thi triển chiêu thức Thủy Long"
+            >
+              <Sparkles size={13} style={{ color: "var(--accent)" }} />
+              <span className="hidden xl:inline">Thủy Long</span>
+            </button>
+
+            {skillMenuOpen && (
+              <div className="ax-popover absolute right-0 mt-2 w-[296px] rounded-xl p-1.5 z-50 animate-axiom-in">
+                <div
+                  className="px-2.5 py-1.5 flex items-center justify-between border-b mb-1"
+                  style={{ borderColor: "var(--border-hairline)" }}
+                >
+                  <span
+                    className="text-[11px] font-semibold uppercase tracking-[0.06em]"
+                    style={{ color: "var(--accent)" }}
+                  >
+                    Ngũ Thức Thủy Long
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => castSkill("random")}
+                    className="ax-btn-ghost h-6 px-2 rounded-md text-[11px] flex items-center gap-1 cursor-pointer"
+                  >
+                    <Shuffle size={11} /> Ngẫu nhiên
+                  </button>
+                </div>
+
+                <div className="flex flex-col gap-0.5">
+                  {DRAGON_SKILLS.map((sk) => (
+                    <button
+                      key={sk.id}
+                      type="button"
+                      onClick={() => castSkill(sk.id)}
+                      className="w-full px-2.5 py-2 rounded-lg ax-btn-ghost text-left flex items-start gap-2.5 cursor-pointer"
+                    >
+                      <span
+                        className="mt-0.5 text-[10px] font-mono-num font-semibold px-1.5 py-0.5 rounded shrink-0"
+                        style={{
+                          background: `${sk.accent}22`,
+                          color: "var(--accent)",
+                          border: `1px solid ${sk.accent}44`,
+                        }}
+                      >
+                        {sk.numeral}
+                      </span>
+                      <span className="min-w-0">
+                        <span
+                          className="block text-[12.5px] font-medium leading-tight"
+                          style={{ color: "var(--text-primary)" }}
+                        >
+                          {sk.name}
+                        </span>
+                        <span
+                          className="block text-[11px] mt-0.5 leading-snug"
+                          style={{ color: "var(--text-tertiary)" }}
+                        >
+                          {sk.subtitle}
+                        </span>
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
         <button
           type="button"
           onClick={() =>

@@ -24,7 +24,7 @@ import {
 } from "lucide-react";
 import { api } from "@/lib/api";
 import { useAppData, useTimer, useUiShell } from "@/context/AxiomContext";
-import { summonAzureDragon } from "@/components/AzureDragonPet";
+import { DRAGON_SKILLS, summonAzureDragon } from "@/components/AzureDragonPet";
 import { playUiSound } from "@/lib/aaaFx";
 import { parseSmartTaskInput } from "@/lib/smartParse";
 import { todayISO } from "@/lib/format";
@@ -285,17 +285,37 @@ export const CommandPalette: React.FC = React.memo(() => {
         icon: <FolderKanban size={14} />,
         run: () => setSubjectModalOpen(true),
       },
+      ...DRAGON_SKILLS.map((sk) => ({
+        id: `dragon-skill-${sk.id}`,
+        label: `Thủy Long · ${sk.numeral}: ${sk.name}`,
+        group: "Thủy Long",
+        icon: <Sparkles size={14} style={{ color: sk.accent }} />,
+        run: async () => {
+          if (!(settings.dragonCompanionEnabled ?? true)) {
+            await updateSettings({ ...settings, dragonCompanionEnabled: true });
+            window.setTimeout(
+              () => summonAzureDragon({ skill: sk.id, energized: true, withSound: true }),
+              140
+            );
+          } else {
+            summonAzureDragon({ skill: sk.id, energized: true, withSound: true });
+          }
+        },
+      })),
       {
         id: "util-dragon-summon",
-        label: "Triệu hồi Thủy Long lượn qua ngay",
-        group: "Hệ thống",
+        label: "Triệu hồi Thủy Long (Chiêu ngẫu nhiên)",
+        group: "Thủy Long",
         icon: <Sparkles size={14} style={{ color: "var(--accent)" }} />,
         run: async () => {
           if (!(settings.dragonCompanionEnabled ?? true)) {
             await updateSettings({ ...settings, dragonCompanionEnabled: true });
-            window.setTimeout(() => summonAzureDragon({ energized: true }), 120);
+            window.setTimeout(
+              () => summonAzureDragon({ skill: "random", energized: true, withSound: true }),
+              140
+            );
           } else {
-            summonAzureDragon({ energized: true });
+            summonAzureDragon({ skill: "random", energized: true, withSound: true });
           }
         },
       },
@@ -305,7 +325,7 @@ export const CommandPalette: React.FC = React.memo(() => {
           (settings.dragonCompanionEnabled ?? true)
             ? "Cho Thủy Long đồng hành tạm nghỉ (Tắt)"
             : "Bật Thủy Long đồng hành (Rồng xanh lam)",
-        group: "Hệ thống",
+        group: "Thủy Long",
         icon: <Sparkles size={14} />,
         run: () =>
           updateSettings({
