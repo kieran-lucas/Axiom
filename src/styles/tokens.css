@@ -15,85 +15,87 @@
 :root,
 [data-theme="dark"] {
   color-scheme: dark;
-  --bg-canvas: #0f1722;
+  --bg-canvas: #0b132b;
   --bg-canvas-glow:
-    radial-gradient(ellipse 78% 46% at 50% -10%, rgba(56, 189, 248, 0.14), transparent 72%),
-    radial-gradient(ellipse 46% 32% at 85% 12%, rgba(125, 211, 252, 0.06), transparent 70%);
-  --bg-sidebar: #131d2b;
-  --bg-titlebar: rgba(15, 23, 34, 0.94);
-  --bg-surface: #172334;
-  --bg-elevated: #1f2e44;
-  --bg-water-glass: linear-gradient(180deg, rgba(19, 31, 48, 0.84) 0%, rgba(15, 25, 39, 0.92) 100%);
-  --bg-input: #111b28;
-  --bg-hover: rgba(148, 210, 255, 0.085);
-  --bg-active: rgba(125, 211, 252, 0.145);
-  --nav-active-bg: linear-gradient(180deg, rgba(56, 189, 248, 0.18) 0%, rgba(56, 189, 248, 0.09) 100%);
+    radial-gradient(ellipse 78% 48% at 50% -10%, rgba(56, 210, 255, 0.18), transparent 72%),
+    radial-gradient(ellipse 48% 34% at 86% 12%, rgba(30, 132, 240, 0.12), transparent 70%);
+  --bg-sidebar: #0f1a36;
+  --bg-titlebar: rgba(11, 19, 43, 0.94);
+  --bg-surface: #122042;
+  --bg-elevated: #182b56;
+  --bg-water-glass: linear-gradient(180deg, rgba(16, 30, 62, 0.86) 0%, rgba(11, 21, 46, 0.93) 100%);
+  --bg-input: #0e1834;
+  --bg-hover: rgba(92, 218, 255, 0.09);
+  --bg-active: rgba(56, 210, 255, 0.16);
+  --nav-active-bg: linear-gradient(180deg, rgba(56, 210, 255, 0.2) 0%, rgba(30, 132, 240, 0.12) 100%);
   --nav-active-shadow:
-    inset 0 1px 0 rgba(186, 230, 253, 0.2),
-    0 2px 8px rgba(4, 15, 28, 0.36);
-  --glass-bg: rgba(20, 31, 46, 0.88);
-  --border-hairline: rgba(148, 204, 248, 0.13);
-  --border-subtle: rgba(148, 204, 248, 0.22);
-  --border-strong: rgba(148, 204, 248, 0.36);
-  --bevel-top: inset 0 1px 0 rgba(186, 230, 253, 0.11);
-  --surface-sheen: linear-gradient(180deg, rgba(186, 230, 253, 0.05) 0%, rgba(186, 230, 253, 0) 100%);
-  --text-primary: #f0f8ff;
-  --text-secondary: #b6cee6;
-  --text-tertiary: #7f9bb8;
-  --accent: #56ccf2;
-  --accent-strong: #8be0ff;
-  --accent-deep: #0ea5e9;
-  --accent-ink: #f8fcff;
-  --accent-soft: rgba(86, 204, 242, 0.17);
-  --accent-border: rgba(86, 204, 242, 0.48);
-  --accent-glow: rgba(56, 189, 248, 0.22);
-  --wave-primary: rgba(125, 211, 252, 0.42);
-  --wave-secondary: rgba(56, 189, 248, 0.22);
-  /* Luminous Sumi-e & Moonlit Crystal Chronograph Palette (Dark) */
+    inset 0 1px 0 rgba(186, 242, 255, 0.24),
+    0 2px 10px rgba(4, 10, 28, 0.44);
+  --glass-bg: rgba(15, 27, 56, 0.9);
+  --border-hairline: rgba(118, 206, 255, 0.15);
+  --border-subtle: rgba(118, 206, 255, 0.24);
+  --border-strong: rgba(118, 206, 255, 0.42);
+  --bevel-top: inset 0 1px 0 rgba(186, 242, 255, 0.14);
+  --surface-sheen: linear-gradient(180deg, rgba(130, 224, 255, 0.06) 0%, rgba(130, 224, 255, 0) 100%);
+  --text-primary: #f2faff;
+  --text-secondary: #b4d4f2;
+  --text-tertiary: #789cc8;
+  --accent: #38d2ff;
+  --accent-strong: #7ae8ff;
+  --accent-deep: #1b86f0;
+  --accent-ink: #ffffff;
+  --accent-soft: rgba(56, 210, 255, 0.18);
+  --accent-border: rgba(56, 210, 255, 0.52);
+  --accent-glow: rgba(40, 198, 255, 0.28);
+  --kny-ink: #70d6ff;
+  --wave-primary: rgba(92, 226, 255, 0.48);
+  --wave-secondary: rgba(30, 132, 240, 0.28);
+  /* Authentic Ufotable KnY Water Breathing Chronograph Palette (Dark) */
   --chrono-sanctuary-bg: radial-gradient(
     ellipse 76% 68% at 50% 48%,
-    rgba(10, 22, 38, 0.56) 0%,
-    rgba(12, 26, 44, 0.24) 56%,
+    rgba(9, 17, 42, 0.62) 0%,
+    rgba(11, 21, 52, 0.28) 56%,
     transparent 84%
   );
-  --chrono-digit-grad: linear-gradient(180deg, #ffffff 0%, #ebf6ff 62%, #c7e6fc 100%);
-  --chrono-digit-shadow: drop-shadow(0 6px 22px rgba(3, 14, 30, 0.52));
-  --chrono-sec-color: #8ccbf2;
-  --chrono-colon-active: #67ccf6;
-  --chrono-colon-idle: rgba(154, 198, 232, 0.62);
-  --chrono-colon-glow: rgba(86, 204, 242, 0.72);
-  /* Satin Moonlit Ukiyo-e Cerulean Buttons (Dark — zero plastic gloss) */
-  --btn-primary-bg: linear-gradient(180deg, #3ba4e0 0%, #2482c2 55%, #19649b 100%);
-  --btn-primary-bg-hover: linear-gradient(180deg, #4db4ec 0%, #2d91d4 55%, #1f72ae 100%);
-  --btn-primary-running-bg: linear-gradient(180deg, rgba(32, 56, 84, 0.92) 0%, rgba(21, 39, 62, 0.95) 100%);
-  --btn-primary-running-hover: linear-gradient(180deg, rgba(40, 68, 102, 0.95) 0%, rgba(27, 49, 77, 0.97) 100%);
-  --btn-primary-running-text: #d6f0ff;
-  --btn-primary-border: rgba(168, 224, 255, 0.44);
-  --btn-primary-running-border: rgba(125, 211, 252, 0.38);
+  --chrono-digit-grad: linear-gradient(180deg, #ffffff 0%, #e4f8ff 52%, #8ce6ff 100%);
+  --chrono-digit-shadow: drop-shadow(0 4px 24px rgba(32, 188, 255, 0.32));
+  --chrono-digit-shadow-running: drop-shadow(0 4px 28px rgba(56, 210, 255, 0.48));
+  --chrono-sec-color: #6ce2ff;
+  --chrono-colon-active: #5ce6ff;
+  --chrono-colon-idle: rgba(140, 208, 255, 0.64);
+  --chrono-colon-glow: rgba(56, 210, 255, 0.85);
+  /* Ufotable Water Breathing Luminous Azure-Cyan Buttons (Dark) */
+  --btn-primary-bg: linear-gradient(135deg, #32d2ff 0%, #1888f0 54%, #124bb5 100%);
+  --btn-primary-bg-hover: linear-gradient(135deg, #5ee0ff 0%, #269aff 52%, #185fd1 100%);
+  --btn-primary-running-bg: linear-gradient(180deg, rgba(24, 48, 92, 0.92) 0%, rgba(15, 31, 64, 0.96) 100%);
+  --btn-primary-running-hover: linear-gradient(180deg, rgba(32, 62, 114, 0.95) 0%, rgba(20, 41, 82, 0.98) 100%);
+  --btn-primary-running-text: #c8f3ff;
+  --btn-primary-border: rgba(152, 236, 255, 0.68);
+  --btn-primary-running-border: rgba(76, 216, 255, 0.52);
   --btn-primary-shadow:
-    inset 0 1px 0 rgba(235, 248, 255, 0.38),
-    inset 0 -1px 0 rgba(6, 36, 68, 0.36),
-    0 2px 6px rgba(3, 14, 30, 0.38),
-    0 10px 26px -6px rgba(36, 130, 194, 0.48);
+    inset 0 1px 0 rgba(255, 255, 255, 0.52),
+    inset 0 -1.5px 0 rgba(9, 25, 72, 0.48),
+    0 2px 8px rgba(4, 10, 32, 0.46),
+    0 10px 28px -4px rgba(30, 152, 255, 0.52);
   --btn-primary-shadow-hover:
-    inset 0 1px 0 rgba(242, 250, 255, 0.52),
-    inset 0 -1px 0 rgba(6, 36, 68, 0.3),
-    0 6px 16px rgba(3, 14, 30, 0.44),
-    0 14px 34px -5px rgba(59, 164, 224, 0.56);
+    inset 0 1px 0 rgba(255, 255, 255, 0.72),
+    inset 0 -1.5px 0 rgba(9, 25, 72, 0.4),
+    0 6px 18px rgba(4, 10, 32, 0.5),
+    0 14px 36px -3px rgba(56, 210, 255, 0.64);
   --btn-primary-running-shadow:
-    inset 0 1px 0 rgba(214, 242, 255, 0.22),
-    0 3px 12px rgba(3, 14, 30, 0.42),
-    0 0 20px rgba(56, 189, 248, 0.14);
-  --btn-subtle-bg: linear-gradient(180deg, rgba(28, 46, 68, 0.88) 0%, rgba(19, 32, 50, 0.92) 100%);
-  --btn-subtle-bg-hover: linear-gradient(180deg, rgba(36, 58, 86, 0.94) 0%, rgba(25, 42, 64, 0.96) 100%);
-  --btn-subtle-border: rgba(148, 210, 255, 0.24);
+    inset 0 1px 0 rgba(190, 244, 255, 0.28),
+    0 4px 14px rgba(4, 10, 32, 0.48),
+    0 0 24px rgba(56, 210, 255, 0.22);
+  --btn-subtle-bg: linear-gradient(180deg, rgba(22, 40, 78, 0.9) 0%, rgba(14, 26, 54, 0.94) 100%);
+  --btn-subtle-bg-hover: linear-gradient(180deg, rgba(30, 54, 102, 0.95) 0%, rgba(19, 36, 72, 0.97) 100%);
+  --btn-subtle-border: rgba(118, 212, 255, 0.3);
   --btn-subtle-shadow:
-    inset 0 1px 0 rgba(224, 244, 255, 0.16),
-    0 2px 8px rgba(3, 12, 26, 0.34);
+    inset 0 1px 0 rgba(204, 244, 255, 0.18),
+    0 2px 8px rgba(4, 10, 30, 0.38);
   --btn-subtle-shadow-hover:
-    inset 0 1px 0 rgba(224, 244, 255, 0.26),
-    0 6px 18px rgba(3, 14, 32, 0.44),
-    0 0 16px rgba(56, 189, 248, 0.12);
+    inset 0 1px 0 rgba(214, 246, 255, 0.3),
+    0 6px 18px rgba(4, 10, 30, 0.46),
+    0 0 18px rgba(56, 210, 255, 0.2);
   --shadow-surface:
     inset 0 1px 0 rgba(186, 230, 253, 0.085),
     0 2px 10px rgba(3, 12, 24, 0.32),
@@ -120,86 +122,88 @@
 
 [data-theme="light"] {
   color-scheme: light;
-  --bg-canvas: #f2f8fd;
+  --bg-canvas: #f4faff;
   --bg-canvas-glow:
-    radial-gradient(ellipse 80% 45% at 50% -10%, rgba(56, 189, 248, 0.17), transparent 72%),
-    radial-gradient(ellipse 46% 30% at 86% 8%, rgba(125, 211, 252, 0.14), transparent 70%);
-  --bg-sidebar: #e6f1fa;
-  --bg-titlebar: rgba(242, 248, 253, 0.94);
+    radial-gradient(ellipse 82% 48% at 50% -10%, rgba(56, 206, 255, 0.22), transparent 72%),
+    radial-gradient(ellipse 46% 32% at 86% 8%, rgba(30, 144, 255, 0.12), transparent 70%);
+  --bg-sidebar: #e8f4ff;
+  --bg-titlebar: rgba(244, 250, 255, 0.95);
   --bg-surface: #ffffff;
   --bg-elevated: #ffffff;
-  --bg-water-glass: linear-gradient(180deg, rgba(255, 255, 255, 0.86) 0%, rgba(245, 250, 255, 0.93) 100%);
-  --bg-input: #ebf4fc;
-  --bg-hover: rgba(14, 116, 178, 0.065);
-  --bg-active: rgba(14, 165, 233, 0.12);
+  --bg-water-glass: linear-gradient(180deg, rgba(255, 255, 255, 0.88) 0%, rgba(242, 250, 255, 0.94) 100%);
+  --bg-input: #ebf5ff;
+  --bg-hover: rgba(24, 132, 240, 0.075);
+  --bg-active: rgba(24, 144, 255, 0.14);
   --nav-active-bg: #ffffff;
   --nav-active-shadow:
-    0 2px 8px rgba(14, 116, 178, 0.1),
-    0 0 0 1px rgba(56, 189, 248, 0.22);
-  --glass-bg: rgba(248, 252, 255, 0.9);
-  --border-hairline: rgba(15, 60, 102, 0.1);
-  --border-subtle: rgba(15, 60, 102, 0.17);
-  --border-strong: rgba(15, 60, 102, 0.3);
-  --bevel-top: inset 0 1px 0 rgba(255, 255, 255, 0.94);
-  --surface-sheen: linear-gradient(180deg, #ffffff 0%, #f7fbff 100%);
-  --text-primary: #0f2236;
-  --text-secondary: #3b5570;
-  --text-tertiary: #617c98;
-  --accent: #0ea5e9;
-  --accent-strong: #0284c7;
-  --accent-deep: #0369a1;
+    0 2px 8px rgba(20, 92, 188, 0.1),
+    0 0 0 1px rgba(48, 184, 255, 0.26);
+  --glass-bg: rgba(248, 252, 255, 0.92);
+  --border-hairline: rgba(18, 52, 122, 0.1);
+  --border-subtle: rgba(18, 52, 122, 0.17);
+  --border-strong: rgba(18, 52, 122, 0.3);
+  --bevel-top: inset 0 1px 0 rgba(255, 255, 255, 0.96);
+  --surface-sheen: linear-gradient(180deg, #ffffff 0%, #f6fbff 100%);
+  --text-primary: #10204a;
+  --text-secondary: #345282;
+  --text-tertiary: #6382ad;
+  --accent: #1890f5;
+  --accent-strong: #0d6de0;
+  --accent-deep: #1348a8;
   --accent-ink: #ffffff;
-  --accent-soft: rgba(14, 165, 233, 0.12);
-  --accent-border: rgba(14, 165, 233, 0.38);
-  --accent-glow: rgba(56, 189, 248, 0.18);
-  --wave-primary: rgba(14, 165, 233, 0.32);
-  --wave-secondary: rgba(56, 189, 248, 0.18);
-  /* Refined Sumi-e Indigo & Ukiyo-e Water Chronograph Palette (Light) */
+  --accent-soft: rgba(28, 162, 255, 0.14);
+  --accent-border: rgba(28, 162, 255, 0.44);
+  --accent-glow: rgba(42, 194, 255, 0.26);
+  --kny-ink: #162b66;
+  --wave-primary: rgba(24, 144, 245, 0.36);
+  --wave-secondary: rgba(56, 210, 255, 0.24);
+  /* Authentic Ufotable KnY Water Breathing Chronograph Palette (Light) */
   --chrono-sanctuary-bg: radial-gradient(
     ellipse 76% 68% at 50% 48%,
-    rgba(248, 252, 255, 0.78) 0%,
-    rgba(241, 249, 255, 0.42) 56%,
+    rgba(255, 255, 255, 0.82) 0%,
+    rgba(240, 250, 255, 0.48) 56%,
     transparent 85%
   );
-  --chrono-digit-grad: linear-gradient(180deg, #10253c 0%, #193b5e 58%, #21517d 100%);
-  --chrono-digit-shadow: drop-shadow(0 2px 12px rgba(255, 255, 255, 0.82));
-  --chrono-sec-color: #4678a0;
-  --chrono-colon-active: #1f7eb8;
-  --chrono-colon-idle: rgba(33, 81, 125, 0.56);
-  --chrono-colon-glow: rgba(31, 126, 184, 0.45);
-  /* Satin Japanese Ukiyo-e Cerulean Buttons (Light — harmonized to KnY wave palette) */
-  --btn-primary-bg: linear-gradient(180deg, #3290cc 0%, #2074b0 55%, #175c94 100%);
-  --btn-primary-bg-hover: linear-gradient(180deg, #3d9ed9 0%, #2781bf 55%, #1d69a6 100%);
-  --btn-primary-running-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.96) 0%, rgba(235, 246, 255, 0.94) 100%);
-  --btn-primary-running-hover: linear-gradient(180deg, #ffffff 0%, rgba(224, 242, 255, 0.98) 100%);
-  --btn-primary-running-text: #165486;
-  --btn-primary-border: rgba(18, 76, 126, 0.36);
-  --btn-primary-running-border: rgba(32, 116, 176, 0.38);
+  --chrono-digit-grad: linear-gradient(180deg, #101e4a 0%, #173a82 58%, #1d64bf 100%);
+  --chrono-digit-shadow: drop-shadow(0 2px 14px rgba(255, 255, 255, 0.88));
+  --chrono-digit-shadow-running: drop-shadow(0 0 18px rgba(42, 194, 255, 0.38)) drop-shadow(0 2px 10px rgba(255, 255, 255, 0.9));
+  --chrono-sec-color: #1c7de6;
+  --chrono-colon-active: #189eff;
+  --chrono-colon-idle: rgba(26, 78, 168, 0.56);
+  --chrono-colon-glow: rgba(40, 198, 255, 0.65);
+  /* Ufotable Water Breathing Luminous Azure-Cyan Buttons (Light) */
+  --btn-primary-bg: linear-gradient(135deg, #2cc8ff 0%, #1686f0 54%, #124eb8 100%);
+  --btn-primary-bg-hover: linear-gradient(135deg, #4ad4ff 0%, #2498ff 52%, #185dd1 100%);
+  --btn-primary-running-bg: linear-gradient(180deg, #ffffff 0%, #e4f7ff 100%);
+  --btn-primary-running-hover: linear-gradient(180deg, #ffffff 0%, #d2f1ff 100%);
+  --btn-primary-running-text: #1049a8;
+  --btn-primary-border: #122d72;
+  --btn-primary-running-border: rgba(24, 144, 245, 0.54);
   --btn-primary-shadow:
-    inset 0 1px 0 rgba(235, 249, 255, 0.42),
-    inset 0 -1px 0 rgba(10, 48, 86, 0.24),
-    0 2px 5px rgba(15, 58, 98, 0.16),
-    0 10px 24px -6px rgba(23, 92, 148, 0.36);
+    inset 0 1px 0 rgba(255, 255, 255, 0.58),
+    inset 0 -1.5px 0 rgba(14, 34, 96, 0.36),
+    0 2px 6px rgba(16, 44, 114, 0.24),
+    0 10px 26px -5px rgba(24, 144, 245, 0.46);
   --btn-primary-shadow-hover:
-    inset 0 1px 0 rgba(242, 251, 255, 0.56),
-    inset 0 -1px 0 rgba(10, 48, 86, 0.18),
-    0 5px 14px rgba(15, 58, 98, 0.18),
-    0 14px 30px -5px rgba(32, 116, 176, 0.44);
+    inset 0 1px 0 rgba(255, 255, 255, 0.78),
+    inset 0 -1.5px 0 rgba(14, 34, 96, 0.3),
+    0 6px 16px rgba(16, 44, 114, 0.24),
+    0 14px 34px -4px rgba(40, 194, 255, 0.56);
   --btn-primary-running-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 1),
-    0 2px 8px rgba(18, 76, 126, 0.11),
-    0 8px 20px -4px rgba(39, 129, 191, 0.18);
-  --btn-subtle-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.94) 0%, rgba(242, 249, 255, 0.92) 100%);
-  --btn-subtle-bg-hover: linear-gradient(180deg, #ffffff 0%, rgba(232, 245, 255, 0.97) 100%);
-  --btn-subtle-border: rgba(23, 92, 148, 0.2);
+    0 3px 10px rgba(20, 92, 188, 0.14),
+    0 8px 22px -4px rgba(42, 194, 255, 0.26);
+  --btn-subtle-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.96) 0%, rgba(238, 249, 255, 0.95) 100%);
+  --btn-subtle-bg-hover: linear-gradient(180deg, #ffffff 0%, rgba(226, 245, 255, 0.98) 100%);
+  --btn-subtle-border: rgba(20, 74, 168, 0.26);
   --btn-subtle-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 1),
-    0 2px 6px rgba(15, 58, 98, 0.07),
-    0 6px 14px rgba(15, 58, 98, 0.04);
+    0 2px 6px rgba(16, 48, 118, 0.08),
+    0 6px 16px rgba(16, 48, 118, 0.05);
   --btn-subtle-shadow-hover:
     inset 0 1px 0 rgba(255, 255, 255, 1),
-    0 4px 12px rgba(23, 92, 148, 0.12),
-    0 8px 20px rgba(45, 144, 204, 0.12);
+    0 4px 12px rgba(20, 92, 188, 0.16),
+    0 8px 22px rgba(42, 194, 255, 0.18);
   --shadow-surface:
     inset 0 1px 0 rgba(255, 255, 255, 0.94),
     0 1px 3px rgba(14, 74, 128, 0.06),
@@ -451,6 +455,11 @@ select:focus-visible,
 
 .ax-chrono-readout {
   filter: var(--chrono-digit-shadow);
+  transition: filter 400ms ease, transform 200ms var(--ease-out);
+}
+
+.ax-chrono-readout[data-running="true"] {
+  filter: var(--chrono-digit-shadow-running);
 }
 
 .ax-chrono-digit-main {
@@ -568,12 +577,19 @@ select:focus-visible,
 }
 
 .ax-start-aura {
-  width: 500px;
+  width: 520px;
   height: 220px;
-  border: 1.5px solid var(--accent);
-  box-shadow: 0 0 32px var(--accent-glow), inset 0 0 24px var(--accent-glow);
+  border: 1.8px solid #38d2ff;
+  box-shadow: 0 0 34px rgba(56, 210, 255, 0.45), inset 0 0 24px rgba(56, 210, 255, 0.25);
   animation: axiom-start-aura 660ms var(--ease-out) forwards;
   will-change: transform, opacity;
+}
+
+.ax-start-aura-echo {
+  border-width: 1.2px;
+  border-color: #8cecff;
+  animation-duration: 840ms;
+  animation-delay: 110ms;
 }
 
 @keyframes axiom-glint-sweep {
@@ -707,22 +723,37 @@ select:focus-visible,
   border-color: var(--accent);
 }
 
-/* Delicate inner 1px specular perimeter hairline (no plastic gloss dome) */
+/* Subtle Japanese Seigaiha (青海波) wave-crest weave + luminous ice-cyan inner rim */
 .ax-aaa-cta-glaze {
   position: absolute;
   inset: 2px;
   border-radius: 9999px;
-  border: 1px solid rgba(255, 255, 255, 0.18);
+  border: 1px solid rgba(190, 246, 255, 0.42);
+  background-image: radial-gradient(
+    circle at 12px 12px,
+    transparent 7px,
+    rgba(255, 255, 255, 0.085) 7.5px,
+    rgba(255, 255, 255, 0.085) 8.5px,
+    transparent 9px
+  );
+  background-size: 24px 14px;
   pointer-events: none;
-  transition: border-color 180ms ease;
+  transition: border-color 180ms ease, opacity 180ms ease;
 }
 
 .ax-aaa-cta:hover:not(:disabled) .ax-aaa-cta-glaze {
-  border-color: rgba(255, 255, 255, 0.34);
+  border-color: rgba(224, 250, 255, 0.78);
 }
 
 .ax-aaa-cta[data-running="true"] .ax-aaa-cta-glaze {
-  border-color: rgba(255, 255, 255, 0.55);
+  border-color: rgba(56, 210, 255, 0.44);
+  background-image: radial-gradient(
+    circle at 12px 12px,
+    transparent 7px,
+    rgba(24, 144, 245, 0.06) 7.5px,
+    rgba(24, 144, 245, 0.06) 8.5px,
+    transparent 9px
+  );
 }
 
 .ax-aaa-cta::before {

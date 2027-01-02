@@ -692,9 +692,9 @@ pub fn save_settings(
     if let Some(win) = app.get_webview_window("main") {
         let is_dark = settings.theme == "dark";
         let bg = if is_dark {
-            tauri::window::Color(15, 23, 34, 255)
+            tauri::window::Color(11, 19, 43, 255)
         } else {
-            tauri::window::Color(242, 248, 253, 255)
+            tauri::window::Color(244, 250, 255, 255)
         };
         let _ = win.set_background_color(Some(bg));
         if let Ok(hwnd) = win.hwnd() {

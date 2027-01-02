@@ -554,9 +554,9 @@ pub fn run() {
             if let Some(win) = app.get_webview_window("main") {
                 let is_dark = initial_settings.theme == "dark";
                 let bg = if is_dark {
-                    Color(15, 23, 34, 255) // #0F1722
+                    Color(11, 19, 43, 255) // #0B132B Ufotable Port-Gore Midnight
                 } else {
-                    Color(242, 248, 253, 255) // #F2F8FD
+                    Color(244, 250, 255, 255) // #F4FAFF Pure Water-Mist Sky
                 };
                 let _ = win.set_background_color(Some(bg));
 

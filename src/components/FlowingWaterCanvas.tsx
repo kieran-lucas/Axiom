@@ -197,7 +197,9 @@ WaveSample sampleLivingWave(
   return res;
 }
 
-// Ufotable Kimetsu no Yaiba Anime Color Grading & Stepped Cel-Shading Depth
+// Authentic Ufotable Kimetsu no Yaiba (Mizu no Kokyū / 水の呼吸) Color Grading & Composite Bloom
+// Strips out dull greyish-teal cast -> pure radiant anime cyan (#38CEFF), vivid azure (#1D84F2),
+// royal cobalt (#1347A8), crisp Port-Gore indigo sumi-e ink (#0F1D4A), and snow-white Hokusai foam!
 vec4 gradeKnyAnime(
   vec4 base,
   float lift,
@@ -215,38 +217,79 @@ vec4 gradeKnyAnime(
   float minC = min(col.r, min(col.g, col.b));
   float sat = (maxC - minC) / max(maxC, 0.001);
 
-  float isWaterBody = smoothstep(0.08, 0.34, sat) * smoothstep(0.92, 0.52, luma);
-  float isInkLine   = smoothstep(0.32, 0.09, luma);
-  float isFoamCrest = smoothstep(0.68, 0.93, luma);
+  float isWaterBody = smoothstep(0.06, 0.28, sat) * smoothstep(0.92, 0.44, luma);
+  float isInkLine   = smoothstep(0.36, 0.10, luma);
+  float isFoamCrest = smoothstep(0.64, 0.90, luma);
 
-  // 1) Richer, deeper Ufotable KnY cobalt-sapphire saturation & tonal weight
-  vec3 gray = vec3(luma);
-  col = mix(gray, col, 1.0 + mix(0.24, 0.32, uThemeLight) * isWaterBody);
+  // 1) Remap muted greyish-teal pixels into Ufotable's vibrant 3-tier Water Breathing blue spectrum
+  vec3 deepIndigo   = mix(vec3(0.055, 0.095, 0.265), vec3(0.075, 0.145, 0.360), uThemeLight); // Port-Gore indigo
+  vec3 royalCobalt  = mix(vec3(0.075, 0.285, 0.690), vec3(0.095, 0.365, 0.800), uThemeLight); // Rich KnY cobalt
+  vec3 vividAzure   = mix(vec3(0.110, 0.560, 0.960), vec3(0.125, 0.610, 0.975), uThemeLight); // Havelock electric azure
+  vec3 brightCyan   = mix(vec3(0.360, 0.865, 1.000), vec3(0.380, 0.880, 1.000), uThemeLight); // Luminous Water Breathing cyan
 
-  // Deepen mid-blue water body slightly for richer, weightier anime blue contrast
-  vec3 richCobalt = mix(vec3(0.02, 0.24, 0.54), vec3(0.01, 0.36, 0.72), uThemeLight);
-  col = mix(col, mix(col, richCobalt, 0.24), isWaterBody * mix(0.55, 0.85, depthT));
+  // Smooth 3-tier Ufotable cel color ramp driven by pixel luminance
+  vec3 knyRamp = mix(
+    deepIndigo,
+    mix(royalCobalt, mix(vividAzure, brightCyan, smoothstep(0.56, 0.84, luma)), smoothstep(0.28, 0.60, luma)),
+    smoothstep(0.12, 0.38, luma)
+  );
+  // Blend art strongly into the pure Ufotable palette so ZERO muddy slate-grey remains
+  col = mix(col, knyRamp, isWaterBody * mix(0.58, 0.72, uThemeLight));
 
-  // Crisp, deep Prussian-indigo anime sumi-e ink contours (NO washed-out faded outlines!)
-  vec3 deepInk = mix(vec3(0.025, 0.065, 0.155), vec3(0.025, 0.145, 0.320), uThemeLight);
-  col = mix(col, deepInk, isInkLine * mix(0.35, 0.42, uThemeLight));
+  // Crisp, clean Port-Gore indigo sumi-e calligraphy contours
+  vec3 sumiInk = mix(vec3(0.045, 0.075, 0.210), vec3(0.070, 0.135, 0.335), uThemeLight);
+  col = mix(col, sumiInk, isInkLine * mix(0.52, 0.58, uThemeLight));
 
-  // 2) Authentic stepped Ufotable cel-highlight band when wave crests rise into the light
-  float celLift = smoothstep(0.18, 0.58, lift);
-  float celTrough = smoothstep(-0.12, -0.58, lift);
-  vec3 celCyan = mix(vec3(0.12, 0.74, 0.99), vec3(0.16, 0.78, 0.99), uThemeLight);
-  vec3 celPrussian = mix(vec3(0.018, 0.065, 0.185), vec3(0.025, 0.20, 0.46), uThemeLight);
+  // 2) Authentic Ufotable stepped cel-highlight & digital composite bloom on rising wave crests
+  float celLift = smoothstep(0.14, 0.54, lift);
+  float celTrough = smoothstep(-0.10, -0.54, lift);
+  col = mix(col, col + brightCyan * 0.22, celLift * isWaterBody * mix(0.50, 0.82, energy));
+  col = mix(col, mix(col, deepIndigo, 0.44), celTrough * isWaterBody * 0.46);
 
-  col = mix(col, col + celCyan * 0.15, celLift * isWaterBody * mix(0.45, 0.75, energy));
-  col = mix(col, mix(col, celPrussian, 0.38), celTrough * isWaterBody * 0.52);
-
-  // 3) Clean, crisp anime specular ribbon glancing off sunlit/moonlit foam crests (zero bubbles!)
-  float slopeCatch = smoothstep(0.10, 0.85, slope) * (0.45 + 0.55 * celLift);
-  float lightBand = smoothstep(0.55, 0.96, 0.5 + 0.5 * sin(uv.x * 6.8 + uv.y * 2.8 - t * 1.15 - depthT * 1.6));
-  vec3 foamCrisp = mix(vec3(0.76, 0.96, 1.00), vec3(1.00, 1.00, 1.00), uThemeLight);
-  col = mix(col, foamCrisp, isFoamCrest * (0.14 + 0.22 * slopeCatch * lightBand));
+  // 3) Pure snow-white Ukiyo-e foam crests with electric ice-cyan Ufotable rim bloom (NO dingy grey foam!)
+  float slopeCatch = smoothstep(0.08, 0.82, slope) * (0.45 + 0.55 * celLift);
+  float lightBand = smoothstep(0.45, 0.95, 0.5 + 0.5 * sin(uv.x * 7.4 + uv.y * 2.6 - t * 1.25 - depthT * 1.7));
+  vec3 pureFoam = mix(vec3(0.84, 0.97, 1.00), vec3(1.00, 1.00, 1.00), uThemeLight);
+  col = mix(col, pureFoam, isFoamCrest * (0.42 + 0.34 * slopeCatch * lightBand));
+  // Subtle luminous cyan composite halo kissing the edge between azure water and white foam
+  float foamEdge = isFoamCrest * (1.0 - smoothstep(0.82, 0.96, luma));
+  col += brightCyan * foamEdge * (0.14 + 0.16 * energy) * (0.5 + 0.5 * lightBand);
 
   return vec4(clamp(col, 0.0, 1.0), base.a);
+}
+
+// Delicate luminous Ufotable Water Breathing mist-droplets drifting smoothly off the wave crests
+vec4 sampleWaterBreathingMotes(vec2 uv, float t, float energy, float aspect) {
+  vec3 glowCol = vec3(0.0);
+  float glowA = 0.0;
+  vec2 p = vec2(uv.x * aspect, uv.y);
+
+  // 10 crisp, gently rising luminous water-breathing spirit sparks (zero muddy bokeh!)
+  for (int i = 0; i < 10; i++) {
+    float fi = float(i);
+    float seed = fi * 1.6180339;
+    float speed = (0.045 + fract(sin(seed * 41.3) * 193.7) * 0.055) * mix(0.65, 1.25, energy);
+    float life = fract(t * speed + fract(sin(seed * 17.1) * 97.3));
+
+    float baseX = fract(sin(seed * 83.2) * 437.5) * aspect;
+    // Keep motes framing left & right waves gracefully (less dense over center digits)
+    float driftX = baseX + sin(t * 0.9 + fi * 2.1) * 0.045 + life * 0.08;
+    float driftY = 0.12 + life * 0.68;
+
+    vec2 d = p - vec2(driftX, driftY);
+    float r2 = dot(d, d);
+    if (r2 < 0.00055) {
+      float radius = mix(0.0038, 0.0072, fract(sin(seed * 29.7) * 61.2));
+      float core = smoothstep(radius, radius * 0.22, sqrt(r2));
+      float halo = exp(-r2 / (radius * radius * 5.2)) * 0.55;
+      float fade = sin(life * 3.1415926) * smoothstep(0.10, 0.22, uv.y);
+      float a = (core * 0.85 + halo * 0.45) * fade * mix(0.42, 0.88, energy);
+      vec3 c = mix(vec3(0.28, 0.86, 1.0), vec3(1.0, 1.0, 1.0), core * 0.72);
+      glowCol += c * a;
+      glowA = max(glowA, a);
+    }
+  }
+  return vec4(glowCol / max(glowA, 0.001), clamp(glowA, 0.0, 0.9));
 }
 
 void main() {
@@ -259,7 +302,7 @@ void main() {
   float screenAspect = uRes.x / max(uRes.y, 1.0);
   float texAspect = 2.615;
 
-  // ---- LAYER 1: Distant Atmospheric KnY Horizon Swell (richer deep cerulean mist) ----
+  // ---- LAYER 1: Distant Atmospheric KnY Horizon Swell (luminous azure-cyan mist) ----
   float farBandH = 0.60;
   float farY = (uv.y - 0.25) / farBandH;
   float farX = uv.x * (screenAspect / (texAspect * farBandH)) * 0.72 + 0.43;
@@ -268,9 +311,9 @@ void main() {
   if (farY > -0.09 && farY < 1.09) {
     WaveSample farS = sampleLivingWave(farX, farY, uScroll * 0.34, uTime * 0.68, uEnergy, 2.7, uv, 0.15, 0.0);
     farCol = gradeKnyAnime(farS.col, farS.lift, farS.slope, uv, uTime * 0.7, uEnergy, 0.15);
-    vec3 mistTint = mix(vec3(0.055, 0.16, 0.32), vec3(0.62, 0.85, 0.985), uThemeLight);
-    farCol.rgb = mix(farCol.rgb, mistTint, mix(0.30, 0.34, uThemeLight));
-    farCol.a *= mix(0.50, 0.44, uThemeLight) * mix(0.90, 1.06, uEnergy);
+    vec3 mistTint = mix(vec3(0.075, 0.185, 0.440), vec3(0.680, 0.900, 1.000), uThemeLight);
+    farCol.rgb = mix(farCol.rgb, mistTint, mix(0.26, 0.32, uThemeLight));
+    farCol.a *= mix(0.54, 0.46, uThemeLight) * mix(0.90, 1.08, uEnergy);
   }
 
   // ---- LAYER 2: Primary Mid Hero Ufotable KnY Wave Scroll (4-tap CAS razor-sharp!) ----
@@ -282,10 +325,10 @@ void main() {
   if (midY > -0.09 && midY < 1.09) {
     WaveSample midS = sampleLivingWave(midX, midY, uScroll * 0.86, uTime * 0.96, uEnergy, 0.0, uv, 0.65, 0.48);
     midCol = gradeKnyAnime(midS.col, midS.lift, midS.slope, uv, uTime, uEnergy, 0.65);
-    midCol.a *= mix(0.90, 0.98, uEnergy);
+    midCol.a *= mix(0.92, 0.99, uEnergy);
   }
 
-  // ---- LAYER 3: Weighty Deep-Sapphire Foreground Swell (4-tap CAS razor-sharp!) ----
+  // ---- LAYER 3: Weighty Deep-Cobalt Foreground Swell (4-tap CAS razor-sharp!) ----
   float nearBandH = 0.47;
   float nearY = (uv.y - 0.05) / nearBandH;
   float nearX = uv.x * (screenAspect / (texAspect * nearBandH)) * 0.66 + 0.71;
@@ -294,42 +337,45 @@ void main() {
   if (nearY > -0.09 && nearY < 1.09 && uv.y < 0.64) {
     WaveSample nearS = sampleLivingWave(nearX, nearY, uScroll * 1.44, uTime * 1.24, uEnergy, 5.4, uv, 1.0, 0.54);
     nearCol = gradeKnyAnime(nearS.col, nearS.lift, nearS.slope, uv, uTime * 1.2, uEnergy, 1.0);
-    // Extra deep Prussian-sapphire weight along the lower foreground water mass
-    vec3 foreDeep = mix(vec3(0.025, 0.11, 0.25), vec3(0.02, 0.30, 0.64), uThemeLight);
-    nearCol.rgb = mix(nearCol.rgb, foreDeep, 0.18);
-    nearCol.a *= mix(0.76, 0.90, uEnergy) * smoothstep(0.62, 0.18, uv.y);
+    vec3 foreCobalt = mix(vec3(0.050, 0.135, 0.365), vec3(0.085, 0.340, 0.780), uThemeLight);
+    nearCol.rgb = mix(nearCol.rgb, foreCobalt, 0.18);
+    nearCol.a *= mix(0.78, 0.92, uEnergy) * smoothstep(0.62, 0.18, uv.y);
   }
 
-  // Grounded deep-water tide wash tying the waves smoothly into the UI below
-  vec3 canvasRgb = mix(vec3(0.059, 0.090, 0.133), vec3(0.949, 0.973, 0.992), uThemeLight);
-  vec3 tideWashRgb = mix(vec3(0.055, 0.145, 0.260), vec3(0.740, 0.895, 0.988), uThemeLight);
+  // Luminous Water-Breathing ambient tide wash tying the waves seamlessly into the canvas
+  vec3 canvasRgb = mix(vec3(0.043, 0.075, 0.169), vec3(0.957, 0.980, 1.000), uThemeLight);
+  vec3 tideWashRgb = mix(vec3(0.075, 0.195, 0.440), vec3(0.760, 0.925, 1.000), uThemeLight);
   float tideBand = smoothstep(0.0, 0.25, uv.y) * smoothstep(0.80, 0.26, uv.y);
-  vec4 ambientTide = vec4(tideWashRgb, tideBand * mix(0.36, 0.38, uThemeLight));
+  vec4 ambientTide = vec4(tideWashRgb, tideBand * mix(0.38, 0.34, uThemeLight));
 
   vec4 combined = blendOver(ambientTide, farCol);
   combined = blendOver(combined, midCol);
   combined = blendOver(combined, nearCol);
 
-  // Subtle crisp anime tonal S-curve for rich graphic pop
-  combined.rgb = clamp(mix(combined.rgb, combined.rgb * combined.rgb * (3.0 - 2.0 * combined.rgb), 0.14), 0.0, 1.0);
+  // Overlay crisp luminous Water-Breathing droplets & cyan spirit motes
+  vec4 motes = sampleWaterBreathingMotes(uv, uTime, uEnergy, screenAspect);
+  combined = blendOver(combined, motes);
+
+  // Crisp anime tonal curve for unmistakable Ufotable pop
+  combined.rgb = clamp(mix(combined.rgb, combined.rgb * combined.rgb * (3.0 - 2.0 * combined.rgb), 0.12), 0.0, 1.0);
 
   // Seamless bottom melt into --bg-canvas & soft top sky melt
   float edgeBottom = smoothstep(0.0, 0.20, uv.y);
   float edgeTop = smoothstep(1.0, 0.92, uv.y);
   float bottomMelt = smoothstep(0.0, 0.24, uv.y);
-  combined.rgb = mix(canvasRgb, combined.rgb, 0.34 + 0.66 * bottomMelt);
+  combined.rgb = mix(canvasRgb, combined.rgb, 0.36 + 0.64 * bottomMelt);
 
-  // Tight gentle cushion ONLY behind the exact center digits so surrounding KnY waves shine boldly!
-  vec2 digitDist = (uv - vec2(0.5, 0.62)) * vec2(1.85, 2.65);
+  // Clean gentle breathing room behind exact center digits so surrounding waves blaze crisply
+  vec2 digitDist = (uv - vec2(0.5, 0.62)) * vec2(1.9, 2.75);
   float centerClarity = mix(
-    mix(0.68, 0.62, uThemeLight),
+    mix(0.68, 0.60, uThemeLight),
     1.0,
     smoothstep(0.14, 0.68, length(digitDist))
   );
 
   float masterAlpha = mix(
+    mix(0.92, 0.99, uEnergy),
     mix(0.90, 0.98, uEnergy),
-    mix(0.88, 0.96, uEnergy),
     uThemeLight
   );
 

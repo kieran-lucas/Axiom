@@ -12,9 +12,7 @@ interface ChronoDigitsProps {
 }
 
 /**
- * Silky dual-track GPU odometer digit.
- * Outgoing digit glides gently upward as incoming digit settles into place —
- * 100% GPU transform + opacity, zero layout shift, zero blur.
+ * Silky dual-track GPU odometer digit (zero blur, zero layout shift, locked 120Hz).
  */
 const OdometerDigit: React.FC<{
   char: string;
@@ -64,15 +62,15 @@ const OdometerDigit: React.FC<{
 });
 
 /**
- * Organic water-pearl colon separator (soft translucent droplets instead of harsh blocks).
+ * Luminous Water-Breathing droplet colon separator.
  */
-const PearlColon: React.FC<{ running: boolean; subtle?: boolean }> = React.memo(
+const WaterPearlColon: React.FC<{ running: boolean; subtle?: boolean }> = React.memo(
   ({ running, subtle = false }) => (
     <span
       aria-hidden="true"
-      className="inline-flex flex-col items-center justify-center self-center mx-[0.075em] gap-[0.17em] transition-opacity duration-500"
+      className="inline-flex flex-col items-center justify-center self-center mx-[0.08em] gap-[0.17em] transition-opacity duration-500"
       style={{
-        opacity: subtle ? (running ? 0.66 : 0.46) : running ? 0.92 : 0.68,
+        opacity: subtle ? (running ? 0.72 : 0.48) : running ? 0.98 : 0.7,
         transform: subtle ? "translateY(0.04em)" : "translateY(-0.04em)",
       }}
     >
@@ -81,10 +79,10 @@ const PearlColon: React.FC<{ running: boolean; subtle?: boolean }> = React.memo(
           running && !subtle ? "ax-pearl-breathe" : ""
         }`}
         style={{
-          width: subtle ? "0.068em" : "0.084em",
-          height: subtle ? "0.068em" : "0.084em",
+          width: subtle ? "0.072em" : "0.088em",
+          height: subtle ? "0.072em" : "0.088em",
           background: running ? "var(--chrono-colon-active)" : "var(--chrono-colon-idle)",
-          boxShadow: running && !subtle ? "0 0 10px var(--chrono-colon-glow)" : "none",
+          boxShadow: running ? "0 0 12px var(--chrono-colon-glow)" : "none",
         }}
       />
       <span
@@ -92,10 +90,10 @@ const PearlColon: React.FC<{ running: boolean; subtle?: boolean }> = React.memo(
           running && !subtle ? "ax-pearl-breathe" : ""
         }`}
         style={{
-          width: subtle ? "0.068em" : "0.084em",
-          height: subtle ? "0.068em" : "0.084em",
+          width: subtle ? "0.072em" : "0.088em",
+          height: subtle ? "0.072em" : "0.088em",
           background: running ? "var(--chrono-colon-active)" : "var(--chrono-colon-idle)",
-          boxShadow: running && !subtle ? "0 0 10px var(--chrono-colon-glow)" : "none",
+          boxShadow: running ? "0 0 12px var(--chrono-colon-glow)" : "none",
           animationDelay: "260ms",
         }}
       />
@@ -104,38 +102,33 @@ const PearlColon: React.FC<{ running: boolean; subtle?: boolean }> = React.memo(
 );
 
 /**
- * Single pure, gossamer 120Hz Water-Horizon Spring-Drive Arc cradling the clock.
- * Echoes the fluid curvature of KnY water waves without clutter — ZERO React renders per frame!
+ * Authentic Ufotable Kimetsu no Yaiba — Water Breathing (水の呼吸) Calligraphic Water-Slash Crest.
+ * Combines sumi-e ink brush strokes, vibrant electric cyan-azure water ribbon, crisp white foam curl,
+ * and a pure-GPU 120Hz gliding luminous water-spirit orb tracing each 60s cycle (ZERO React renders!).
  */
-interface HydroHorizonArcProps {
+interface WaterBreathingCrestProps {
   wide: boolean;
   running: boolean;
   arcProgressRef: React.RefObject<SVGPathElement | null>;
-  pearlRef: React.RefObject<SVGGElement | null>;
+  foamTrailRef: React.RefObject<SVGPathElement | null>;
+  orbRef: React.RefObject<SVGGElement | null>;
   arcLenRef: React.MutableRefObject<number>;
 }
 
-const HydroHorizonArc: React.FC<HydroHorizonArcProps> = React.memo(
-  ({ wide, running, arcProgressRef, pearlRef, arcLenRef }) => {
-    const w = wide ? 440 : 356;
-    const h = 24;
-    const x0 = 16;
-    const x1 = w - 16;
+const WaterBreathingCrest: React.FC<WaterBreathingCrestProps> = React.memo(
+  ({ wide, running, arcProgressRef, foamTrailRef, orbRef, arcLenRef }) => {
+    const w = wide ? 500 : 412;
+    const h = 38;
+    const x0 = 26;
+    const x1 = w - 26;
     const xm = w / 2;
-    const yEdge = 6;
-    const yCtrl = 22; // Gentle serene basin curve cradling the numerals (apex y = 14)
+    const yEdge = 9;
+    const yCtrl = 32; // Sweeping calligraphic slash arc cradling the clock (apex y = 20.5)
 
     const d = `M ${x0} ${yEdge} Q ${xm} ${yCtrl} ${x1} ${yEdge}`;
-
-    // 5 whisper-subtle quarter pearl markers (0s, 15s, 30s, 45s, 60s)
-    const quarters = [0, 0.25, 0.5, 0.75, 1].map((t) => {
-      const omt = 1 - t;
-      return {
-        t,
-        x: omt * omt * x0 + 2 * omt * t * xm + t * t * x1,
-        y: omt * omt * yEdge + 2 * omt * t * yCtrl + t * t * yEdge,
-      };
-    });
+    const inkUnderD = `M ${x0 + 10} ${yEdge + 3.2} Q ${xm} ${yCtrl + 3.8} ${x1 - 10} ${yEdge + 3.2}`;
+    const curlLeftD = `M ${x0 + 6} ${yEdge + 1.5} C ${x0 - 8} ${yEdge - 2}, ${x0 - 14} ${yEdge - 10}, ${x0 - 4} ${yEdge - 11}`;
+    const curlRightD = `M ${x1 - 6} ${yEdge + 1.5} C ${x1 + 8} ${yEdge - 2}, ${x1 + 14} ${yEdge - 10}, ${x1 + 4} ${yEdge - 11}`;
 
     useEffect(() => {
       if (arcProgressRef.current) {
@@ -143,76 +136,129 @@ const HydroHorizonArc: React.FC<HydroHorizonArcProps> = React.memo(
           const len = arcProgressRef.current.getTotalLength();
           arcLenRef.current = len;
           arcProgressRef.current.style.strokeDasharray = `${len.toFixed(2)}`;
+          if (foamTrailRef.current) {
+            foamTrailRef.current.style.strokeDasharray = `${len.toFixed(2)}`;
+          }
         } catch {
-          arcLenRef.current = w - 32;
+          arcLenRef.current = w - 52;
         }
       }
-    }, [w, arcProgressRef, arcLenRef]);
+    }, [w, arcProgressRef, foamTrailRef, arcLenRef]);
 
     return (
       <svg
         width={w}
         height={h}
         viewBox={`0 0 ${w} ${h}`}
-        className="mt-2.5 overflow-visible select-none pointer-events-none"
+        className="mt-2 overflow-visible select-none pointer-events-none"
         aria-hidden="true"
       >
         <defs>
-          <linearGradient id="axHydroRail" x1="0%" y1="0%" x2="100%" y2="0%">
-            <stop offset="0%" stopColor="var(--chrono-colon-active)" stopOpacity="0" />
-            <stop offset="16%" stopColor="var(--chrono-colon-active)" stopOpacity="0.28" />
-            <stop offset="50%" stopColor="var(--chrono-colon-active)" stopOpacity="0.44" />
-            <stop offset="84%" stopColor="var(--chrono-colon-active)" stopOpacity="0.28" />
-            <stop offset="100%" stopColor="var(--chrono-colon-active)" stopOpacity="0" />
+          <linearGradient id="axKnyInkArc" x1="0%" y1="0%" x2="100%" y2="0%">
+            <stop offset="0%" stopColor="var(--kny-ink)" stopOpacity="0" />
+            <stop offset="16%" stopColor="var(--kny-ink)" stopOpacity="0.46" />
+            <stop offset="50%" stopColor="var(--kny-ink)" stopOpacity="0.62" />
+            <stop offset="84%" stopColor="var(--kny-ink)" stopOpacity="0.46" />
+            <stop offset="100%" stopColor="var(--kny-ink)" stopOpacity="0" />
           </linearGradient>
-          <linearGradient id="axHydroFlow" x1="0%" y1="0%" x2="100%" y2="0%">
-            <stop offset="0%" stopColor="#6ab8e0" stopOpacity="0.2" />
-            <stop offset="52%" stopColor="#2781bf" stopOpacity="0.92" />
-            <stop offset="100%" stopColor="#5cc9f5" stopOpacity="1" />
+          <linearGradient id="axKnyBaseWater" x1="0%" y1="0%" x2="100%" y2="0%">
+            <stop offset="0%" stopColor="#1e84f0" stopOpacity="0.06" />
+            <stop offset="22%" stopColor="#1e84f0" stopOpacity="0.32" />
+            <stop offset="50%" stopColor="#38d2ff" stopOpacity="0.46" />
+            <stop offset="78%" stopColor="#1e84f0" stopOpacity="0.32" />
+            <stop offset="100%" stopColor="#1e84f0" stopOpacity="0.06" />
+          </linearGradient>
+          <linearGradient id="axKnySlashFlow" x1="0%" y1="0%" x2="100%" y2="0%">
+            <stop offset="0%" stopColor="#1558c4" stopOpacity="0.28" />
+            <stop offset="46%" stopColor="#1b96ff" stopOpacity="0.96" />
+            <stop offset="86%" stopColor="#5ce6ff" stopOpacity="1" />
+            <stop offset="100%" stopColor="#ffffff" stopOpacity="1" />
+          </linearGradient>
+          <linearGradient id="axKnyFoamCrest" x1="0%" y1="0%" x2="100%" y2="0%">
+            <stop offset="0%" stopColor="#ffffff" stopOpacity="0" />
+            <stop offset="68%" stopColor="#bef6ff" stopOpacity="0.65" />
+            <stop offset="100%" stopColor="#ffffff" stopOpacity="0.98" />
           </linearGradient>
         </defs>
 
-        {/* Gossamer translucent base curve */}
-        <path d={d} fill="none" stroke="url(#axHydroRail)" strokeWidth="1.65" strokeLinecap="round" />
+        {/* Sumi-e Indigo Ukiyo-e Ink Understroke */}
+        <path
+          d={inkUnderD}
+          fill="none"
+          stroke="url(#axKnyInkArc)"
+          strokeWidth="1.3"
+          strokeLinecap="round"
+        />
 
-        {/* Quarter horizon pearls */}
-        {quarters.map((q) => (
-          <circle
-            key={q.t}
-            cx={q.x.toFixed(1)}
-            cy={q.y.toFixed(1)}
-            r={q.t === 0.5 ? 2.2 : 1.5}
-            fill="var(--chrono-colon-active)"
-            opacity={q.t === 0.5 ? (running ? 0.72 : 0.48) : 0.36}
-          />
-        ))}
+        {/* Stylized Ukiyo-e wave-curl flourishes at left & right tips */}
+        <path
+          d={curlLeftD}
+          fill="none"
+          stroke="var(--kny-ink)"
+          strokeWidth="1.45"
+          strokeLinecap="round"
+          opacity={running ? 0.62 : 0.34}
+        />
+        <path
+          d={curlRightD}
+          fill="none"
+          stroke="var(--kny-ink)"
+          strokeWidth="1.45"
+          strokeLinecap="round"
+          opacity={running ? 0.62 : 0.34}
+        />
+        <circle cx={x0 - 11} cy={yEdge - 13} r="1.5" fill="#38d2ff" opacity={running ? 0.85 : 0.42} />
+        <circle cx={x1 + 11} cy={yEdge - 13} r="1.5" fill="#38d2ff" opacity={running ? 0.85 : 0.42} />
 
-        {/* 120Hz Luminous Hydro Flow Ribbon */}
+        {/* Base Water Breathing Rail */}
+        <path
+          d={d}
+          fill="none"
+          stroke="url(#axKnyBaseWater)"
+          strokeWidth="3.2"
+          strokeLinecap="round"
+        />
+
+        {/* 120Hz Electric Ufotable Water Slash Flow Ribbon */}
         <path
           ref={arcProgressRef}
           d={d}
           fill="none"
-          stroke="url(#axHydroFlow)"
-          strokeWidth="2.4"
+          stroke="url(#axKnySlashFlow)"
+          strokeWidth="3.6"
           strokeLinecap="round"
           style={{
-            opacity: running ? 1 : 0.42,
-            transition: "opacity 480ms cubic-bezier(0.16, 1, 0.3, 1)",
-            filter: running ? "drop-shadow(0 0 6px rgba(39, 129, 191, 0.55))" : "none",
+            opacity: running ? 1 : 0.48,
+            transition: "opacity 450ms cubic-bezier(0.16, 1, 0.3, 1)",
+            filter: running ? "drop-shadow(0 0 8px rgba(40, 198, 255, 0.78))" : "none",
           }}
         />
 
-        {/* Smooth 120Hz Gliding Luminous Water-Pearl Bead */}
-        <g
-          ref={pearlRef}
+        {/* Inner Pure White Foam Specular Thread */}
+        <path
+          ref={foamTrailRef}
+          d={d}
+          fill="none"
+          stroke="url(#axKnyFoamCrest)"
+          strokeWidth="1.25"
+          strokeLinecap="round"
           style={{
-            opacity: running ? 1 : 0.52,
-            transition: "opacity 480ms cubic-bezier(0.16, 1, 0.3, 1)",
+            opacity: running ? 0.95 : 0.35,
+            transition: "opacity 450ms cubic-bezier(0.16, 1, 0.3, 1)",
+          }}
+        />
+
+        {/* 120Hz Gliding Luminous Water-Breathing Spirit Bead */}
+        <g
+          ref={orbRef}
+          style={{
+            opacity: running ? 1 : 0.62,
+            transition: "opacity 450ms cubic-bezier(0.16, 1, 0.3, 1)",
           }}
         >
-          <circle r="8.5" fill="var(--chrono-colon-active)" opacity="0.2" />
-          <circle r="4.2" fill="#2d91d4" opacity="0.65" />
-          <circle r="2.4" fill="#ffffff" />
+          <circle r="11" fill="#38d2ff" opacity="0.24" />
+          <circle r="5.6" fill="#1b96ff" opacity="0.65" />
+          <circle r="3.1" fill="#ffffff" />
         </g>
       </svg>
     );
@@ -223,13 +269,14 @@ export const ChronoDigits: React.FC<ChronoDigitsProps> = React.memo(
   ({ ms, running, sweepAnchorMs, sweepAnchorPerf, size = "hero", onClick, title }) => {
     const { h, m, s } = formatClockHMS(ms);
     const arcProgressRef = useRef<SVGPathElement | null>(null);
-    const pearlRef = useRef<SVGGElement | null>(null);
-    const arcLenRef = useRef<number>(324);
+    const foamTrailRef = useRef<SVGPathElement | null>(null);
+    const orbRef = useRef<SVGGElement | null>(null);
+    const arcLenRef = useRef<number>(360);
     const prevRunningRef = useRef(running);
     const [pulseKey, setPulseKey] = useState(0);
 
     const wide = size === "zen";
-    const arcW = wide ? 440 : 356;
+    const arcW = wide ? 500 : 412;
 
     useEffect(() => {
       if (running && !prevRunningRef.current) {
@@ -238,30 +285,31 @@ export const ChronoDigits: React.FC<ChronoDigitsProps> = React.memo(
       prevRunningRef.current = running;
     }, [running]);
 
-    // Pure-GPU 120Hz continuous Spring-Drive glide along the serene water arc — ZERO React renders!
+    // Pure-GPU 120Hz Water-Breathing Spring-Drive Sweep (ZERO React renders!)
     useEffect(() => {
       if (size === "mini") return;
 
-      const x0 = 16;
-      const x1 = arcW - 16;
+      const x0 = 26;
+      const x1 = arcW - 26;
       const xm = arcW / 2;
-      const yEdge = 6;
-      const yCtrl = 22;
+      const yEdge = 9;
+      const yCtrl = 32;
 
       const applyRatio = (rawRatio: number) => {
-        const r = Math.max(0.006, Math.min(1, rawRatio));
+        const r = Math.max(0.008, Math.min(1, rawRatio));
+        const len = arcLenRef.current || arcW - 52;
+        const dashOffset = (len * (1 - r)).toFixed(2);
         if (arcProgressRef.current) {
-          const len = arcLenRef.current || arcW - 32;
-          arcProgressRef.current.style.strokeDashoffset = (len * (1 - r)).toFixed(2);
+          arcProgressRef.current.style.strokeDashoffset = dashOffset;
         }
-        if (pearlRef.current) {
+        if (foamTrailRef.current) {
+          foamTrailRef.current.style.strokeDashoffset = dashOffset;
+        }
+        if (orbRef.current) {
           const omt = 1 - r;
           const bx = omt * omt * x0 + 2 * omt * r * xm + r * r * x1;
           const by = omt * omt * yEdge + 2 * omt * r * yCtrl + r * r * yEdge;
-          pearlRef.current.setAttribute(
-            "transform",
-            `translate(${bx.toFixed(2)}, ${by.toFixed(2)})`
-          );
+          orbRef.current.setAttribute("transform", `translate(${bx.toFixed(2)}, ${by.toFixed(2)})`);
         }
       };
 
@@ -290,57 +338,63 @@ export const ChronoDigits: React.FC<ChronoDigitsProps> = React.memo(
       );
     }
 
-    const fontSize = wide ? "clamp(92px, 12.2vw, 140px)" : "clamp(74px, 8.8vw, 112px)";
+    const fontSize = wide ? "clamp(92px, 12.2vw, 140px)" : "clamp(76px, 9vw, 114px)";
 
     return (
       <div className="ax-chrono-stage relative flex flex-col items-center px-8 py-1">
-        {/* Soft invisible-edge mist aura for effortless contrast over vivid KnY waves */}
+        {/* Luminous Ufotable Water-Breathing Atmospheric Cushion */}
         <div
           aria-hidden="true"
-          className="ax-chrono-sanctuary pointer-events-none select-none absolute inset-x-[-40px] inset-y-[-18px] rounded-full transition-opacity duration-500"
-          style={{ opacity: running ? 1 : 0.85 }}
+          className="ax-chrono-sanctuary pointer-events-none select-none absolute inset-x-[-44px] inset-y-[-22px] rounded-full transition-opacity duration-500"
+          style={{ opacity: running ? 1 : 0.86 }}
         />
 
-        {/* One-shot 100% compositor-only Water-Breathing Start Ring */}
+        {/* Eleventh Form: Dead Calm (凪) Twin Expanding Ripple Rings on Start/Resume */}
         {pulseKey > 0 && (
-          <span
-            key={pulseKey}
-            className="ax-start-aura pointer-events-none select-none absolute top-1/2 left-1/2 rounded-full"
-            aria-hidden="true"
-          />
+          <React.Fragment key={pulseKey}>
+            <span
+              className="ax-start-aura pointer-events-none select-none absolute top-1/2 left-1/2 rounded-full"
+              aria-hidden="true"
+            />
+            <span
+              className="ax-start-aura ax-start-aura-echo pointer-events-none select-none absolute top-1/2 left-1/2 rounded-full"
+              aria-hidden="true"
+            />
+          </React.Fragment>
         )}
 
-        {/* Effortless Sculpted Chronograph Numerals */}
+        {/* Crisp Anime-Grade Sculpted Chronograph Numerals */}
         <button
           type="button"
           onClick={onClick}
           title={title}
+          data-running={running ? "true" : "false"}
           className="ax-chrono-readout relative font-clock select-none leading-none tracking-[-0.036em] bg-transparent border-0 p-0 inline-flex items-baseline transition-transform duration-200 active:scale-[0.988]"
           style={{
             fontSize,
             cursor: onClick ? "pointer" : "default",
           }}
         >
-          <span className="inline-flex items-baseline font-medium">
+          <span className="inline-flex items-baseline font-semibold">
             {h.split("").map((ch, i) => (
               <OdometerDigit key={`h${i}`} char={ch} />
             ))}
           </span>
 
-          <PearlColon running={running} />
+          <WaterPearlColon running={running} />
 
-          <span className="inline-flex items-baseline font-medium">
+          <span className="inline-flex items-baseline font-semibold">
             {m.split("").map((ch, i) => (
               <OdometerDigit key={`m${i}`} char={ch} />
             ))}
           </span>
 
-          <PearlColon running={running} subtle />
+          <WaterPearlColon running={running} subtle />
 
           <span
-            className="inline-flex items-baseline font-normal"
+            className="inline-flex items-baseline font-medium"
             style={{
-              fontSize: "0.78em",
+              fontSize: "0.76em",
               transform: "translateY(-0.015em)",
             }}
           >
@@ -350,12 +404,13 @@ export const ChronoDigits: React.FC<ChronoDigitsProps> = React.memo(
           </span>
         </button>
 
-        {/* Single Pure 120Hz Water-Horizon Spring-Drive Arc */}
-        <HydroHorizonArc
+        {/* Sweeping Ufotable Water Breathing Calligraphic Slash Crest (120Hz GPU) */}
+        <WaterBreathingCrest
           wide={wide}
           running={running}
           arcProgressRef={arcProgressRef}
-          pearlRef={pearlRef}
+          foamTrailRef={foamTrailRef}
+          orbRef={orbRef}
           arcLenRef={arcLenRef}
         />
       </div>

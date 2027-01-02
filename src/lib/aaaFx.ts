@@ -70,16 +70,15 @@ function playTone(
 }
 
 /**
- * Synthesized crystal-water AAA UI audio feedback (zero external audio files, 0ms latency).
+ * Synthesized crystal-water Ufotable UI audio feedback (zero external audio files, 0ms latency).
  */
 export function playUiSound(kind: UiSoundKind) {
-  // Never spawn AudioContext on hover before user's first click/key gesture
   const ctx = getAudioContext(kind !== "hover");
   if (!ctx || (kind === "hover" && (!audioWarmed || ctx.state !== "running"))) return;
   try {
     switch (kind) {
       case "hover":
-        playTone(ctx, 1480, 1240, 0, 0.022, 0.0065, "sine");
+        playTone(ctx, 1460, 1220, 0, 0.022, 0.006, "sine");
         break;
       case "tap":
         playTone(ctx, 1020, 720, 0, 0.036, 0.015, "sine");
@@ -104,10 +103,239 @@ export function playUiSound(kind: UiSoundKind) {
         break;
     }
   } catch {
-    // Never interrupt interaction if audio context is unavailable
+    // Ignore audio unavailability
   }
 }
 
+// ============================================================================
+// ZERO-IDLE-CPU UFOTABLE WATER-BREATHING SLASH & CEL-SHADED DROPLET BURST VFX
+// Spawns an ephemeral transparent canvas ONLY during the ~480ms click burst,
+// renders a razor-sharp Japanese sumi-e + electric cyan Water Surface Slash
+// and crisp cel-shaded splashing droplets at locked 120Hz, then sleeps at 0% CPU!
+// ============================================================================
+interface KnyDroplet {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  r: number;
+  life: number;
+  maxLife: number;
+  bright: boolean;
+}
+
+interface KnySlashArc {
+  cx: number;
+  cy: number;
+  radius: number;
+  startAngle: number;
+  sweep: number;
+  age: number;
+  duration: number;
+  hero: boolean;
+}
+
+let vfxCanvas: HTMLCanvasElement | null = null;
+let vfxCtx: CanvasRenderingContext2D | null = null;
+let vfxRaf = 0;
+let vfxLastTs = 0;
+const vfxDroplets: KnyDroplet[] = [];
+const vfxSlashes: KnySlashArc[] = [];
+
+function ensureVfxCanvas(): CanvasRenderingContext2D | null {
+  if (typeof document === "undefined") return null;
+  if (!vfxCanvas) {
+    vfxCanvas = document.createElement("canvas");
+    vfxCanvas.setAttribute("aria-hidden", "true");
+    Object.assign(vfxCanvas.style, {
+      position: "fixed",
+      inset: "0",
+      width: "100vw",
+      height: "100vh",
+      pointerEvents: "none",
+      zIndex: "60",
+    });
+    document.body.appendChild(vfxCanvas);
+    vfxCtx = vfxCanvas.getContext("2d");
+  }
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const w = Math.round(window.innerWidth * dpr);
+  const h = Math.round(window.innerHeight * dpr);
+  if (vfxCanvas.width !== w || vfxCanvas.height !== h) {
+    vfxCanvas.width = w;
+    vfxCanvas.height = h;
+  }
+  if (vfxCtx) {
+    vfxCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+  return vfxCtx;
+}
+
+function stepKnyVfx(now: number) {
+  vfxRaf = 0;
+  const ctx = ensureVfxCanvas();
+  if (!ctx || !vfxCanvas) return;
+
+  const dt = vfxLastTs ? Math.min(0.04, Math.max(0.004, (now - vfxLastTs) / 1000)) : 1 / 120;
+  vfxLastTs = now;
+
+  ctx.clearRect(0, 0, window.innerWidth, window.innerHeight);
+
+  // 1) Render Ufotable Water-Surface Slash Arcs (3-tier cel: Indigo ink -> Electric Cyan -> White foam)
+  for (let i = vfxSlashes.length - 1; i >= 0; i--) {
+    const s = vfxSlashes[i];
+    s.age += dt;
+    if (s.age >= s.duration) {
+      vfxSlashes.splice(i, 1);
+      continue;
+    }
+    const p = s.age / s.duration;
+    const easeOut = 1 - Math.pow(1 - p, 3);
+    const fade = 1 - Math.pow(p, 1.8);
+
+    const curR = s.radius * (0.62 + 0.58 * easeOut);
+    const headA = s.startAngle + s.sweep * Math.min(1, easeOut * 1.18);
+    const tailA = s.startAngle + s.sweep * Math.max(0, (p - 0.14) * 1.18);
+
+    if (headA > tailA + 0.02) {
+      ctx.save();
+      ctx.lineCap = "round";
+
+      // Layer A: Outer Sumi-e Indigo Ukiyo-e Ink Contour
+      ctx.globalAlpha = fade * 0.58;
+      ctx.strokeStyle = "#102458";
+      ctx.lineWidth = (s.hero ? 9.5 : 6.2) * (1 - p * 0.52);
+      ctx.beginPath();
+      ctx.arc(s.cx, s.cy, curR, tailA, headA);
+      ctx.stroke();
+
+      // Layer B: Vibrant Ufotable Electric Cyan-Azure Water Body
+      ctx.globalAlpha = fade * 0.92;
+      ctx.strokeStyle = "#22B8FF";
+      ctx.shadowColor = "#38D8FF";
+      ctx.shadowBlur = s.hero ? 14 : 8;
+      ctx.lineWidth = (s.hero ? 6.0 : 3.8) * (1 - p * 0.5);
+      ctx.beginPath();
+      ctx.arc(s.cx, s.cy, curR, tailA, headA);
+      ctx.stroke();
+
+      // Layer C: Crisp Pure White Foam Core
+      ctx.shadowBlur = 0;
+      ctx.globalAlpha = fade * 0.95;
+      ctx.strokeStyle = "#FFFFFF";
+      ctx.lineWidth = (s.hero ? 2.1 : 1.4) * (1 - p * 0.55);
+      ctx.beginPath();
+      ctx.arc(s.cx, s.cy, curR - 0.6, tailA + (headA - tailA) * 0.22, headA);
+      ctx.stroke();
+
+      // Expanding Dead Calm (凪) concentric hairline ring
+      if (s.hero) {
+        ctx.globalAlpha = fade * 0.42;
+        ctx.strokeStyle = "#5CE4FF";
+        ctx.lineWidth = 1.25;
+        ctx.beginPath();
+        ctx.ellipse(s.cx, s.cy, curR * 1.16, curR * 0.48, 0, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+  }
+
+  // 2) Render Crisp Cel-Shaded Water Breathing Splashing Droplets (Indigo rim + Cyan/White core)
+  for (let i = vfxDroplets.length - 1; i >= 0; i--) {
+    const d = vfxDroplets[i];
+    d.life += dt;
+    if (d.life >= d.maxLife) {
+      vfxDroplets.splice(i, 1);
+      continue;
+    }
+    const p = d.life / d.maxLife;
+    const drag = Math.exp(-3.6 * dt);
+    d.vx *= drag;
+    d.vy = d.vy * drag + 165 * dt; // Gentle physical arc
+    d.x += d.vx * dt;
+    d.y += d.vy * dt;
+
+    const alpha = Math.min(1, (1 - p) * 1.45);
+    const r = Math.max(0.9, d.r * (1 - p * 0.55));
+    const angle = Math.atan2(d.vy, d.vx);
+
+    ctx.save();
+    ctx.translate(d.x, d.y);
+    ctx.rotate(angle);
+    ctx.globalAlpha = alpha;
+
+    // Stylized anime water droplet teardrop shape
+    ctx.beginPath();
+    ctx.moveTo(r * 1.75, 0);
+    ctx.quadraticCurveTo(0, -r * 0.95, -r * 1.35, 0);
+    ctx.quadraticCurveTo(0, r * 0.95, r * 1.75, 0);
+    ctx.closePath();
+
+    ctx.fillStyle = d.bright ? "#EAFBFF" : "#32C6FF";
+    ctx.fill();
+    ctx.strokeStyle = "#122B68";
+    ctx.lineWidth = 1.05;
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  if (vfxDroplets.length > 0 || vfxSlashes.length > 0) {
+    vfxRaf = window.requestAnimationFrame(stepKnyVfx);
+  } else {
+    vfxLastTs = 0;
+    ctx.clearRect(0, 0, window.innerWidth, window.innerHeight);
+  }
+}
+
+/**
+ * Triggers an authentic Ufotable Kimetsu no Yaiba Water-Surface Slash + Cel Droplet Splash
+ * at exact viewport coordinates (x, y). Sleeps at 0% CPU once finished (~460ms).
+ */
+export function spawnKnyWaterSlash(x: number, y: number, hero = true) {
+  if (prefersReducedMotion() || typeof window === "undefined") return;
+  if (!ensureVfxCanvas()) return;
+
+  // Cap active particles for guaranteed 120Hz under rapid spamming
+  if (vfxSlashes.length > 4) vfxSlashes.shift();
+  const baseAngle = -Math.PI * 0.84 + (Math.random() - 0.5) * 0.25;
+  vfxSlashes.push({
+    cx: x,
+    cy: y,
+    radius: hero ? 56 : 36,
+    startAngle: baseAngle,
+    sweep: Math.PI * (hero ? 1.32 : 1.05),
+    age: 0,
+    duration: hero ? 0.46 : 0.36,
+    hero,
+  });
+
+  const count = hero ? 14 : 7;
+  for (let i = 0; i < count; i++) {
+    if (vfxDroplets.length > 44) vfxDroplets.shift();
+    const ang = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.45;
+    const spd = (hero ? 115 : 80) + Math.random() * (hero ? 165 : 95);
+    vfxDroplets.push({
+      x: x + Math.cos(ang) * (hero ? 14 : 8),
+      y: y + Math.sin(ang) * (hero ? 8 : 5),
+      vx: Math.cos(ang) * spd * 1.15,
+      vy: Math.sin(ang) * spd * 0.72 - (hero ? 42 : 24),
+      r: (hero ? 2.4 : 1.9) + Math.random() * 2.2,
+      life: 0,
+      maxLife: 0.34 + Math.random() * 0.24,
+      bright: i % 3 === 0,
+    });
+  }
+
+  if (!vfxRaf) {
+    vfxLastTs = 0;
+    vfxRaf = window.requestAnimationFrame(stepKnyVfx);
+  }
+}
+
+// ============================================================================
+// DELEGATED 120Hz DAMPED-SPRING MAGNETIC INTERACTION ENGINE
+// ============================================================================
 const INTERACTIVE_SELECTOR = ".ax-aaa-cta, .ax-aaa-sec, .ax-btn-primary, .ax-btn-subtle";
 const MAGNETIC_SELECTOR = ".ax-aaa-cta, .ax-aaa-sec";
 
@@ -126,14 +354,6 @@ interface TrackedState {
   active: boolean;
 }
 
-/**
- * Installs ONE ultra-smooth 120Hz delegated AAA interaction engine:
- * - Exponential critically-damped spotlight & subtle magnetic pull (--mx, --my, --tx, --ty)
- *   that glides smoothly like Honkai: Star Rail / Destiny 2 menus and sleeps at 0% CPU when idle
- * - Crystalline expanding shock-ring on click (replaces generic Material circle blobs)
- * - Whisper-quiet hover micro-tick on primary hero actuators
- * - Zero DOMRect reads mid-scroll
- */
 export function installAaaInteractions() {
   if (installed || typeof document === "undefined") return;
   installed = true;
@@ -166,7 +386,6 @@ export function installAaaInteractions() {
     rafId = 0;
     const dt = lastFrame ? Math.min(0.05, Math.max(0.004, (now - lastFrame) / 1000)) : 1 / 120;
     lastFrame = now;
-    // Frame-rate independent exponential damping (silky at both 60Hz and 120Hz+)
     const alphaPos = 1 - Math.exp(-20 * dt);
     const alphaMag = 1 - Math.exp(-15 * dt);
 
@@ -306,26 +525,28 @@ export function installAaaInteractions() {
       ) as HTMLElement | null;
       if (!btn || (btn as HTMLButtonElement).disabled) return;
 
-      if (!prefersReducedMotion()) {
+      const isHeroCta = btn.classList.contains("ax-aaa-cta");
+      const isHeroSec = btn.classList.contains("ax-aaa-sec");
+
+      if (isHeroCta || isHeroSec) {
+        // Authentic Ufotable Water-Surface Slash + Cel Droplet Burst right at pointer coordinates!
+        spawnKnyWaterSlash(e.clientX, e.clientY, isHeroCta);
+      } else if (!prefersReducedMotion()) {
         const existing = btn.querySelectorAll(":scope > .ax-aaa-pulse");
         if (existing.length >= 2) {
           existing[0].remove();
         }
-
         const st = states.get(btn);
         const rect = st ? st.rect : btn.getBoundingClientRect();
         const size = Math.max(rect.width, rect.height) * 0.92;
-        const x = e.clientX - rect.left - size / 2;
-        const y = e.clientY - rect.top - size / 2;
-
         const ring = document.createElement("span");
-        const isPrimary =
-          btn.classList.contains("ax-aaa-cta") || btn.classList.contains("ax-btn-primary");
-        ring.className = isPrimary ? "ax-aaa-pulse ax-aaa-pulse-bright" : "ax-aaa-pulse";
+        ring.className = btn.classList.contains("ax-btn-primary")
+          ? "ax-aaa-pulse ax-aaa-pulse-bright"
+          : "ax-aaa-pulse";
         ring.style.width = `${size}px`;
         ring.style.height = `${size}px`;
-        ring.style.left = `${x}px`;
-        ring.style.top = `${y}px`;
+        ring.style.left = `${e.clientX - rect.left - size / 2}px`;
+        ring.style.top = `${e.clientY - rect.top - size / 2}px`;
         btn.appendChild(ring);
         ring.addEventListener("animationend", () => ring.remove(), { once: true });
       }
