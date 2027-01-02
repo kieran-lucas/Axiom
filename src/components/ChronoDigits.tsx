@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { formatClockHMS } from "@/lib/format";
 
 interface ChronoDigitsProps {
@@ -12,9 +12,9 @@ interface ChronoDigitsProps {
 }
 
 /**
- * True silky dual-track mechanical odometer digit.
- * Outgoing digit glides upward and fades simultaneously as incoming digit rises into place —
- * 100% GPU compositor (transform + opacity only), zero DOM unmount snap, zero blur!
+ * Silky dual-track GPU odometer digit.
+ * Outgoing digit glides gently upward as incoming digit settles into place —
+ * 100% GPU transform + opacity, zero layout shift, zero blur.
  */
 const OdometerDigit: React.FC<{
   char: string;
@@ -40,8 +40,8 @@ const OdometerDigit: React.FC<{
       className="relative inline-flex justify-center overflow-hidden align-baseline"
       style={{
         width: "0.605em",
-        height: "1.06em",
-        lineHeight: "1.06em",
+        height: "1.08em",
+        lineHeight: "1.08em",
       }}
     >
       {slot.prev !== null && (
@@ -64,39 +64,39 @@ const OdometerDigit: React.FC<{
 });
 
 /**
- * Sculpted stacked micro-diamond horological separator (Honkai: Star Rail / Grand Seiko style).
+ * Organic water-pearl colon separator (soft translucent droplets instead of harsh blocks).
  */
-const DiamondColon: React.FC<{ running: boolean; subtle?: boolean }> = React.memo(
+const PearlColon: React.FC<{ running: boolean; subtle?: boolean }> = React.memo(
   ({ running, subtle = false }) => (
     <span
       aria-hidden="true"
-      className="inline-flex flex-col items-center justify-center self-center mx-[0.09em] gap-[0.16em] transition-opacity duration-500"
+      className="inline-flex flex-col items-center justify-center self-center mx-[0.075em] gap-[0.17em] transition-opacity duration-500"
       style={{
-        opacity: subtle ? (running ? 0.62 : 0.34) : running ? 0.94 : 0.5,
-        transform: subtle ? "translateY(0.06em)" : "translateY(-0.04em)",
+        opacity: subtle ? (running ? 0.66 : 0.46) : running ? 0.92 : 0.68,
+        transform: subtle ? "translateY(0.04em)" : "translateY(-0.04em)",
       }}
     >
       <span
-        className={`block rotate-45 rounded-[1px] transition-all duration-500 ${
-          running && !subtle ? "ax-diamond-pulse" : ""
+        className={`block rounded-full transition-all duration-500 ${
+          running && !subtle ? "ax-pearl-breathe" : ""
         }`}
         style={{
-          width: subtle ? "0.075em" : "0.095em",
-          height: subtle ? "0.075em" : "0.095em",
-          background: running ? "var(--accent)" : "var(--text-tertiary)",
-          boxShadow: running && !subtle ? "0 0 10px var(--accent)" : "none",
+          width: subtle ? "0.068em" : "0.084em",
+          height: subtle ? "0.068em" : "0.084em",
+          background: running ? "var(--chrono-colon-active)" : "var(--chrono-colon-idle)",
+          boxShadow: running && !subtle ? "0 0 10px var(--chrono-colon-glow)" : "none",
         }}
       />
       <span
-        className={`block rotate-45 rounded-[1px] transition-all duration-500 ${
-          running && !subtle ? "ax-diamond-pulse" : ""
+        className={`block rounded-full transition-all duration-500 ${
+          running && !subtle ? "ax-pearl-breathe" : ""
         }`}
         style={{
-          width: subtle ? "0.075em" : "0.095em",
-          height: subtle ? "0.075em" : "0.095em",
-          background: running ? "var(--accent)" : "var(--text-tertiary)",
-          boxShadow: running && !subtle ? "0 0 10px var(--accent)" : "none",
-          animationDelay: "180ms",
+          width: subtle ? "0.068em" : "0.084em",
+          height: subtle ? "0.068em" : "0.084em",
+          background: running ? "var(--chrono-colon-active)" : "var(--chrono-colon-idle)",
+          boxShadow: running && !subtle ? "0 0 10px var(--chrono-colon-glow)" : "none",
+          animationDelay: "260ms",
         }}
       />
     </span>
@@ -104,178 +104,115 @@ const DiamondColon: React.FC<{ running: boolean; subtle?: boolean }> = React.mem
 );
 
 /**
- * Celestial Water-Breathing Precision Astrolabe Arc.
- * Pure 120Hz GPU sweep along a quadratic Bézier horizon curve — ZERO React re-renders per frame.
+ * Single pure, gossamer 120Hz Water-Horizon Spring-Drive Arc cradling the clock.
+ * Echoes the fluid curvature of KnY water waves without clutter — ZERO React renders per frame!
  */
-interface CelestialArcProps {
+interface HydroHorizonArcProps {
   wide: boolean;
   running: boolean;
   arcProgressRef: React.RefObject<SVGPathElement | null>;
-  reticleRef: React.RefObject<SVGGElement | null>;
-  arcPathLengthRef: React.MutableRefObject<number>;
+  pearlRef: React.RefObject<SVGGElement | null>;
+  arcLenRef: React.MutableRefObject<number>;
 }
 
-const CelestialAstrolabeArc: React.FC<CelestialArcProps> = React.memo(
-  ({ wide, running, arcProgressRef, reticleRef, arcPathLengthRef }) => {
-    const w = wide ? 500 : 412;
-    const h = 40;
-    const x0 = 24;
-    const x1 = w - 24;
+const HydroHorizonArc: React.FC<HydroHorizonArcProps> = React.memo(
+  ({ wide, running, arcProgressRef, pearlRef, arcLenRef }) => {
+    const w = wide ? 440 : 356;
+    const h = 24;
+    const x0 = 16;
+    const x1 = w - 16;
     const xm = w / 2;
-    const yEdge = 32;
-    const yCtrl = 2; // Apex at t=0.5 is 0.25*32 + 0.5*2 + 0.25*32 = 17
+    const yEdge = 6;
+    const yCtrl = 22; // Gentle serene basin curve cradling the numerals (apex y = 14)
 
-    const mainArcD = `M ${x0} ${yEdge} Q ${xm} ${yCtrl} ${x1} ${yEdge}`;
-    const upperHairlineD = `M ${x0 + 26} ${yEdge - 7} Q ${xm} ${yCtrl - 4.5} ${x1 - 26} ${yEdge - 7}`;
+    const d = `M ${x0} ${yEdge} Q ${xm} ${yCtrl} ${x1} ${yEdge}`;
 
-    const ticks = useMemo(() => {
-      const out: {
-        i: number;
-        x: number;
-        y: number;
-        nx: number;
-        ny: number;
-        cardinal: boolean;
-        major: boolean;
-      }[] = [];
-      const total = 60;
-      for (let i = 0; i <= total; i++) {
-        const t = i / total;
-        const omt = 1 - t;
-        const x = omt * omt * x0 + 2 * omt * t * xm + t * t * x1;
-        const y = omt * omt * yEdge + 2 * omt * t * yCtrl + t * t * yEdge;
-        // Tangent derivative of quadratic Bézier
-        const dx = 2 * omt * (xm - x0) + 2 * t * (x1 - xm);
-        const dy = 2 * omt * (yCtrl - yEdge) + 2 * t * (yEdge - yCtrl);
-        const len = Math.hypot(dx, dy) || 1;
-        // Outward normal (pointing upward)
-        const nx = dy / len;
-        const ny = -dx / len;
-        out.push({
-          i,
-          x,
-          y,
-          nx,
-          ny,
-          cardinal: i % 15 === 0,
-          major: i % 5 === 0,
-        });
-      }
-      return out;
-    }, [x0, x1, xm]);
+    // 5 whisper-subtle quarter pearl markers (0s, 15s, 30s, 45s, 60s)
+    const quarters = [0, 0.25, 0.5, 0.75, 1].map((t) => {
+      const omt = 1 - t;
+      return {
+        t,
+        x: omt * omt * x0 + 2 * omt * t * xm + t * t * x1,
+        y: omt * omt * yEdge + 2 * omt * t * yCtrl + t * t * yEdge,
+      };
+    });
 
     useEffect(() => {
       if (arcProgressRef.current) {
         try {
-          const totalLen = arcProgressRef.current.getTotalLength();
-          arcPathLengthRef.current = totalLen;
-          arcProgressRef.current.style.strokeDasharray = `${totalLen.toFixed(2)}`;
+          const len = arcProgressRef.current.getTotalLength();
+          arcLenRef.current = len;
+          arcProgressRef.current.style.strokeDasharray = `${len.toFixed(2)}`;
         } catch {
-          arcPathLengthRef.current = w - 48;
+          arcLenRef.current = w - 32;
         }
       }
-    }, [w, arcProgressRef, arcPathLengthRef]);
+    }, [w, arcProgressRef, arcLenRef]);
 
     return (
       <svg
         width={w}
         height={h}
         viewBox={`0 0 ${w} ${h}`}
-        className="mb-1 overflow-visible select-none pointer-events-none"
+        className="mt-2.5 overflow-visible select-none pointer-events-none"
         aria-hidden="true"
       >
         <defs>
-          <linearGradient id="axAstrolabeStroke" x1="0%" y1="0%" x2="100%" y2="0%">
-            <stop offset="0%" stopColor="var(--accent)" stopOpacity="0.18" />
-            <stop offset="45%" stopColor="var(--accent)" stopOpacity="0.92" />
-            <stop offset="100%" stopColor="var(--accent-strong)" stopOpacity="1" />
+          <linearGradient id="axHydroRail" x1="0%" y1="0%" x2="100%" y2="0%">
+            <stop offset="0%" stopColor="var(--chrono-colon-active)" stopOpacity="0" />
+            <stop offset="16%" stopColor="var(--chrono-colon-active)" stopOpacity="0.28" />
+            <stop offset="50%" stopColor="var(--chrono-colon-active)" stopOpacity="0.44" />
+            <stop offset="84%" stopColor="var(--chrono-colon-active)" stopOpacity="0.28" />
+            <stop offset="100%" stopColor="var(--chrono-colon-active)" stopOpacity="0" />
           </linearGradient>
-          <linearGradient id="axAstrolabeBase" x1="0%" y1="0%" x2="100%" y2="0%">
-            <stop offset="0%" stopColor="var(--border-subtle)" stopOpacity="0" />
-            <stop offset="22%" stopColor="var(--border-strong)" stopOpacity="0.65" />
-            <stop offset="50%" stopColor="var(--border-strong)" stopOpacity="0.88" />
-            <stop offset="78%" stopColor="var(--border-strong)" stopOpacity="0.65" />
-            <stop offset="100%" stopColor="var(--border-subtle)" stopOpacity="0" />
+          <linearGradient id="axHydroFlow" x1="0%" y1="0%" x2="100%" y2="0%">
+            <stop offset="0%" stopColor="#6ab8e0" stopOpacity="0.2" />
+            <stop offset="52%" stopColor="#2781bf" stopOpacity="0.92" />
+            <stop offset="100%" stopColor="#5cc9f5" stopOpacity="1" />
           </linearGradient>
         </defs>
 
-        {/* Gossamer upper celestial hairline */}
-        <path
-          d={upperHairlineD}
-          fill="none"
-          stroke="url(#axAstrolabeBase)"
-          strokeWidth="0.75"
-          opacity={running ? 0.52 : 0.28}
-        />
+        {/* Gossamer translucent base curve */}
+        <path d={d} fill="none" stroke="url(#axHydroRail)" strokeWidth="1.65" strokeLinecap="round" />
 
-        {/* Base calibrated arc rail */}
-        <path
-          d={mainArcD}
-          fill="none"
-          stroke="url(#axAstrolabeBase)"
-          strokeWidth="1.25"
-          strokeLinecap="round"
-        />
+        {/* Quarter horizon pearls */}
+        {quarters.map((q) => (
+          <circle
+            key={q.t}
+            cx={q.x.toFixed(1)}
+            cy={q.y.toFixed(1)}
+            r={q.t === 0.5 ? 2.2 : 1.5}
+            fill="var(--chrono-colon-active)"
+            opacity={q.t === 0.5 ? (running ? 0.72 : 0.48) : 0.36}
+          />
+        ))}
 
-        {/* Calibrated horological ticks & 5 cardinal diamond pips */}
-        {ticks.map((tk) => {
-          if (tk.cardinal) {
-            return (
-              <polygon
-                key={tk.i}
-                points="0,-3.2 2.4,0 0,3.2 -2.4,0"
-                transform={`translate(${tk.x.toFixed(1)}, ${tk.y.toFixed(1)})`}
-                fill={tk.i === 30 ? "var(--accent)" : "var(--border-strong)"}
-                opacity={tk.i === 30 ? (running ? 0.95 : 0.55) : 0.72}
-              />
-            );
-          }
-          const hLen = tk.major ? 5.8 : 2.9;
-          return (
-            <line
-              key={tk.i}
-              x1={(tk.x - tk.nx * 1.2).toFixed(1)}
-              y1={(tk.y - tk.ny * 1.2).toFixed(1)}
-              x2={(tk.x + tk.nx * hLen).toFixed(1)}
-              y2={(tk.y + tk.ny * hLen).toFixed(1)}
-              stroke={tk.major ? "var(--border-strong)" : "var(--border-subtle)"}
-              strokeWidth={tk.major ? "1.1" : "0.75"}
-              strokeLinecap="round"
-              opacity={tk.major ? 0.74 : 0.42}
-            />
-          );
-        })}
-
-        {/* 120Hz Luminous Spring-Drive progress arc (mutated directly on GPU ref) */}
+        {/* 120Hz Luminous Hydro Flow Ribbon */}
         <path
           ref={arcProgressRef}
-          d={mainArcD}
+          d={d}
           fill="none"
-          stroke="url(#axAstrolabeStroke)"
-          strokeWidth="2.1"
+          stroke="url(#axHydroFlow)"
+          strokeWidth="2.4"
           strokeLinecap="round"
           style={{
-            opacity: running ? 1 : 0.32,
-            transition: "opacity 420ms cubic-bezier(0.16, 1, 0.3, 1)",
-            filter: running ? "drop-shadow(0 0 6px var(--accent))" : "none",
+            opacity: running ? 1 : 0.42,
+            transition: "opacity 480ms cubic-bezier(0.16, 1, 0.3, 1)",
+            filter: running ? "drop-shadow(0 0 6px rgba(39, 129, 191, 0.55))" : "none",
           }}
         />
 
-        {/* Smooth 120Hz Gliding Starlight Diamond Reticle */}
+        {/* Smooth 120Hz Gliding Luminous Water-Pearl Bead */}
         <g
-          ref={reticleRef}
+          ref={pearlRef}
           style={{
-            opacity: running ? 1 : 0.4,
-            transition: "opacity 420ms cubic-bezier(0.16, 1, 0.3, 1)",
+            opacity: running ? 1 : 0.52,
+            transition: "opacity 480ms cubic-bezier(0.16, 1, 0.3, 1)",
           }}
         >
-          <circle r="7.5" fill="var(--accent)" opacity="0.22" />
-          <polygon
-            points="0,-4.4 3.4,0 0,4.4 -3.4,0"
-            fill="#ffffff"
-            stroke="var(--accent-strong)"
-            strokeWidth="1.2"
-          />
+          <circle r="8.5" fill="var(--chrono-colon-active)" opacity="0.2" />
+          <circle r="4.2" fill="#2d91d4" opacity="0.65" />
+          <circle r="2.4" fill="#ffffff" />
         </g>
       </svg>
     );
@@ -285,17 +222,14 @@ const CelestialAstrolabeArc: React.FC<CelestialArcProps> = React.memo(
 export const ChronoDigits: React.FC<ChronoDigitsProps> = React.memo(
   ({ ms, running, sweepAnchorMs, sweepAnchorPerf, size = "hero", onClick, title }) => {
     const { h, m, s } = formatClockHMS(ms);
-    const filamentRef = useRef<HTMLDivElement | null>(null);
-    const sparkRef = useRef<HTMLSpanElement | null>(null);
     const arcProgressRef = useRef<SVGPathElement | null>(null);
-    const reticleRef = useRef<SVGGElement | null>(null);
-    const arcPathLengthRef = useRef<number>(364);
+    const pearlRef = useRef<SVGGElement | null>(null);
+    const arcLenRef = useRef<number>(324);
     const prevRunningRef = useRef(running);
     const [pulseKey, setPulseKey] = useState(0);
 
     const wide = size === "zen";
-    const ribbonW = wide ? 340 : 272;
-    const arcW = wide ? 500 : 412;
+    const arcW = wide ? 440 : 356;
 
     useEffect(() => {
       if (running && !prevRunningRef.current) {
@@ -304,34 +238,27 @@ export const ChronoDigits: React.FC<ChronoDigitsProps> = React.memo(
       prevRunningRef.current = running;
     }, [running]);
 
-    // Pure-GPU 120Hz Spring-Drive driver for BOTH Celestial Arc Reticle + Bottom Filament — ZERO React renders!
+    // Pure-GPU 120Hz continuous Spring-Drive glide along the serene water arc — ZERO React renders!
     useEffect(() => {
       if (size === "mini") return;
 
-      const x0 = 24;
-      const x1 = arcW - 24;
+      const x0 = 16;
+      const x1 = arcW - 16;
       const xm = arcW / 2;
-      const yEdge = 32;
-      const yCtrl = 2;
+      const yEdge = 6;
+      const yCtrl = 22;
 
       const applyRatio = (rawRatio: number) => {
-        const r = Math.max(0.008, Math.min(1, rawRatio));
-
-        if (filamentRef.current) {
-          filamentRef.current.style.transform = `scaleX(${r.toFixed(4)})`;
-        }
-        if (sparkRef.current) {
-          sparkRef.current.style.transform = `translate3d(${(r * ribbonW).toFixed(2)}px, -50%, 0) rotate(45deg)`;
-        }
+        const r = Math.max(0.006, Math.min(1, rawRatio));
         if (arcProgressRef.current) {
-          const totalLen = arcPathLengthRef.current || arcW - 48;
-          arcProgressRef.current.style.strokeDashoffset = (totalLen * (1 - r)).toFixed(2);
+          const len = arcLenRef.current || arcW - 32;
+          arcProgressRef.current.style.strokeDashoffset = (len * (1 - r)).toFixed(2);
         }
-        if (reticleRef.current) {
+        if (pearlRef.current) {
           const omt = 1 - r;
           const bx = omt * omt * x0 + 2 * omt * r * xm + r * r * x1;
           const by = omt * omt * yEdge + 2 * omt * r * yCtrl + r * r * yEdge;
-          reticleRef.current.setAttribute(
+          pearlRef.current.setAttribute(
             "transform",
             `translate(${bx.toFixed(2)}, ${by.toFixed(2)})`
           );
@@ -353,7 +280,7 @@ export const ChronoDigits: React.FC<ChronoDigitsProps> = React.memo(
       };
       rafId = window.requestAnimationFrame(drive);
       return () => window.cancelAnimationFrame(rafId);
-    }, [running, sweepAnchorMs, sweepAnchorPerf, size, arcW, ribbonW]);
+    }, [running, sweepAnchorMs, sweepAnchorPerf, size, arcW]);
 
     if (size === "mini") {
       return (
@@ -363,15 +290,15 @@ export const ChronoDigits: React.FC<ChronoDigitsProps> = React.memo(
       );
     }
 
-    const fontSize = wide ? "clamp(90px, 12vw, 136px)" : "clamp(72px, 8.6vw, 108px)";
+    const fontSize = wide ? "clamp(92px, 12.2vw, 140px)" : "clamp(74px, 8.8vw, 112px)";
 
     return (
-      <div className="ax-chrono-stage relative flex flex-col items-center px-10 py-2">
-        {/* Whisper-soft luminous radial sanctuary halo for effortless numeral legibility over vivid KnY water */}
+      <div className="ax-chrono-stage relative flex flex-col items-center px-8 py-1">
+        {/* Soft invisible-edge mist aura for effortless contrast over vivid KnY waves */}
         <div
           aria-hidden="true"
-          className="ax-chrono-sanctuary pointer-events-none select-none absolute inset-x-[-28px] inset-y-[-14px] rounded-[48px] transition-opacity duration-500"
-          style={{ opacity: running ? 1 : 0.86 }}
+          className="ax-chrono-sanctuary pointer-events-none select-none absolute inset-x-[-40px] inset-y-[-18px] rounded-full transition-opacity duration-500"
+          style={{ opacity: running ? 1 : 0.85 }}
         />
 
         {/* One-shot 100% compositor-only Water-Breathing Start Ring */}
@@ -383,188 +310,54 @@ export const ChronoDigits: React.FC<ChronoDigitsProps> = React.memo(
           />
         )}
 
-        {/* Celestial Astrolabe Precision Arc (120Hz smooth sweep) */}
-        <CelestialAstrolabeArc
+        {/* Effortless Sculpted Chronograph Numerals */}
+        <button
+          type="button"
+          onClick={onClick}
+          title={title}
+          className="ax-chrono-readout relative font-clock select-none leading-none tracking-[-0.036em] bg-transparent border-0 p-0 inline-flex items-baseline transition-transform duration-200 active:scale-[0.988]"
+          style={{
+            fontSize,
+            cursor: onClick ? "pointer" : "default",
+          }}
+        >
+          <span className="inline-flex items-baseline font-medium">
+            {h.split("").map((ch, i) => (
+              <OdometerDigit key={`h${i}`} char={ch} />
+            ))}
+          </span>
+
+          <PearlColon running={running} />
+
+          <span className="inline-flex items-baseline font-medium">
+            {m.split("").map((ch, i) => (
+              <OdometerDigit key={`m${i}`} char={ch} />
+            ))}
+          </span>
+
+          <PearlColon running={running} subtle />
+
+          <span
+            className="inline-flex items-baseline font-normal"
+            style={{
+              fontSize: "0.78em",
+              transform: "translateY(-0.015em)",
+            }}
+          >
+            {s.split("").map((ch, i) => (
+              <OdometerDigit key={`s${i}`} char={ch} secondary />
+            ))}
+          </span>
+        </button>
+
+        {/* Single Pure 120Hz Water-Horizon Spring-Drive Arc */}
+        <HydroHorizonArc
           wide={wide}
           running={running}
           arcProgressRef={arcProgressRef}
-          reticleRef={reticleRef}
-          arcPathLengthRef={arcPathLengthRef}
+          pearlRef={pearlRef}
+          arcLenRef={arcLenRef}
         />
-
-        {/* Main Chronograph Readout flanked by Star-Rail / WuWa Architectural Brackets */}
-        <div className="relative flex items-center justify-center">
-          {/* Left Precision Architectural Bracket */}
-          <svg
-            width="24"
-            height="76"
-            viewBox="0 0 24 76"
-            aria-hidden="true"
-            className="pointer-events-none select-none mr-3 sm:mr-5 transition-all duration-500"
-            style={{
-              transform: running ? "translate3d(-4px, 0, 0)" : "translate3d(0, 0, 0)",
-              opacity: running ? 0.92 : 0.44,
-            }}
-          >
-            <path
-              d="M 18 4 L 7 15 L 7 61 L 18 72"
-              fill="none"
-              stroke={running ? "var(--accent)" : "var(--border-strong)"}
-              strokeWidth="1.25"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-            <polygon
-              points="7,34 10.5,38 7,42 3.5,38"
-              fill={running ? "var(--accent)" : "var(--border-strong)"}
-            />
-            <line
-              x1="12"
-              y1="20"
-              x2="12"
-              y2="56"
-              stroke="var(--border-subtle)"
-              strokeWidth="0.75"
-              opacity="0.6"
-            />
-          </svg>
-
-          <button
-            type="button"
-            onClick={onClick}
-            title={title}
-            className="ax-chrono-readout relative font-clock select-none leading-none tracking-[-0.032em] bg-transparent border-0 p-0 inline-flex items-baseline transition-transform duration-200 active:scale-[0.988]"
-            style={{
-              fontSize,
-              cursor: onClick ? "pointer" : "default",
-            }}
-          >
-            {/* Hours */}
-            <span className="inline-flex items-baseline font-semibold">
-              {h.split("").map((ch, i) => (
-                <OdometerDigit key={`h${i}`} char={ch} />
-              ))}
-            </span>
-
-            <DiamondColon running={running} />
-
-            {/* Minutes */}
-            <span className="inline-flex items-baseline font-semibold">
-              {m.split("").map((ch, i) => (
-                <OdometerDigit key={`m${i}`} char={ch} />
-              ))}
-            </span>
-
-            <DiamondColon running={running} subtle />
-
-            {/* Seconds Sub-Register (refined horological scale) */}
-            <span
-              className="inline-flex items-baseline font-medium"
-              style={{
-                fontSize: "0.72em",
-                transform: "translateY(-0.02em)",
-              }}
-            >
-              {s.split("").map((ch, i) => (
-                <OdometerDigit key={`s${i}`} char={ch} secondary />
-              ))}
-            </span>
-          </button>
-
-          {/* Right Precision Architectural Bracket */}
-          <svg
-            width="24"
-            height="76"
-            viewBox="0 0 24 76"
-            aria-hidden="true"
-            className="pointer-events-none select-none ml-3 sm:ml-5 transition-all duration-500"
-            style={{
-              transform: running ? "translate3d(4px, 0, 0)" : "translate3d(0, 0, 0)",
-              opacity: running ? 0.92 : 0.44,
-            }}
-          >
-            <path
-              d="M 6 4 L 17 15 L 17 61 L 6 72"
-              fill="none"
-              stroke={running ? "var(--accent)" : "var(--border-strong)"}
-              strokeWidth="1.25"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-            <polygon
-              points="17,34 20.5,38 17,42 13.5,38"
-              fill={running ? "var(--accent)" : "var(--border-strong)"}
-            />
-            <line
-              x1="12"
-              y1="20"
-              x2="12"
-              y2="56"
-              stroke="var(--border-subtle)"
-              strokeWidth="0.75"
-              opacity="0.6"
-            />
-          </svg>
-        </div>
-
-        {/* Pure-GPU 120Hz Spring-Drive Luminous Horizon Ribbon with Starlight Tip */}
-        <div
-          className="mt-4 flex items-center gap-2.5 transition-opacity duration-500"
-          style={{ opacity: running ? 1 : 0.45 }}
-        >
-          <span
-            aria-hidden="true"
-            className="w-1.5 h-1.5 rotate-45 shrink-0"
-            style={{
-              border: `1px solid ${running ? "var(--accent)" : "var(--border-strong)"}`,
-            }}
-          />
-          <div
-            className="relative"
-            style={{
-              width: ribbonW,
-              height: 3,
-            }}
-          >
-            <div
-              className="absolute inset-0 rounded-full overflow-hidden"
-              style={{ background: "var(--border-subtle)" }}
-            >
-              <div
-                ref={filamentRef}
-                className="w-full h-full rounded-full origin-left"
-                style={{
-                  transform: "scaleX(0.01)",
-                  willChange: "transform",
-                  background: running
-                    ? "linear-gradient(90deg, transparent 0%, var(--accent-soft) 18%, var(--accent) 78%, #e0f2fe 100%)"
-                    : "var(--border-strong)",
-                  boxShadow: running ? "0 0 12px var(--accent)" : "none",
-                }}
-              />
-            </div>
-            <span
-              ref={sparkRef}
-              aria-hidden="true"
-              className="pointer-events-none absolute top-1/2 left-0 w-[6px] h-[6px] -ml-[3px] rounded-[1px]"
-              style={{
-                transform: "translate3d(2px, -50%, 0) rotate(45deg)",
-                willChange: "transform",
-                background: running ? "#ffffff" : "var(--border-strong)",
-                boxShadow: running
-                  ? "0 0 0 1.5px var(--accent), 0 0 12px var(--accent-strong)"
-                  : "none",
-              }}
-            />
-          </div>
-          <span
-            aria-hidden="true"
-            className="w-1.5 h-1.5 rotate-45 shrink-0"
-            style={{
-              border: `1px solid ${running ? "var(--accent)" : "var(--border-strong)"}`,
-            }}
-          />
-        </div>
       </div>
     );
   }

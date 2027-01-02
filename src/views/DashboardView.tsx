@@ -1289,19 +1289,19 @@ export const DashboardView: React.FC = React.memo(() => {
           </div>
 
           <div className="relative z-10 flex flex-col items-center text-center my-2">
-            {/* Refined AAA Telemetry Status Crest */}
+            {/* Airy Whisper-Light Telemetry Status Pill */}
             <div
-              className="inline-flex items-center gap-2.5 mb-2.5 px-3.5 py-1 rounded-full text-[12px]"
+              className="inline-flex items-center gap-2 mb-3 px-3.5 py-1 rounded-full text-[12px]"
               style={{
                 background: "var(--bg-water-glass)",
-                border: `1px solid ${isRunning ? "var(--accent-border)" : "var(--border-subtle)"}`,
+                border: `1px solid ${isRunning ? "var(--accent-border)" : "var(--border-hairline)"}`,
                 boxShadow: isRunning
-                  ? "0 0 18px var(--accent-glow), inset 0 1px 0 rgba(255,255,255,0.22)"
+                  ? "0 2px 14px var(--accent-glow), inset 0 1px 0 rgba(255,255,255,0.45)"
                   : "var(--bevel-top)",
               }}
             >
               <span
-                className={`w-1.5 h-1.5 rotate-45 rounded-[1px] ${isRunning ? "ax-diamond-pulse" : ""}`}
+                className={`w-1.5 h-1.5 rounded-full ${isRunning ? "ax-pearl-breathe" : ""}`}
                 style={{
                   background: isRunning
                     ? "var(--accent)"
@@ -1312,24 +1312,24 @@ export const DashboardView: React.FC = React.memo(() => {
                 }}
               />
               <span
-                className="font-semibold tracking-[0.04em] uppercase text-[11px]"
+                className="font-medium tracking-[0.01em] text-[12px]"
                 style={{
-                  color: isRunning ? "var(--accent)" : "var(--text-secondary)",
+                  color: isRunning ? "var(--accent-strong)" : "var(--text-secondary)",
                 }}
               >
                 {isRunning
                   ? "Đang học"
                   : isPaused
-                    ? "Tạm dừng"
-                    : "Tổng hôm nay"}
+                    ? "Đang tạm dừng"
+                    : "Tổng thời gian học hôm nay"}
               </span>
               {!isIdle && (
                 <>
-                  <span style={{ color: "var(--border-strong)" }}>|</span>
+                  <span style={{ color: "var(--border-strong)" }}>·</span>
                   <button
                     type="button"
                     onClick={toggleHeroClockMode}
-                    className="font-mono-num text-[11.5px] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
+                    className="font-mono-num text-[12px] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
                     style={{ color: "var(--text-secondary)" }}
                     title="Nhấp để hoán đổi Tổng hôm nay và Phiên hiện tại"
                   >
@@ -1351,23 +1351,22 @@ export const DashboardView: React.FC = React.memo(() => {
               title={!isIdle ? "Nhấp để hoán đổi Tổng hôm nay / Phiên hiện tại" : undefined}
             />
 
-            {/* AAA Sculpted Chamfered Hero Command Actuators (0ms Optimistic, Expanding Lock-On Brackets) */}
+            {/* Airy Luminous Hydro-Crystal Hero Actuators (0ms Optimistic, 120Hz Magnetic Float) */}
             <div className="mt-6 flex items-center justify-center gap-3.5">
               {isIdle && (
                 <>
                   <div className="ax-aaa-shell">
-                    <span className="ax-aaa-bracket ax-aaa-bracket-l" aria-hidden="true" />
+                    <span className="ax-aaa-halo" aria-hidden="true" />
                     <button
                       type="button"
                       data-sound-custom="true"
                       onClick={handleStart}
                       className="ax-aaa-cta flex items-center justify-center gap-2.5 cursor-pointer"
                     >
-                      <span className="ax-aaa-cta-filigree" aria-hidden="true" />
-                      <Play size={14} fill="currentColor" className="relative z-10" />
+                      <span className="ax-aaa-cta-glaze" aria-hidden="true" />
+                      <Play size={14.5} fill="currentColor" className="ax-aaa-icon relative z-10" />
                       <span className="relative z-10">Bắt đầu học</span>
                     </button>
-                    <span className="ax-aaa-bracket ax-aaa-bracket-r" aria-hidden="true" />
                   </div>
                   <div className="ax-aaa-sec-shell">
                     <button
@@ -1375,8 +1374,7 @@ export const DashboardView: React.FC = React.memo(() => {
                       onClick={() => handleOpenSessionModal(null)}
                       className="ax-aaa-sec flex items-center justify-center gap-2 cursor-pointer"
                     >
-                      <span className="ax-aaa-sec-filigree" aria-hidden="true" />
-                      <Plus size={14} className="relative z-10" />
+                      <Plus size={14.5} className="ax-aaa-icon relative z-10" />
                       <span className="relative z-10">Ghi thủ công</span>
                     </button>
                   </div>
@@ -1386,7 +1384,7 @@ export const DashboardView: React.FC = React.memo(() => {
               {isRunning && (
                 <>
                   <div className="ax-aaa-shell">
-                    <span className="ax-aaa-bracket ax-aaa-bracket-l" aria-hidden="true" />
+                    <span className="ax-aaa-halo" aria-hidden="true" />
                     <button
                       type="button"
                       data-sound-custom="true"
@@ -1394,11 +1392,10 @@ export const DashboardView: React.FC = React.memo(() => {
                       onClick={handlePause}
                       className="ax-aaa-cta flex items-center justify-center gap-2.5 cursor-pointer"
                     >
-                      <span className="ax-aaa-cta-filigree" aria-hidden="true" />
-                      <Pause size={14} fill="currentColor" className="relative z-10" />
+                      <span className="ax-aaa-cta-glaze" aria-hidden="true" />
+                      <Pause size={14.5} fill="currentColor" className="ax-aaa-icon relative z-10" />
                       <span className="relative z-10">Tạm dừng</span>
                     </button>
-                    <span className="ax-aaa-bracket ax-aaa-bracket-r" aria-hidden="true" />
                   </div>
                   <div className="ax-aaa-sec-shell">
                     <button
@@ -1407,8 +1404,7 @@ export const DashboardView: React.FC = React.memo(() => {
                       onClick={handleStop}
                       className="ax-aaa-sec flex items-center justify-center gap-2 cursor-pointer"
                     >
-                      <span className="ax-aaa-sec-filigree" aria-hidden="true" />
-                      <Square size={11.5} fill="currentColor" className="relative z-10" />
+                      <Square size={12} fill="currentColor" className="ax-aaa-icon relative z-10" />
                       <span className="relative z-10">Kết thúc phiên</span>
                     </button>
                   </div>
@@ -1418,18 +1414,17 @@ export const DashboardView: React.FC = React.memo(() => {
               {isPaused && (
                 <>
                   <div className="ax-aaa-shell">
-                    <span className="ax-aaa-bracket ax-aaa-bracket-l" aria-hidden="true" />
+                    <span className="ax-aaa-halo" aria-hidden="true" />
                     <button
                       type="button"
                       data-sound-custom="true"
                       onClick={handleResume}
                       className="ax-aaa-cta flex items-center justify-center gap-2.5 cursor-pointer"
                     >
-                      <span className="ax-aaa-cta-filigree" aria-hidden="true" />
-                      <Play size={14} fill="currentColor" className="relative z-10" />
+                      <span className="ax-aaa-cta-glaze" aria-hidden="true" />
+                      <Play size={14.5} fill="currentColor" className="ax-aaa-icon relative z-10" />
                       <span className="relative z-10">Tiếp tục</span>
                     </button>
-                    <span className="ax-aaa-bracket ax-aaa-bracket-r" aria-hidden="true" />
                   </div>
                   <div className="ax-aaa-sec-shell">
                     <button
@@ -1438,8 +1433,7 @@ export const DashboardView: React.FC = React.memo(() => {
                       onClick={handleStop}
                       className="ax-aaa-sec flex items-center justify-center gap-2 cursor-pointer"
                     >
-                      <span className="ax-aaa-sec-filigree" aria-hidden="true" />
-                      <Square size={11.5} fill="currentColor" className="relative z-10" />
+                      <Square size={12} fill="currentColor" className="ax-aaa-icon relative z-10" />
                       <span className="relative z-10">Kết thúc & lưu</span>
                     </button>
                   </div>
