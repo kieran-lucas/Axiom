@@ -192,6 +192,10 @@ impl StudyEngine {
         Ok(None)
     }
 
+    pub fn active_session_id(&self) -> Option<&str> {
+        self.active.as_ref().map(|c| c.session_id.as_str())
+    }
+
     pub fn dismiss_recovery(&mut self) {
         self.last_recovery = None;
     }
@@ -599,8 +603,9 @@ impl StudyEngine {
             //   - During an extreme forward jump (`delta_wall_ms - delta_unbiased_ms > 60_000`), treating unobserved OS suspend safely
             //     when `delta_unbiased_ms < 15_000` guarantees ZERO sleep time is ever miscounted; and if it was a manual forward clock change,
             //     we log it transparently in system logs so the user is aware!
-            if delta_wall_ms > 30_000 && delta_unbiased_ms < 15_000 {
-                // Check if system was genuinely suspended (wall jumped >= 60s between 5s ticks)
+            let sleep_gap_ms = delta_wall_ms - delta_unbiased_ms;
+            if delta_wall_ms > 30_000 && (delta_unbiased_ms < 15_000 || sleep_gap_ms > 25_000) {
+                // Check if system was genuinely suspended (wall jumped significantly faster than unbiased CPU time)
                 let mins = (ctx.accumulated_study_ms
                     + if ctx.status == TimerStatus::Running {
                         Self::unbiased_delta_ms(
@@ -758,7 +763,8 @@ impl StudyEngine {
         let now_unbiased = self.clock.unbiased_100ns();
         let today_date = time_util::local_date_from_ms(now_utc);
 
-        let (stored_today_study, stored_today_rest, _) = db.compute_stored_day_totals(&today_date)?;
+        let (stored_today_study, stored_today_rest, _) =
+            db.compute_stored_day_totals_excluding(&today_date, self.active_session_id())?;
         let day_bounds = time_util::local_day_bounds_ms(&today_date);
 
         let Some(ctx) = &self.active else {
@@ -880,6 +886,13 @@ impl StudyEngine {
     fn persist_checkpoint(&self, db: &Database, ctx: &RunningContext) -> Result<(), String> {
         let segments_json =
             serde_json::to_string(&ctx.completed_segments).map_err(|e| e.to_string())?;
+        // Store a strictly monotonic heartbeat end timestamp anchored to unbiased CPU delta so
+        // crash recovery never loses progress if Windows system clock jumps backward.
+        let seg_elapsed_ms = Self::unbiased_delta_ms(
+            ctx.current_segment_start_unbiased_100ns,
+            ctx.last_heartbeat_unbiased_100ns,
+        );
+        let monotonic_heartbeat_utc_ms = ctx.current_segment_start_utc_ms + seg_elapsed_ms;
         let row = ActiveTimerRow {
             session_id: ctx.session_id.clone(),
             status: match ctx.status {
@@ -893,7 +906,7 @@ impl StudyEngine {
             current_segment_start_ms: ctx.current_segment_start_utc_ms,
             accumulated_study_ms: ctx.accumulated_study_ms,
             accumulated_pause_ms: ctx.accumulated_pause_ms,
-            last_heartbeat_utc_ms: ctx.last_heartbeat_utc_ms,
+            last_heartbeat_utc_ms: monotonic_heartbeat_utc_ms,
             last_heartbeat_unbiased_100ns: ctx.last_heartbeat_unbiased_100ns as i64,
             pending_idle_start_ms: ctx.pending_idle.as_ref().map(|i| i.idle_started_ms),
             pending_idle_detected_ms: ctx.pending_idle.as_ref().map(|i| i.detected_at_ms),
@@ -1206,5 +1219,108 @@ mod tests {
         assert_eq!(sessions[0].total_active_ms, 42 * 60_000);
         assert_eq!(sessions[0].end_reason, "system_shutdown");
         assert!(db.load_active_timer().unwrap().is_none());
+    }
+
+    #[test]
+    fn test_active_session_never_double_counted_if_stored_copy_exists() {
+        let dir = TempDir::new().unwrap();
+        let mut db = Database::open_in_dir(dir.path()).unwrap();
+        let start_ms = Local
+            .with_ymd_and_hms(2026, 6, 15, 5, 0, 0)
+            .single()
+            .unwrap()
+            .timestamp_millis();
+        let clock = Arc::new(MockClock::new(start_ms));
+        let mut engine = StudyEngine::new(clock.clone());
+
+        engine.start(&mut db, None, None).unwrap();
+        clock.advance_normal(5 * 3600 * 1000); // 5h active study
+        engine.heartbeat_tick(&mut db).unwrap();
+
+        // Simulate a rogue/duplicate persisted copy with the SAME session_id in SQLite
+        let active_id = engine.active_session_id().unwrap().to_string();
+        let rogue_session = StudySession {
+            id: active_id.clone(),
+            subject_id: None,
+            task_id: None,
+            started_at_ms: start_ms,
+            ended_at_ms: start_ms + 5 * 3600 * 1000,
+            total_active_ms: 5 * 3600 * 1000,
+            total_paused_ms: 0,
+            quality_rating: None,
+            note: String::new(),
+            source: "timer".to_string(),
+            end_reason: "crash_recovered".to_string(),
+            created_at_ms: start_ms,
+            updated_at_ms: start_ms,
+            segments: vec![SessionSegment {
+                id: Uuid::new_v4().to_string(),
+                session_id: active_id,
+                start_ms,
+                end_ms: start_ms + 5 * 3600 * 1000,
+                kind: "study".to_string(),
+            }],
+        };
+        db.insert_session_with_segments(&rogue_session).unwrap();
+
+        // Snapshot MUST remain strictly 5h (NOT 10h!)
+        let snap = engine.snapshot(&db).unwrap();
+        assert_eq!(snap.live_session_study_ms, 5 * 3600 * 1000);
+        assert_eq!(snap.live_today_study_ms, 5 * 3600 * 1000);
+    }
+
+    #[test]
+    fn test_backward_clock_jump_before_crash_recovers_exact_duration() {
+        let dir = TempDir::new().unwrap();
+        let start_ms = Local
+            .with_ymd_and_hms(2026, 6, 15, 10, 0, 0)
+            .single()
+            .unwrap()
+            .timestamp_millis();
+        let clock = Arc::new(MockClock::new(start_ms));
+
+        {
+            let mut db = Database::open_in_dir(dir.path()).unwrap();
+            let mut engine = StudyEngine::new(clock.clone());
+            engine.start(&mut db, None, None).unwrap();
+            clock.advance_normal(10 * 60_000);
+            engine.heartbeat_tick(&mut db).unwrap();
+            // Clock jumps backward by 3 hours while user studies another 20m, then crashes
+            clock.jump_wall_clock(-3 * 3600 * 1000);
+            clock.advance_normal(20 * 60_000);
+            engine.heartbeat_tick(&mut db).unwrap();
+        }
+
+        let mut db = Database::open_in_dir(dir.path()).unwrap();
+        let mut engine = StudyEngine::new(clock.clone());
+        let rec = engine.recover_on_startup(&mut db).unwrap().unwrap();
+        assert_eq!(rec.recovered_ms, 30 * 60_000);
+    }
+
+    #[test]
+    fn test_modern_standby_partial_drips_sleep_excluded() {
+        let dir = TempDir::new().unwrap();
+        let mut db = Database::open_in_dir(dir.path()).unwrap();
+        let start_ms = Local
+            .with_ymd_and_hms(2026, 6, 15, 14, 0, 0)
+            .single()
+            .unwrap()
+            .timestamp_millis();
+        let clock = Arc::new(MockClock::new(start_ms));
+        let mut engine = StudyEngine::new(clock.clone());
+
+        engine.start(&mut db, None, None).unwrap();
+        clock.advance_normal(30 * 60_000);
+        engine.heartbeat_tick(&mut db).unwrap();
+
+        // Simulate 20s shallow awake + 2h DRIPS Modern Standby between heartbeats
+        clock.advance_normal(20_000);
+        clock.advance_sleep(2 * 3600 * 1000);
+        let changed = engine.heartbeat_tick(&mut db).unwrap();
+        assert!(changed);
+
+        let snap = engine.snapshot(&db).unwrap();
+        assert_eq!(snap.status, TimerStatus::Idle);
+        assert_eq!(snap.live_today_study_ms, 30 * 60_000);
     }
 }

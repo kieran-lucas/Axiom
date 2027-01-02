@@ -46,7 +46,11 @@ pub fn compute_analytics_report(
     let mut study_by_subject: HashMap<Option<String>, (i64, HashSet<String>)> = HashMap::new();
     let mut hourly_ms = vec![0i64; 24];
 
+    let active_sid = engine.active_session_id();
     for sess in &sessions {
+        if active_sid == Some(sess.id.as_str()) {
+            continue;
+        }
         for seg in &sess.segments {
             let clipped_start = seg.start_ms.max(range_start_ms);
             let clipped_end = seg.end_ms.min(range_end_ms);
@@ -384,7 +388,11 @@ pub fn compute_year_heatmap(
     let mut study_by_date: HashMap<String, i64> = HashMap::new();
     let mut sess_by_date: HashMap<String, HashSet<String>> = HashMap::new();
 
+    let active_sid = engine.active_session_id();
     for sess in &sessions {
+        if active_sid == Some(sess.id.as_str()) {
+            continue;
+        }
         for seg in &sess.segments {
             if seg.kind != "study" {
                 continue;
@@ -448,7 +456,8 @@ pub fn compute_study_streak(db: &Database, engine: &StudyEngine) -> Result<usize
         let Some(d) = time_util::add_days(&today, -offset) else {
             break;
         };
-        let (stored, _, _) = db.compute_stored_day_totals(&d)?;
+        let (stored, _, _) =
+            db.compute_stored_day_totals_excluding(&d, engine.active_session_id())?;
         let (live, _, _) = engine.active_contribution_for_date(&d);
         let total = stored + live;
         if total >= 60_000 {

@@ -62,12 +62,16 @@ pub fn system_idle_ms() -> u64 {
 #[cfg(windows)]
 pub fn start_power_monitor(callback: Arc<dyn Fn(PowerEvent) + Send + Sync + 'static>) {
     use std::sync::OnceLock;
-    use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+    use windows_sys::Win32::Foundation::{HANDLE, HWND, LPARAM, LRESULT, WPARAM};
     use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+    use windows_sys::Win32::System::Power::{
+        RegisterSuspendResumeNotification, UnregisterSuspendResumeNotification,
+    };
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         CreateWindowExW, DefWindowProcW, DispatchMessageW, GetMessageW, RegisterClassW,
-        TranslateMessage, MSG, PBT_APMRESUMEAUTOMATIC, PBT_APMRESUMESUSPEND, PBT_APMSUSPEND,
-        WM_ENDSESSION, WM_POWERBROADCAST, WM_QUERYENDSESSION, WNDCLASSW, WS_OVERLAPPED,
+        TranslateMessage, DEVICE_NOTIFY_WINDOW_HANDLE, MSG, PBT_APMRESUMEAUTOMATIC,
+        PBT_APMRESUMESUSPEND, PBT_APMSUSPEND, WM_ENDSESSION, WM_POWERBROADCAST,
+        WM_QUERYENDSESSION, WNDCLASSW, WS_OVERLAPPED,
     };
 
     static CALLBACK: OnceLock<Arc<dyn Fn(PowerEvent) + Send + Sync + 'static>> = OnceLock::new();
@@ -149,10 +153,22 @@ pub fn start_power_monitor(callback: Arc<dyn Fn(PowerEvent) + Send + Sync + 'sta
                 return;
             }
 
+            // CRITICAL for Windows 10/11 Modern Standby (S0ix):
+            // Without RegisterSuspendResumeNotification, Windows does NOT send PBT_APMSUSPEND
+            // when entering Modern Standby!
+            let reg_handle = RegisterSuspendResumeNotification(
+                hwnd as HANDLE,
+                DEVICE_NOTIFY_WINDOW_HANDLE,
+            );
+
             let mut msg: MSG = std::mem::zeroed();
             while GetMessageW(&mut msg, std::ptr::null_mut(), 0, 0) > 0 {
                 TranslateMessage(&msg);
                 DispatchMessageW(&msg);
+            }
+
+            if reg_handle != 0 {
+                let _ = UnregisterSuspendResumeNotification(reg_handle);
             }
         })
         .ok();

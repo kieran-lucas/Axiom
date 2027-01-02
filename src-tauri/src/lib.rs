@@ -485,34 +485,26 @@ fn spawn_background_services(app: AppHandle) {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    let mut db = Database::open_default().expect("Không thể khởi tạo cơ sở dữ liệu Axiom");
-    let mut engine = StudyEngine::new(Arc::new(SystemClock));
-    let _ = engine.recover_on_startup(&mut db);
-    let initial_settings = db.get_settings().unwrap_or_default();
-    let initial_snap = engine.snapshot(&db).ok();
-
-    let launched_minimized = std::env::args().any(|a| a == "--minimized")
-        || (initial_settings.autostart_enabled
-            && initial_settings.autostart_minimized
-            && std::env::args().any(|a| a == "--autostart"));
-
-    let main_bounds = db.get_window_bounds("main");
-    let mini_bounds = db.get_window_bounds("mini");
-
-    let state = AppState {
-        engine: Mutex::new(engine),
-        db: Mutex::new(db),
-        tray_controls: Mutex::new(None),
-        pending_bounds: Mutex::new(std::collections::HashMap::new()),
-    };
-
     tauri::Builder::default()
-        .manage(state)
+        // CRITICAL: `single_instance` MUST be the very first plugin registered, and Database /
+        // crash recovery MUST only run inside `.setup()` AFTER single-instance lock acquisition!
+        // Otherwise launching a 2nd process (e.g. clicking Desktop shortcut while app is in tray)
+        // would falsely "crash-recover" the still-running live session and double-count study hours!
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             if let Some(win) = app.get_webview_window("main") {
                 let _ = win.unminimize();
                 let _ = win.show();
                 let _ = win.set_focus();
+            }
+            if let Some(state) = app.try_state::<AppState>() {
+                let snap_opt = {
+                    let engine = state.engine.lock();
+                    let db = state.db.lock();
+                    engine.snapshot(&db).ok()
+                };
+                if let Some(snap) = snap_opt {
+                    emit_timer_only(app, &snap);
+                }
             }
         }))
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
@@ -522,6 +514,28 @@ pub fn run() {
         ))
         .plugin(tauri_plugin_dialog::init())
         .setup(move |app| {
+            let mut db =
+                Database::open_default().expect("Không thể khởi tạo cơ sở dữ liệu Axiom");
+            let mut engine = StudyEngine::new(Arc::new(SystemClock));
+            let _ = engine.recover_on_startup(&mut db);
+            let initial_settings = db.get_settings().unwrap_or_default();
+            let initial_snap = engine.snapshot(&db).ok();
+
+            let launched_minimized = std::env::args().any(|a| a == "--minimized")
+                || (initial_settings.autostart_enabled
+                    && initial_settings.autostart_minimized
+                    && std::env::args().any(|a| a == "--autostart"));
+
+            let main_bounds = db.get_window_bounds("main");
+            let mini_bounds = db.get_window_bounds("mini");
+
+            app.manage(AppState {
+                engine: Mutex::new(engine),
+                db: Mutex::new(db),
+                tray_controls: Mutex::new(None),
+                pending_bounds: Mutex::new(std::collections::HashMap::new()),
+            });
+
             let handle = app.handle().clone();
             setup_tray(&handle, initial_settings.autostart_enabled)?;
             if let Some(ref s) = initial_snap {
@@ -591,8 +605,9 @@ pub fn run() {
                                     height: size.height,
                                     maximized: window.is_maximized().unwrap_or(false),
                                 };
-                                let state = window.app_handle().state::<AppState>();
-                                state.pending_bounds.lock().insert(label.to_string(), bounds);
+                                if let Some(state) = window.app_handle().try_state::<AppState>() {
+                                    state.pending_bounds.lock().insert(label.to_string(), bounds);
+                                }
                             }
                         }
                     }
@@ -603,7 +618,9 @@ pub fn run() {
                         api.prevent_close();
                         let _ = window.hide();
                     } else if label == "main" {
-                        let state = window.app_handle().state::<AppState>();
+                        let Some(state) = window.app_handle().try_state::<AppState>() else {
+                            return;
+                        };
                         let minimize_to_tray = state
                             .db
                             .lock()

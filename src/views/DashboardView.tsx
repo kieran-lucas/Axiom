@@ -1288,10 +1288,20 @@ export const DashboardView: React.FC = React.memo(() => {
             </button>
           </div>
 
-          <div className="relative z-10 flex flex-col items-center text-center my-3">
-            <div className="flex items-center gap-2 mb-3 text-[12.5px]">
+          <div className="relative z-10 flex flex-col items-center text-center my-2">
+            {/* Refined AAA Telemetry Status Crest */}
+            <div
+              className="inline-flex items-center gap-2.5 mb-2.5 px-3.5 py-1 rounded-full text-[12px]"
+              style={{
+                background: "var(--bg-water-glass)",
+                border: `1px solid ${isRunning ? "var(--accent-border)" : "var(--border-subtle)"}`,
+                boxShadow: isRunning
+                  ? "0 0 18px var(--accent-glow), inset 0 1px 0 rgba(255,255,255,0.22)"
+                  : "var(--bevel-top)",
+              }}
+            >
               <span
-                className="w-2 h-2 rounded-full"
+                className={`w-1.5 h-1.5 rotate-45 rounded-[1px] ${isRunning ? "ax-diamond-pulse" : ""}`}
                 style={{
                   background: isRunning
                     ? "var(--accent)"
@@ -1302,7 +1312,7 @@ export const DashboardView: React.FC = React.memo(() => {
                 }}
               />
               <span
-                className="font-medium tracking-[0.02em]"
+                className="font-semibold tracking-[0.04em] uppercase text-[11px]"
                 style={{
                   color: isRunning ? "var(--accent)" : "var(--text-secondary)",
                 }}
@@ -1310,16 +1320,16 @@ export const DashboardView: React.FC = React.memo(() => {
                 {isRunning
                   ? "Đang học"
                   : isPaused
-                    ? "Đang tạm dừng"
-                    : "Tổng thời gian học hôm nay"}
+                    ? "Tạm dừng"
+                    : "Tổng hôm nay"}
               </span>
               {!isIdle && (
                 <>
-                  <span style={{ color: "var(--text-tertiary)" }}>·</span>
+                  <span style={{ color: "var(--border-strong)" }}>|</span>
                   <button
                     type="button"
                     onClick={toggleHeroClockMode}
-                    className="font-mono-num hover:underline cursor-pointer"
+                    className="font-mono-num text-[11.5px] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
                     style={{ color: "var(--text-secondary)" }}
                     title="Nhấp để hoán đổi Tổng hôm nay và Phiên hiện tại"
                   >
@@ -1341,73 +1351,98 @@ export const DashboardView: React.FC = React.memo(() => {
               title={!isIdle ? "Nhấp để hoán đổi Tổng hôm nay / Phiên hiện tại" : undefined}
             />
 
-            {/* Instant 0ms Optimistic Primary Actuators */}
-            <div className="mt-7 flex items-center justify-center gap-3">
+            {/* AAA Sculpted Chamfered Hero Command Actuators (0ms Optimistic, Expanding Lock-On Brackets) */}
+            <div className="mt-6 flex items-center justify-center gap-3.5">
               {isIdle && (
                 <>
-                  <button
-                    type="button"
-                    data-sound-custom="true"
-                    onClick={handleStart}
-                    className="ax-btn-primary h-11 px-7 rounded-full flex items-center gap-2.5 text-[14px] cursor-pointer"
-                  >
-                    <Play size={14.5} fill="currentColor" />
-                    <span>Bắt đầu học</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleOpenSessionModal(null)}
-                    className="ax-btn-subtle h-11 px-4 rounded-full flex items-center gap-1.5 text-[13px] cursor-pointer"
-                  >
-                    <Plus size={14} />
-                    <span>Ghi thủ công</span>
-                  </button>
+                  <div className="ax-aaa-shell">
+                    <span className="ax-aaa-bracket ax-aaa-bracket-l" aria-hidden="true" />
+                    <button
+                      type="button"
+                      data-sound-custom="true"
+                      onClick={handleStart}
+                      className="ax-aaa-cta flex items-center justify-center gap-2.5 cursor-pointer"
+                    >
+                      <span className="ax-aaa-cta-filigree" aria-hidden="true" />
+                      <Play size={14} fill="currentColor" className="relative z-10" />
+                      <span className="relative z-10">Bắt đầu học</span>
+                    </button>
+                    <span className="ax-aaa-bracket ax-aaa-bracket-r" aria-hidden="true" />
+                  </div>
+                  <div className="ax-aaa-sec-shell">
+                    <button
+                      type="button"
+                      onClick={() => handleOpenSessionModal(null)}
+                      className="ax-aaa-sec flex items-center justify-center gap-2 cursor-pointer"
+                    >
+                      <span className="ax-aaa-sec-filigree" aria-hidden="true" />
+                      <Plus size={14} className="relative z-10" />
+                      <span className="relative z-10">Ghi thủ công</span>
+                    </button>
+                  </div>
                 </>
               )}
 
               {isRunning && (
                 <>
-                  <button
-                    type="button"
-                    data-sound-custom="true"
-                    onClick={handlePause}
-                    className="ax-btn-primary h-11 px-7 rounded-full flex items-center gap-2.5 text-[14px] cursor-pointer"
-                  >
-                    <Pause size={14.5} fill="currentColor" />
-                    <span>Tạm dừng</span>
-                  </button>
-                  <button
-                    type="button"
-                    data-sound-custom="true"
-                    onClick={handleStop}
-                    className="ax-btn-subtle h-11 px-5 rounded-full flex items-center gap-2 text-[13px] cursor-pointer"
-                  >
-                    <Square size={12.5} fill="currentColor" />
-                    <span>Kết thúc phiên</span>
-                  </button>
+                  <div className="ax-aaa-shell">
+                    <span className="ax-aaa-bracket ax-aaa-bracket-l" aria-hidden="true" />
+                    <button
+                      type="button"
+                      data-sound-custom="true"
+                      data-running="true"
+                      onClick={handlePause}
+                      className="ax-aaa-cta flex items-center justify-center gap-2.5 cursor-pointer"
+                    >
+                      <span className="ax-aaa-cta-filigree" aria-hidden="true" />
+                      <Pause size={14} fill="currentColor" className="relative z-10" />
+                      <span className="relative z-10">Tạm dừng</span>
+                    </button>
+                    <span className="ax-aaa-bracket ax-aaa-bracket-r" aria-hidden="true" />
+                  </div>
+                  <div className="ax-aaa-sec-shell">
+                    <button
+                      type="button"
+                      data-sound-custom="true"
+                      onClick={handleStop}
+                      className="ax-aaa-sec flex items-center justify-center gap-2 cursor-pointer"
+                    >
+                      <span className="ax-aaa-sec-filigree" aria-hidden="true" />
+                      <Square size={11.5} fill="currentColor" className="relative z-10" />
+                      <span className="relative z-10">Kết thúc phiên</span>
+                    </button>
+                  </div>
                 </>
               )}
 
               {isPaused && (
                 <>
-                  <button
-                    type="button"
-                    data-sound-custom="true"
-                    onClick={handleResume}
-                    className="ax-btn-primary h-11 px-7 rounded-full flex items-center gap-2.5 text-[14px] cursor-pointer"
-                  >
-                    <Play size={14.5} fill="currentColor" />
-                    <span>Tiếp tục</span>
-                  </button>
-                  <button
-                    type="button"
-                    data-sound-custom="true"
-                    onClick={handleStop}
-                    className="ax-btn-subtle h-11 px-5 rounded-full flex items-center gap-2 text-[13px] cursor-pointer"
-                  >
-                    <Square size={12.5} fill="currentColor" />
-                    <span>Kết thúc & lưu</span>
-                  </button>
+                  <div className="ax-aaa-shell">
+                    <span className="ax-aaa-bracket ax-aaa-bracket-l" aria-hidden="true" />
+                    <button
+                      type="button"
+                      data-sound-custom="true"
+                      onClick={handleResume}
+                      className="ax-aaa-cta flex items-center justify-center gap-2.5 cursor-pointer"
+                    >
+                      <span className="ax-aaa-cta-filigree" aria-hidden="true" />
+                      <Play size={14} fill="currentColor" className="relative z-10" />
+                      <span className="relative z-10">Tiếp tục</span>
+                    </button>
+                    <span className="ax-aaa-bracket ax-aaa-bracket-r" aria-hidden="true" />
+                  </div>
+                  <div className="ax-aaa-sec-shell">
+                    <button
+                      type="button"
+                      data-sound-custom="true"
+                      onClick={handleStop}
+                      className="ax-aaa-sec flex items-center justify-center gap-2 cursor-pointer"
+                    >
+                      <span className="ax-aaa-sec-filigree" aria-hidden="true" />
+                      <Square size={11.5} fill="currentColor" className="relative z-10" />
+                      <span className="relative z-10">Kết thúc & lưu</span>
+                    </button>
+                  </div>
                 </>
               )}
             </div>

@@ -879,35 +879,66 @@ impl Database {
     /// Computes exact (study_ms, pause_ms, session_ids) overlapping a specific local date YYYY-MM-DD
     /// by clipping every stored segment against that day's exact midnight bounds.
     pub fn compute_stored_day_totals(&self, date_str: &str) -> Result<(i64, i64, usize), String> {
+        self.compute_stored_day_totals_excluding(date_str, None)
+    }
+
+    /// Same as `compute_stored_day_totals`, but explicitly excludes an active in-memory `session_id`
+    /// so a live running session can NEVER be double-counted against any stored copy in SQLite.
+    pub fn compute_stored_day_totals_excluding(
+        &self,
+        date_str: &str,
+        exclude_session_id: Option<&str>,
+    ) -> Result<(i64, i64, usize), String> {
         let Some((day_start, day_end)) = time_util::local_day_bounds_ms(date_str) else {
             return Ok((0, 0, 0));
         };
-        let mut stmt = self
-            .conn
-            .prepare(
-                "SELECT session_id, start_ms, end_ms, kind
-                 FROM session_segments
-                 WHERE end_ms > ?1 AND start_ms < ?2",
-            )
-            .map_err(|e| e.to_string())?;
 
         let mut study_ms = 0i64;
         let mut pause_ms = 0i64;
         let mut sessions = HashSet::new();
 
-        let rows = stmt
-            .query_map(params![day_start, day_end], |r| {
-                Ok((
-                    r.get::<_, String>(0)?,
-                    r.get::<_, i64>(1)?,
-                    r.get::<_, i64>(2)?,
-                    r.get::<_, String>(3)?,
-                ))
-            })
-            .map_err(|e| e.to_string())?;
+        let map_row = |r: &rusqlite::Row<'_>| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, i64>(1)?,
+                r.get::<_, i64>(2)?,
+                r.get::<_, String>(3)?,
+            ))
+        };
 
-        for row in rows {
-            let (sid, s, e, kind) = row.map_err(|er| er.to_string())?;
+        let collected: Vec<(String, i64, i64, String)> = if let Some(excl) = exclude_session_id {
+            let mut stmt = self
+                .conn
+                .prepare(
+                    "SELECT session_id, start_ms, end_ms, kind
+                     FROM session_segments
+                     WHERE end_ms > ?1 AND start_ms < ?2 AND session_id != ?3",
+                )
+                .map_err(|e| e.to_string())?;
+            let rows = stmt
+                .query_map(params![day_start, day_end, excl], map_row)
+                .map_err(|e| e.to_string())?
+                .collect::<Result<Vec<_>, _>>()
+                .map_err(|e| e.to_string())?;
+            rows
+        } else {
+            let mut stmt = self
+                .conn
+                .prepare(
+                    "SELECT session_id, start_ms, end_ms, kind
+                     FROM session_segments
+                     WHERE end_ms > ?1 AND start_ms < ?2",
+                )
+                .map_err(|e| e.to_string())?;
+            let rows = stmt
+                .query_map(params![day_start, day_end], map_row)
+                .map_err(|e| e.to_string())?
+                .collect::<Result<Vec<_>, _>>()
+                .map_err(|e| e.to_string())?;
+            rows
+        };
+
+        for (sid, s, e, kind) in collected {
             let ov = time_util::overlap_ms(s, e, day_start, day_end);
             if ov > 0 {
                 if kind == "study" {

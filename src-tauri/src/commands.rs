@@ -345,7 +345,8 @@ pub fn get_day_detail(
 ) -> Result<DayDetailBundle, String> {
     let engine = state.engine.lock();
     let db = state.db.lock();
-    let (stored_study, stored_rest, _) = db.compute_stored_day_totals(&date)?;
+    let (stored_study, stored_rest, _) =
+        db.compute_stored_day_totals_excluding(&date, engine.active_session_id())?;
     let (live_study, live_rest, _) = engine.active_contribution_for_date(&date);
     let eval = db.evaluate_day(&date, stored_study + live_study, stored_rest + live_rest)?;
     let sessions = db.list_sessions_for_date(&date)?;

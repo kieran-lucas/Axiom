@@ -314,6 +314,30 @@ export const AxiomProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     };
   }, [refreshAll]);
 
+  // Re-sync timer authoritatively from Rust whenever window regains visibility/focus
+  // (eliminates any WebView2 performance.now() drift after minimize/sleep)
+  useEffect(() => {
+    let lastSync = 0;
+    const syncNow = () => {
+      const now = performance.now();
+      if (now - lastSync < 900) return;
+      lastSync = now;
+      api
+        .getTimerSnapshot()
+        .then((snap) => reconcileTimer(snap))
+        .catch(() => {});
+    };
+    const onVis = () => {
+      if (document.visibilityState === "visible") syncNow();
+    };
+    window.addEventListener("focus", syncNow);
+    document.addEventListener("visibilitychange", onVis);
+    return () => {
+      window.removeEventListener("focus", syncNow);
+      document.removeEventListener("visibilitychange", onVis);
+    };
+  }, [reconcileTimer]);
+
   useEffect(() => {
     const mq = window.matchMedia("(prefers-color-scheme: dark)");
     const onChange = (e: MediaQueryListEvent) => setSystemDark(e.matches);
@@ -381,7 +405,9 @@ export const AxiomProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           const nextStatus: TimerStatus = cur.status === "running" ? "paused" : "running";
           playUiSound(nextStatus === "running" ? "start" : "pause");
           const elapsed =
-            cur.status === "running" ? Math.max(0, Date.now() - cur.serverNowMs) : 0;
+            cur.status === "running"
+              ? Math.min(Math.max(0, Date.now() - cur.serverNowMs), 10_000)
+              : 0;
           const prev = setTimerOptimistic(
             nextStatus,
             cur.status === "idle" ? 0 : cur.liveSessionStudyMs + elapsed,
