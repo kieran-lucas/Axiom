@@ -50,20 +50,14 @@
   --kny-ink: #70d6ff;
   --wave-primary: rgba(92, 226, 255, 0.48);
   --wave-secondary: rgba(30, 132, 240, 0.28);
-  /* Authentic Ufotable KnY Water Breathing Chronograph Palette (Dark) */
-  --chrono-sanctuary-bg: radial-gradient(
-    ellipse 76% 68% at 50% 48%,
-    rgba(9, 17, 42, 0.62) 0%,
-    rgba(11, 21, 52, 0.28) 56%,
-    transparent 84%
-  );
-  --chrono-digit-grad: linear-gradient(180deg, #ffffff 0%, #e4f8ff 52%, #8ce6ff 100%);
-  --chrono-digit-shadow: drop-shadow(0 4px 24px rgba(32, 188, 255, 0.32));
-  --chrono-digit-shadow-running: drop-shadow(0 4px 28px rgba(56, 210, 255, 0.48));
-  --chrono-sec-color: #6ce2ff;
-  --chrono-colon-active: #5ce6ff;
-  --chrono-colon-idle: rgba(140, 208, 255, 0.64);
-  --chrono-colon-glow: rgba(56, 210, 255, 0.85);
+  /* Authentic Ufotable KnY Water Breathing Chronograph Palette (Dark — crisp, zero foggy halo) */
+  --chrono-digit-grad: linear-gradient(180deg, #ffffff 0%, #ebf6ff 66%, #bce6ff 100%);
+  --chrono-digit-shadow: drop-shadow(0 6px 18px rgba(4, 10, 28, 0.45));
+  --chrono-digit-shadow-running: drop-shadow(0 6px 18px rgba(4, 10, 28, 0.45));
+  --chrono-sec-color: #7fd2f8;
+  --chrono-colon-active: #5ed8ff;
+  --chrono-colon-idle: rgba(140, 198, 240, 0.52);
+  --chrono-colon-glow: rgba(94, 216, 255, 0.42);
   /* Ufotable Water Breathing Luminous Azure-Cyan Buttons (Dark) */
   --btn-primary-bg: linear-gradient(135deg, #32d2ff 0%, #1888f0 54%, #124bb5 100%);
   --btn-primary-bg-hover: linear-gradient(135deg, #5ee0ff 0%, #269aff 52%, #185fd1 100%);
@@ -157,20 +151,14 @@
   --kny-ink: #162b66;
   --wave-primary: rgba(24, 144, 245, 0.36);
   --wave-secondary: rgba(56, 210, 255, 0.24);
-  /* Authentic Ufotable KnY Water Breathing Chronograph Palette (Light) */
-  --chrono-sanctuary-bg: radial-gradient(
-    ellipse 76% 68% at 50% 48%,
-    rgba(255, 255, 255, 0.82) 0%,
-    rgba(240, 250, 255, 0.48) 56%,
-    transparent 85%
-  );
-  --chrono-digit-grad: linear-gradient(180deg, #101e4a 0%, #173a82 58%, #1d64bf 100%);
-  --chrono-digit-shadow: drop-shadow(0 2px 14px rgba(255, 255, 255, 0.88));
-  --chrono-digit-shadow-running: drop-shadow(0 0 18px rgba(42, 194, 255, 0.38)) drop-shadow(0 2px 10px rgba(255, 255, 255, 0.9));
-  --chrono-sec-color: #1c7de6;
-  --chrono-colon-active: #189eff;
-  --chrono-colon-idle: rgba(26, 78, 168, 0.56);
-  --chrono-colon-glow: rgba(40, 198, 255, 0.65);
+  /* Authentic Ufotable KnY Water Breathing Chronograph Palette (Light — ZERO white outline/halo) */
+  --chrono-digit-grad: linear-gradient(180deg, #0d2244 0%, #163b72 56%, #1e579e 100%);
+  --chrono-digit-shadow: none;
+  --chrono-digit-shadow-running: none;
+  --chrono-sec-color: #4f86ba;
+  --chrono-colon-active: #2682cf;
+  --chrono-colon-idle: rgba(45, 95, 152, 0.45);
+  --chrono-colon-glow: rgba(38, 130, 207, 0.32);
   /* Ufotable Water Breathing Luminous Azure-Cyan Buttons (Light) */
   --btn-primary-bg: linear-gradient(135deg, #2cc8ff 0%, #1686f0 54%, #124eb8 100%);
   --btn-primary-bg-hover: linear-gradient(135deg, #4ad4ff 0%, #2498ff 52%, #185dd1 100%);
@@ -280,11 +268,11 @@ select,
   font-family: inherit;
 }
 
-/* Precision Architectural Typography */
+/* Precision Sleek Horological Display Typography (Outfit Variable) */
 .font-clock {
-  font-family: "Inter Variable", "Be Vietnam Pro", system-ui, sans-serif;
+  font-family: "Outfit Variable", "Inter Variable", system-ui, sans-serif;
   font-variant-numeric: tabular-nums;
-  font-feature-settings: "tnum" 1, "cv05" 1, "cv08" 1;
+  font-feature-settings: "tnum" 1;
 }
 
 .font-mono-num {
@@ -449,13 +437,9 @@ select:focus-visible,
    AAA HOROLOGICAL CHRONOGRAPH & DUAL-TRACK MECHANICAL ODOMETER
    ============================================================================ */
 
-.ax-chrono-sanctuary {
-  background: var(--chrono-sanctuary-bg);
-}
-
 .ax-chrono-readout {
   filter: var(--chrono-digit-shadow);
-  transition: filter 400ms ease, transform 200ms var(--ease-out);
+  transition: transform 200ms var(--ease-out);
 }
 
 .ax-chrono-readout[data-running="true"] {

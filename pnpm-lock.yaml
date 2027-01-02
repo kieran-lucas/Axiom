@@ -14,6 +14,9 @@ importers:
       '@fontsource-variable/jetbrains-mono':
         specifier: ^6.0.0
         version: 6.0.1
+      '@fontsource-variable/outfit':
+        specifier: ^6.0.1
+        version: 6.0.1
       '@fontsource/be-vietnam-pro':
         specifier: ^6.0.0
         version: 6.0.1
@@ -74,6 +77,9 @@ packages:
 
   '@fontsource-variable/jetbrains-mono@6.0.1':
     resolution: {integrity: sha512-pEUszzkFWBr/FrxImOcZTdfCiTFD1iZZzgQUfz78UpTJdCBpvJvixxseHjzBzlwPRW31JtKlJ8xT7jCurnUqOg==}
+
+  '@fontsource-variable/outfit@6.0.1':
+    resolution: {integrity: sha512-uo9HQ8HgdLlCWJhcKh7O+YGFtN4NJ4WPCDXjJxuNdTd1WkaTcABAagokdaMVbwEufoC57bvpfCz2qKvqgVTIZQ==}
 
   '@fontsource/be-vietnam-pro@6.0.1':
     resolution: {integrity: sha512-zczhIthSqXH4LzhvlMn4V+VqVTTfGJlkiaJlGZWFzyPTV7RI43gHRzK6gPiI6Vvie93Veh6d6fx5bewI+gQ3Vg==}
@@ -637,6 +643,8 @@ snapshots:
   '@fontsource-variable/inter@6.0.1': {}
 
   '@fontsource-variable/jetbrains-mono@6.0.1': {}
+
+  '@fontsource-variable/outfit@6.0.1': {}
 
   '@fontsource/be-vietnam-pro@6.0.1': {}
 

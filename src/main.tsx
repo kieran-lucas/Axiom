@@ -6,6 +6,7 @@ import "@fontsource/be-vietnam-pro/500.css";
 import "@fontsource/be-vietnam-pro/600.css";
 import "@fontsource/be-vietnam-pro/700.css";
 import "@fontsource-variable/inter";
+import "@fontsource-variable/outfit";
 import "@fontsource-variable/jetbrains-mono";
 import "@/styles/tokens.css";
 import App from "./App";

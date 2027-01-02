@@ -37,9 +37,9 @@ const OdometerDigit: React.FC<{
     <span
       className="relative inline-flex justify-center overflow-hidden align-baseline"
       style={{
-        width: "0.605em",
-        height: "1.08em",
-        lineHeight: "1.08em",
+        width: "0.585em",
+        height: "1.06em",
+        lineHeight: "1.06em",
       }}
     >
       {slot.prev !== null && (
@@ -79,10 +79,10 @@ const WaterPearlColon: React.FC<{ running: boolean; subtle?: boolean }> = React.
           running && !subtle ? "ax-pearl-breathe" : ""
         }`}
         style={{
-          width: subtle ? "0.072em" : "0.088em",
-          height: subtle ? "0.072em" : "0.088em",
+          width: subtle ? "0.062em" : "0.074em",
+          height: subtle ? "0.062em" : "0.074em",
           background: running ? "var(--chrono-colon-active)" : "var(--chrono-colon-idle)",
-          boxShadow: running ? "0 0 12px var(--chrono-colon-glow)" : "none",
+          boxShadow: running ? "0 0 8px var(--chrono-colon-glow)" : "none",
         }}
       />
       <span
@@ -90,10 +90,10 @@ const WaterPearlColon: React.FC<{ running: boolean; subtle?: boolean }> = React.
           running && !subtle ? "ax-pearl-breathe" : ""
         }`}
         style={{
-          width: subtle ? "0.072em" : "0.088em",
-          height: subtle ? "0.072em" : "0.088em",
+          width: subtle ? "0.062em" : "0.074em",
+          height: subtle ? "0.062em" : "0.074em",
           background: running ? "var(--chrono-colon-active)" : "var(--chrono-colon-idle)",
-          boxShadow: running ? "0 0 12px var(--chrono-colon-glow)" : "none",
+          boxShadow: running ? "0 0 8px var(--chrono-colon-glow)" : "none",
           animationDelay: "260ms",
         }}
       />
@@ -338,17 +338,10 @@ export const ChronoDigits: React.FC<ChronoDigitsProps> = React.memo(
       );
     }
 
-    const fontSize = wide ? "clamp(92px, 12.2vw, 140px)" : "clamp(76px, 9vw, 114px)";
+    const fontSize = wide ? "clamp(96px, 12.6vw, 146px)" : "clamp(80px, 9.4vw, 120px)";
 
     return (
       <div className="ax-chrono-stage relative flex flex-col items-center px-8 py-1">
-        {/* Luminous Ufotable Water-Breathing Atmospheric Cushion */}
-        <div
-          aria-hidden="true"
-          className="ax-chrono-sanctuary pointer-events-none select-none absolute inset-x-[-44px] inset-y-[-22px] rounded-full transition-opacity duration-500"
-          style={{ opacity: running ? 1 : 0.86 }}
-        />
-
         {/* Eleventh Form: Dead Calm (凪) Twin Expanding Ripple Rings on Start/Resume */}
         {pulseKey > 0 && (
           <React.Fragment key={pulseKey}>
@@ -363,19 +356,19 @@ export const ChronoDigits: React.FC<ChronoDigitsProps> = React.memo(
           </React.Fragment>
         )}
 
-        {/* Crisp Anime-Grade Sculpted Chronograph Numerals */}
+        {/* Crisp Sleek Horological Numerals (Outfit Variable — zero white halo/outline!) */}
         <button
           type="button"
           onClick={onClick}
           title={title}
           data-running={running ? "true" : "false"}
-          className="ax-chrono-readout relative font-clock select-none leading-none tracking-[-0.036em] bg-transparent border-0 p-0 inline-flex items-baseline transition-transform duration-200 active:scale-[0.988]"
+          className="ax-chrono-readout relative font-clock select-none leading-none tracking-[-0.025em] bg-transparent border-0 p-0 inline-flex items-baseline transition-transform duration-200 active:scale-[0.988]"
           style={{
             fontSize,
             cursor: onClick ? "pointer" : "default",
           }}
         >
-          <span className="inline-flex items-baseline font-semibold">
+          <span className="inline-flex items-baseline" style={{ fontWeight: 380 }}>
             {h.split("").map((ch, i) => (
               <OdometerDigit key={`h${i}`} char={ch} />
             ))}
@@ -383,7 +376,7 @@ export const ChronoDigits: React.FC<ChronoDigitsProps> = React.memo(
 
           <WaterPearlColon running={running} />
 
-          <span className="inline-flex items-baseline font-semibold">
+          <span className="inline-flex items-baseline" style={{ fontWeight: 380 }}>
             {m.split("").map((ch, i) => (
               <OdometerDigit key={`m${i}`} char={ch} />
             ))}
@@ -392,9 +385,10 @@ export const ChronoDigits: React.FC<ChronoDigitsProps> = React.memo(
           <WaterPearlColon running={running} subtle />
 
           <span
-            className="inline-flex items-baseline font-medium"
+            className="inline-flex items-baseline"
             style={{
-              fontSize: "0.76em",
+              fontSize: "0.72em",
+              fontWeight: 300,
               transform: "translateY(-0.015em)",
             }}
           >

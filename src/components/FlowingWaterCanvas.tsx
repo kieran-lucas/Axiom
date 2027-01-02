@@ -365,12 +365,12 @@ void main() {
   float bottomMelt = smoothstep(0.0, 0.24, uv.y);
   combined.rgb = mix(canvasRgb, combined.rgb, 0.36 + 0.64 * bottomMelt);
 
-  // Clean gentle breathing room behind exact center digits so surrounding waves blaze crisply
-  vec2 digitDist = (uv - vec2(0.5, 0.62)) * vec2(1.9, 2.75);
+  // Keep waves seamless behind the center — zero visible white patch or cutout around the digits
+  vec2 digitDist = (uv - vec2(0.5, 0.62)) * vec2(1.75, 2.55);
   float centerClarity = mix(
-    mix(0.68, 0.60, uThemeLight),
+    mix(0.86, 0.84, uThemeLight),
     1.0,
-    smoothstep(0.14, 0.68, length(digitDist))
+    smoothstep(0.18, 0.72, length(digitDist))
   );
 
   float masterAlpha = mix(
