@@ -108,10 +108,9 @@ export function playUiSound(kind: UiSoundKind) {
 }
 
 // ============================================================================
-// ZERO-IDLE-CPU UFOTABLE WATER-BREATHING SLASH & CEL-SHADED DROPLET BURST VFX
-// Spawns an ephemeral transparent canvas ONLY during the ~480ms click burst,
-// renders a razor-sharp Japanese sumi-e + electric cyan Water Surface Slash
-// and crisp cel-shaded splashing droplets at locked 120Hz, then sleeps at 0% CPU!
+// ZERO-IDLE-CPU DELICATE KNY MICRO-DROPLET SPLASH VFX (NO giant rings/arcs!)
+// Renders only 7 subtle crisp cel-shaded cyan water droplets right at the click point,
+// fading smoothly in ~280ms and sleeping at 0% CPU when idle.
 // ============================================================================
 interface KnyDroplet {
   x: number;
@@ -124,23 +123,11 @@ interface KnyDroplet {
   bright: boolean;
 }
 
-interface KnySlashArc {
-  cx: number;
-  cy: number;
-  radius: number;
-  startAngle: number;
-  sweep: number;
-  age: number;
-  duration: number;
-  hero: boolean;
-}
-
 let vfxCanvas: HTMLCanvasElement | null = null;
 let vfxCtx: CanvasRenderingContext2D | null = null;
 let vfxRaf = 0;
 let vfxLastTs = 0;
 const vfxDroplets: KnyDroplet[] = [];
-const vfxSlashes: KnySlashArc[] = [];
 
 function ensureVfxCanvas(): CanvasRenderingContext2D | null {
   if (typeof document === "undefined") return null;
@@ -181,67 +168,6 @@ function stepKnyVfx(now: number) {
 
   ctx.clearRect(0, 0, window.innerWidth, window.innerHeight);
 
-  // 1) Render Ufotable Water-Surface Slash Arcs (3-tier cel: Indigo ink -> Electric Cyan -> White foam)
-  for (let i = vfxSlashes.length - 1; i >= 0; i--) {
-    const s = vfxSlashes[i];
-    s.age += dt;
-    if (s.age >= s.duration) {
-      vfxSlashes.splice(i, 1);
-      continue;
-    }
-    const p = s.age / s.duration;
-    const easeOut = 1 - Math.pow(1 - p, 3);
-    const fade = 1 - Math.pow(p, 1.8);
-
-    const curR = s.radius * (0.62 + 0.58 * easeOut);
-    const headA = s.startAngle + s.sweep * Math.min(1, easeOut * 1.18);
-    const tailA = s.startAngle + s.sweep * Math.max(0, (p - 0.14) * 1.18);
-
-    if (headA > tailA + 0.02) {
-      ctx.save();
-      ctx.lineCap = "round";
-
-      // Layer A: Outer Sumi-e Indigo Ukiyo-e Ink Contour
-      ctx.globalAlpha = fade * 0.58;
-      ctx.strokeStyle = "#102458";
-      ctx.lineWidth = (s.hero ? 9.5 : 6.2) * (1 - p * 0.52);
-      ctx.beginPath();
-      ctx.arc(s.cx, s.cy, curR, tailA, headA);
-      ctx.stroke();
-
-      // Layer B: Vibrant Ufotable Electric Cyan-Azure Water Body
-      ctx.globalAlpha = fade * 0.92;
-      ctx.strokeStyle = "#22B8FF";
-      ctx.shadowColor = "#38D8FF";
-      ctx.shadowBlur = s.hero ? 14 : 8;
-      ctx.lineWidth = (s.hero ? 6.0 : 3.8) * (1 - p * 0.5);
-      ctx.beginPath();
-      ctx.arc(s.cx, s.cy, curR, tailA, headA);
-      ctx.stroke();
-
-      // Layer C: Crisp Pure White Foam Core
-      ctx.shadowBlur = 0;
-      ctx.globalAlpha = fade * 0.95;
-      ctx.strokeStyle = "#FFFFFF";
-      ctx.lineWidth = (s.hero ? 2.1 : 1.4) * (1 - p * 0.55);
-      ctx.beginPath();
-      ctx.arc(s.cx, s.cy, curR - 0.6, tailA + (headA - tailA) * 0.22, headA);
-      ctx.stroke();
-
-      // Expanding Dead Calm (凪) concentric hairline ring
-      if (s.hero) {
-        ctx.globalAlpha = fade * 0.42;
-        ctx.strokeStyle = "#5CE4FF";
-        ctx.lineWidth = 1.25;
-        ctx.beginPath();
-        ctx.ellipse(s.cx, s.cy, curR * 1.16, curR * 0.48, 0, 0, Math.PI * 2);
-        ctx.stroke();
-      }
-      ctx.restore();
-    }
-  }
-
-  // 2) Render Crisp Cel-Shaded Water Breathing Splashing Droplets (Indigo rim + Cyan/White core)
   for (let i = vfxDroplets.length - 1; i >= 0; i--) {
     const d = vfxDroplets[i];
     d.life += dt;
@@ -250,14 +176,14 @@ function stepKnyVfx(now: number) {
       continue;
     }
     const p = d.life / d.maxLife;
-    const drag = Math.exp(-3.6 * dt);
+    const drag = Math.exp(-5.2 * dt);
     d.vx *= drag;
-    d.vy = d.vy * drag + 165 * dt; // Gentle physical arc
+    d.vy = d.vy * drag + 140 * dt;
     d.x += d.vx * dt;
     d.y += d.vy * dt;
 
-    const alpha = Math.min(1, (1 - p) * 1.45);
-    const r = Math.max(0.9, d.r * (1 - p * 0.55));
+    const alpha = Math.min(1, (1 - p) * 1.35) * 0.88;
+    const r = Math.max(0.8, d.r * (1 - p * 0.52));
     const angle = Math.atan2(d.vy, d.vx);
 
     ctx.save();
@@ -265,22 +191,21 @@ function stepKnyVfx(now: number) {
     ctx.rotate(angle);
     ctx.globalAlpha = alpha;
 
-    // Stylized anime water droplet teardrop shape
     ctx.beginPath();
-    ctx.moveTo(r * 1.75, 0);
-    ctx.quadraticCurveTo(0, -r * 0.95, -r * 1.35, 0);
-    ctx.quadraticCurveTo(0, r * 0.95, r * 1.75, 0);
+    ctx.moveTo(r * 1.65, 0);
+    ctx.quadraticCurveTo(0, -r * 0.9, -r * 1.25, 0);
+    ctx.quadraticCurveTo(0, r * 0.9, r * 1.65, 0);
     ctx.closePath();
 
     ctx.fillStyle = d.bright ? "#EAFBFF" : "#32C6FF";
     ctx.fill();
     ctx.strokeStyle = "#122B68";
-    ctx.lineWidth = 1.05;
+    ctx.lineWidth = 0.9;
     ctx.stroke();
     ctx.restore();
   }
 
-  if (vfxDroplets.length > 0 || vfxSlashes.length > 0) {
+  if (vfxDroplets.length > 0) {
     vfxRaf = window.requestAnimationFrame(stepKnyVfx);
   } else {
     vfxLastTs = 0;
@@ -289,41 +214,26 @@ function stepKnyVfx(now: number) {
 }
 
 /**
- * Triggers an authentic Ufotable Kimetsu no Yaiba Water-Surface Slash + Cel Droplet Splash
- * at exact viewport coordinates (x, y). Sleeps at 0% CPU once finished (~460ms).
+ * Triggers a tight, tasteful burst of tiny cel-shaded KnY water droplets right at the click point.
  */
-export function spawnKnyWaterSlash(x: number, y: number, hero = true) {
+export function spawnKnyDroplets(x: number, y: number, hero = true) {
   if (prefersReducedMotion() || typeof window === "undefined") return;
   if (!ensureVfxCanvas()) return;
 
-  // Cap active particles for guaranteed 120Hz under rapid spamming
-  if (vfxSlashes.length > 4) vfxSlashes.shift();
-  const baseAngle = -Math.PI * 0.84 + (Math.random() - 0.5) * 0.25;
-  vfxSlashes.push({
-    cx: x,
-    cy: y,
-    radius: hero ? 56 : 36,
-    startAngle: baseAngle,
-    sweep: Math.PI * (hero ? 1.32 : 1.05),
-    age: 0,
-    duration: hero ? 0.46 : 0.36,
-    hero,
-  });
-
-  const count = hero ? 14 : 7;
+  const count = hero ? 7 : 5;
   for (let i = 0; i < count; i++) {
-    if (vfxDroplets.length > 44) vfxDroplets.shift();
-    const ang = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.45;
-    const spd = (hero ? 115 : 80) + Math.random() * (hero ? 165 : 95);
+    if (vfxDroplets.length > 24) vfxDroplets.shift();
+    const ang = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.5;
+    const spd = (hero ? 72 : 54) + Math.random() * (hero ? 64 : 42);
     vfxDroplets.push({
-      x: x + Math.cos(ang) * (hero ? 14 : 8),
-      y: y + Math.sin(ang) * (hero ? 8 : 5),
-      vx: Math.cos(ang) * spd * 1.15,
-      vy: Math.sin(ang) * spd * 0.72 - (hero ? 42 : 24),
-      r: (hero ? 2.4 : 1.9) + Math.random() * 2.2,
+      x: x + Math.cos(ang) * 6,
+      y: y + Math.sin(ang) * 4,
+      vx: Math.cos(ang) * spd * 1.1,
+      vy: Math.sin(ang) * spd * 0.72 - 22,
+      r: (hero ? 1.8 : 1.5) + Math.random() * 1.2,
       life: 0,
-      maxLife: 0.34 + Math.random() * 0.24,
-      bright: i % 3 === 0,
+      maxLife: 0.24 + Math.random() * 0.14,
+      bright: i % 2 === 0,
     });
   }
 
@@ -529,26 +439,7 @@ export function installAaaInteractions() {
       const isHeroSec = btn.classList.contains("ax-aaa-sec");
 
       if (isHeroCta || isHeroSec) {
-        // Authentic Ufotable Water-Surface Slash + Cel Droplet Burst right at pointer coordinates!
-        spawnKnyWaterSlash(e.clientX, e.clientY, isHeroCta);
-      } else if (!prefersReducedMotion()) {
-        const existing = btn.querySelectorAll(":scope > .ax-aaa-pulse");
-        if (existing.length >= 2) {
-          existing[0].remove();
-        }
-        const st = states.get(btn);
-        const rect = st ? st.rect : btn.getBoundingClientRect();
-        const size = Math.max(rect.width, rect.height) * 0.92;
-        const ring = document.createElement("span");
-        ring.className = btn.classList.contains("ax-btn-primary")
-          ? "ax-aaa-pulse ax-aaa-pulse-bright"
-          : "ax-aaa-pulse";
-        ring.style.width = `${size}px`;
-        ring.style.height = `${size}px`;
-        ring.style.left = `${e.clientX - rect.left - size / 2}px`;
-        ring.style.top = `${e.clientY - rect.top - size / 2}px`;
-        btn.appendChild(ring);
-        ring.addEventListener("animationend", () => ring.remove(), { once: true });
+        spawnKnyDroplets(e.clientX, e.clientY, isHeroCta);
       }
 
       if (!btn.dataset.soundCustom) {

@@ -272,18 +272,9 @@ export const ChronoDigits: React.FC<ChronoDigitsProps> = React.memo(
     const foamTrailRef = useRef<SVGPathElement | null>(null);
     const orbRef = useRef<SVGGElement | null>(null);
     const arcLenRef = useRef<number>(360);
-    const prevRunningRef = useRef(running);
-    const [pulseKey, setPulseKey] = useState(0);
 
     const wide = size === "zen";
     const arcW = wide ? 500 : 412;
-
-    useEffect(() => {
-      if (running && !prevRunningRef.current) {
-        setPulseKey((k) => k + 1);
-      }
-      prevRunningRef.current = running;
-    }, [running]);
 
     // Pure-GPU 120Hz Water-Breathing Spring-Drive Sweep (ZERO React renders!)
     useEffect(() => {
@@ -342,20 +333,6 @@ export const ChronoDigits: React.FC<ChronoDigitsProps> = React.memo(
 
     return (
       <div className="ax-chrono-stage relative flex flex-col items-center px-8 py-1">
-        {/* Eleventh Form: Dead Calm (凪) Twin Expanding Ripple Rings on Start/Resume */}
-        {pulseKey > 0 && (
-          <React.Fragment key={pulseKey}>
-            <span
-              className="ax-start-aura pointer-events-none select-none absolute top-1/2 left-1/2 rounded-full"
-              aria-hidden="true"
-            />
-            <span
-              className="ax-start-aura ax-start-aura-echo pointer-events-none select-none absolute top-1/2 left-1/2 rounded-full"
-              aria-hidden="true"
-            />
-          </React.Fragment>
-        )}
-
         {/* Crisp Sleek Horological Numerals (Outfit Variable — zero white halo/outline!) */}
         <button
           type="button"

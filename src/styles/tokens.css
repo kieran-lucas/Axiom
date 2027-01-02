@@ -521,61 +521,6 @@ select:focus-visible,
   animation: axiom-check-pop 230ms var(--ease-spring);
 }
 
-/* Crystalline Water-Breathing Click Pulse Ring (replaces generic Material circle blob) */
-@keyframes axiom-aaa-pulse {
-  0% {
-    transform: scale(0.24);
-    opacity: 0.72;
-  }
-  100% {
-    transform: scale(2.35);
-    opacity: 0;
-  }
-}
-
-.ax-aaa-pulse {
-  position: absolute;
-  border-radius: 9999px;
-  pointer-events: none;
-  border: 1.5px solid rgba(14, 165, 233, 0.65);
-  box-shadow: 0 0 12px rgba(56, 189, 248, 0.3);
-  animation: axiom-aaa-pulse 420ms var(--ease-out) forwards;
-  will-change: transform, opacity;
-}
-
-.ax-aaa-pulse-bright {
-  border-color: rgba(224, 246, 255, 0.88);
-  box-shadow: 0 0 14px rgba(186, 230, 253, 0.5);
-}
-
-/* 100% Compositor-only Water-Breathing Start Aura (transform + opacity only!) */
-@keyframes axiom-start-aura {
-  0% {
-    transform: translate3d(-50%, -50%, 0) scale(0.32, 0.52);
-    opacity: 0.64;
-  }
-  100% {
-    transform: translate3d(-50%, -50%, 0) scale(1.06, 1.06);
-    opacity: 0;
-  }
-}
-
-.ax-start-aura {
-  width: 520px;
-  height: 220px;
-  border: 1.8px solid #38d2ff;
-  box-shadow: 0 0 34px rgba(56, 210, 255, 0.45), inset 0 0 24px rgba(56, 210, 255, 0.25);
-  animation: axiom-start-aura 660ms var(--ease-out) forwards;
-  will-change: transform, opacity;
-}
-
-.ax-start-aura-echo {
-  border-width: 1.2px;
-  border-color: #8cecff;
-  animation-duration: 840ms;
-  animation-delay: 110ms;
-}
-
 @keyframes axiom-glint-sweep {
   0% {
     transform: translate3d(-150%, 0, 0) skewX(-24deg);
@@ -632,8 +577,7 @@ select:focus-visible,
 }
 
 /* ============================================================================
-   LUMINOUS HYDRO-CRYSTAL LIQUID-GLASS HERO ACTUATORS
-   Airy Fontaine / KnY Water-Breathing / Apple VisionOS harmony (no dark bricks!)
+   LUMINOUS HYDRO-CRYSTAL HERO ACTUATORS (Clean, zero detached outer rings!)
    ============================================================================ */
 
 .ax-aaa-shell,
@@ -643,31 +587,6 @@ select:focus-visible,
   align-items: center;
   transform: translate3d(var(--tx, 0px), var(--ty, 0px), 0);
   will-change: transform;
-}
-
-/* Soft expanding luminous water-resonance ring on hover */
-.ax-aaa-halo {
-  position: absolute;
-  inset: -4px;
-  border-radius: 9999px;
-  pointer-events: none;
-  border: 1.5px solid var(--accent-border);
-  opacity: 0;
-  transform: scale(0.94);
-  transition:
-    transform 260ms var(--ease-out),
-    opacity 220ms ease;
-}
-
-.ax-aaa-shell:hover .ax-aaa-halo {
-  opacity: 0.72;
-  transform: scale(1.025);
-}
-
-.ax-aaa-shell:active .ax-aaa-halo {
-  opacity: 0.95;
-  transform: scale(0.985);
-  transition-duration: 70ms;
 }
 
 /* Primary Luminous Hydro-Crystal Pill Actuator */
@@ -1101,9 +1020,5 @@ select:focus-visible,
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
-  }
-  .ax-aaa-pulse,
-  .ax-start-aura {
-    display: none !important;
   }
 }

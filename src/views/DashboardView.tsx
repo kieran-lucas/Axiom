@@ -1351,12 +1351,11 @@ export const DashboardView: React.FC = React.memo(() => {
               title={!isIdle ? "Nhấp để hoán đổi Tổng hôm nay / Phiên hiện tại" : undefined}
             />
 
-            {/* Airy Luminous Hydro-Crystal Hero Actuators (0ms Optimistic, 120Hz Magnetic Float) */}
+            {/* Airy Luminous Hero Actuators (0ms Optimistic, 120Hz Magnetic Float — zero bloated rings!) */}
             <div className="mt-6 flex items-center justify-center gap-3.5">
               {isIdle && (
                 <>
                   <div className="ax-aaa-shell">
-                    <span className="ax-aaa-halo" aria-hidden="true" />
                     <button
                       type="button"
                       data-sound-custom="true"
@@ -1384,7 +1383,6 @@ export const DashboardView: React.FC = React.memo(() => {
               {isRunning && (
                 <>
                   <div className="ax-aaa-shell">
-                    <span className="ax-aaa-halo" aria-hidden="true" />
                     <button
                       type="button"
                       data-sound-custom="true"
@@ -1414,7 +1412,6 @@ export const DashboardView: React.FC = React.memo(() => {
               {isPaused && (
                 <>
                   <div className="ax-aaa-shell">
-                    <span className="ax-aaa-halo" aria-hidden="true" />
                     <button
                       type="button"
                       data-sound-custom="true"
