@@ -973,7 +973,8 @@ const DailyHoursSection: React.FC<DailyHoursSectionProps> = React.memo(
 // MAIN STREAMLINED WORKSPACE: 0ms OPTIMISTIC TIMER + SMOOTH WHEEL + MILESTONES
 // ============================================================================
 export const DashboardView: React.FC = React.memo(() => {
-  const { dashboard, settings, resolvedTheme, updateSettings, dataVersion } = useAppData();
+  const { dashboard, settings, resolvedTheme, updateSettings, dataVersion, initError, refreshAll } =
+    useAppData();
   const { timer, setTimerOptimistic, reconcileTimer } = useTimer();
   const { focusMode, setFocusMode, setMilestonesOpen, notify } = useUiShell();
 
@@ -1051,10 +1052,21 @@ export const DashboardView: React.FC = React.memo(() => {
   if (!dashboard || !timer || !liveEval) {
     return (
       <div
-        className="h-full flex items-center justify-center text-[13px]"
+        className="h-full flex flex-col items-center justify-center gap-3 text-[13px]"
         style={{ color: "var(--text-tertiary)" }}
       >
-        Đang khởi tạo không gian tập trung…
+        <span>
+          {initError ? "Không thể tải dữ liệu khởi tạo." : "Đang khởi tạo không gian tập trung…"}
+        </span>
+        {initError && (
+          <button
+            type="button"
+            onClick={() => void refreshAll()}
+            className="ax-btn-primary h-9 px-4 rounded-full text-[12.5px] cursor-pointer"
+          >
+            Thử lại
+          </button>
+        )}
       </div>
     );
   }

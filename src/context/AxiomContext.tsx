@@ -144,6 +144,7 @@ export interface AppDataContextValue {
   resolvedTheme: "dark" | "light";
   dataVersion: number;
   loading: boolean;
+  initError: string | null;
   refreshAll: () => Promise<void>;
   updateSettings: (next: AppSettings) => Promise<string[]>;
 }
@@ -190,6 +191,7 @@ export const AxiomProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
   const [dataVersion, setDataVersion] = useState(0);
   const [loading, setLoading] = useState(true);
+  const [initError, setInitError] = useState<string | null>(null);
   const [systemDark, setSystemDark] = useState(() =>
     typeof window !== "undefined"
       ? window.matchMedia("(prefers-color-scheme: dark)").matches
@@ -198,9 +200,13 @@ export const AxiomProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const timerRef = useRef<TimerSnapshot | null>(null);
   timerRef.current = timer;
+  const dashboardRef = useRef<DashboardBundle | null>(null);
+  dashboardRef.current = dashboard;
 
   const refreshInFlightRef = useRef(false);
   const refreshQueuedRef = useRef(false);
+  const bootRetriesRef = useRef(0);
+  const bootRetryTimerRef = useRef<number | null>(null);
 
   const notify = useCallback(
     (text: string, tone: "neutral" | "accent" | "error" = "neutral", action?: ToastAction) => {
@@ -259,15 +265,34 @@ export const AxiomProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         api.listStandards(),
         api.getSettings(),
       ]);
+      bootRetriesRef.current = 0;
+      setInitError(null);
       setDashboard(bundle);
       setTimer(bundle.timer);
       setStandards(stds);
       setSettings(cfg);
       setDataVersion((v) => v + 1);
-    } catch (err) {
-      emitToast(String(err), "error");
-    } finally {
       setLoading(false);
+    } catch (err) {
+      const errMsg = String(err);
+      // Automatic fast retry during cold/warm startup so UI never freezes on transient boot IPC
+      if (!dashboardRef.current && bootRetriesRef.current < 6) {
+        const attempt = bootRetriesRef.current;
+        bootRetriesRef.current += 1;
+        const delayMs = [120, 220, 400, 700, 1100, 1600][attempt] ?? 1000;
+        if (bootRetryTimerRef.current !== null) {
+          window.clearTimeout(bootRetryTimerRef.current);
+        }
+        bootRetryTimerRef.current = window.setTimeout(() => {
+          bootRetryTimerRef.current = null;
+          void refreshAll();
+        }, delayMs);
+      } else {
+        if (!dashboardRef.current) setInitError(errMsg);
+        emitToast(errMsg, "error");
+        setLoading(false);
+      }
+    } finally {
       refreshInFlightRef.current = false;
       if (refreshQueuedRef.current) {
         refreshQueuedRef.current = false;
@@ -283,6 +308,11 @@ export const AxiomProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       .isFullscreen()
       .then(setFullscreen)
       .catch(() => {});
+    return () => {
+      if (bootRetryTimerRef.current !== null) {
+        window.clearTimeout(bootRetryTimerRef.current);
+      }
+    };
   }, [refreshAll]);
 
   useEffect(() => {
@@ -455,10 +485,21 @@ export const AxiomProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       resolvedTheme,
       dataVersion,
       loading,
+      initError,
       refreshAll,
       updateSettings,
     }),
-    [dashboard, standards, settings, resolvedTheme, dataVersion, loading, refreshAll, updateSettings]
+    [
+      dashboard,
+      standards,
+      settings,
+      resolvedTheme,
+      dataVersion,
+      loading,
+      initError,
+      refreshAll,
+      updateSettings,
+    ]
   );
 
   const uiShellValue = useMemo<UiShellContextValue>(

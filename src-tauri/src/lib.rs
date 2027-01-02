@@ -16,7 +16,10 @@ use tauri::image::Image;
 use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::window::{Color, ProgressBarState, ProgressBarStatus};
-use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, WindowEvent};
+use tauri::{
+    AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindowBuilder,
+    WindowEvent,
+};
 use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 use win_system::PowerEvent;
@@ -536,6 +539,52 @@ pub fn run() {
                 pending_bounds: Mutex::new(std::collections::HashMap::new()),
             });
 
+            // Create WebView windows ONLY AFTER `AppState` is managed!
+            // Guarantees zero race condition on fast warm relaunch (WebView2 can never invoke a
+            // command before `AppState` exists, AND secondary single-instance launches never
+            // waste time spawning a WebView2 process).
+            let is_dark = initial_settings.theme == "dark";
+            let bg = if is_dark {
+                Color(11, 19, 43, 255) // #0B132B Ufotable Port-Gore Midnight
+            } else {
+                Color(244, 250, 255, 255) // #F4FAFF Pure Water-Mist Sky
+            };
+
+            let main_win = WebviewWindowBuilder::new(
+                app,
+                "main",
+                WebviewUrl::App("index.html".into()),
+            )
+            .title("Axiom")
+            .inner_size(1280.0, 820.0)
+            .min_inner_size(900.0, 620.0)
+            .center()
+            .maximized(true)
+            .decorations(false)
+            .transparent(false)
+            .resizable(true)
+            .visible(false)
+            .background_color(bg)
+            .build()?;
+
+            let mini_win = WebviewWindowBuilder::new(
+                app,
+                "mini",
+                WebviewUrl::App("mini.html".into()),
+            )
+            .title("Axiom Mini")
+            .inner_size(304.0, 74.0)
+            .min_inner_size(260.0, 64.0)
+            .max_inner_size(360.0, 88.0)
+            .decorations(false)
+            .transparent(true)
+            .shadow(false)
+            .always_on_top(true)
+            .skip_taskbar(true)
+            .resizable(false)
+            .visible(false)
+            .build()?;
+
             let handle = app.handle().clone();
             setup_tray(&handle, initial_settings.autostart_enabled)?;
             if let Some(ref s) = initial_snap {
@@ -551,39 +600,28 @@ pub fn run() {
             let _ = reregister_shortcuts(&handle, &initial_settings);
             spawn_background_services(handle.clone());
 
-            if let Some(win) = app.get_webview_window("main") {
-                let is_dark = initial_settings.theme == "dark";
-                let bg = if is_dark {
-                    Color(11, 19, 43, 255) // #0B132B Ufotable Port-Gore Midnight
-                } else {
-                    Color(244, 250, 255, 255) // #F4FAFF Pure Water-Mist Sky
-                };
-                let _ = win.set_background_color(Some(bg));
-
-                if let Some(ref b) = main_bounds {
-                    if is_position_on_any_monitor(&win, b.x, b.y) {
-                        if b.width >= 900 && b.height >= 620 {
-                            let _ = win.set_size(PhysicalSize::new(b.width, b.height));
-                        }
-                        let _ = win.set_position(PhysicalPosition::new(b.x, b.y));
+            if let Some(ref b) = main_bounds {
+                if is_position_on_any_monitor(&main_win, b.x, b.y) {
+                    if b.width >= 900 && b.height >= 620 {
+                        let _ = main_win.set_size(PhysicalSize::new(b.width, b.height));
                     }
-                }
-                #[cfg(windows)]
-                if let Ok(hwnd) = win.hwnd() {
-                    win_system::apply_native_window_chrome(hwnd.0 as isize, is_dark);
-                }
-                if !launched_minimized {
-                    // Always open cleanly maximized on launch (zero small-window jump or wrong-theme flash!)
-                    let _ = win.maximize();
-                    let _ = win.show();
-                    let _ = win.set_focus();
+                    let _ = main_win.set_position(PhysicalPosition::new(b.x, b.y));
                 }
             }
-            if let Some(mini_win) = app.get_webview_window("mini") {
-                if let Some(ref mb) = mini_bounds {
-                    if is_position_on_any_monitor(&mini_win, mb.x, mb.y) {
-                        let _ = mini_win.set_position(PhysicalPosition::new(mb.x, mb.y));
-                    }
+            #[cfg(windows)]
+            if let Ok(hwnd) = main_win.hwnd() {
+                win_system::apply_native_window_chrome(hwnd.0 as isize, is_dark);
+            }
+            if !launched_minimized {
+                // Always open cleanly maximized on launch (zero small-window jump or wrong-theme flash!)
+                let _ = main_win.maximize();
+                let _ = main_win.show();
+                let _ = main_win.set_focus();
+            }
+
+            if let Some(ref mb) = mini_bounds {
+                if is_position_on_any_monitor(&mini_win, mb.x, mb.y) {
+                    let _ = mini_win.set_position(PhysicalPosition::new(mb.x, mb.y));
                 }
             }
             Ok(())
